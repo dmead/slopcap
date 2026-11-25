@@ -72,8 +72,8 @@ DispersionPlot::DispersionPlot(QWidget* parent) : QWidget(parent) {
     setSizePolicy(sp);
 }
 
-void DispersionPlot::add(QPointF offset, const QColor& colour) {
-    trail_.push_back(offset);
+void DispersionPlot::add(QPointF red, QPointF blue, const QColor& colour) {
+    trail_.push_back({red, blue});
     while (trail_.size() > kTrail) trail_.pop_front();
     colour_ = colour;
     update();
@@ -101,7 +101,7 @@ void DispersionPlot::paintEvent(QPaintEvent*) {
     const QPointF c = box.center();
     // the scale: a round number of pixels just beyond the largest reading
     double top = 1;
-    for (const auto& t : trail_) top = std::max(top, length(t));
+    for (const auto& t : trail_) top = std::max({top, length(t.red), length(t.blue)});
     if (reference_) top = std::max(top, length(*reference_));
     double range = 100;
     for (double n : {1.0, 2.0, 5.0, 10.0, 20.0, 50.0})
@@ -138,19 +138,30 @@ void DispersionPlot::paintEvent(QPaintEvent*) {
         p.setBrush(theme::kMuted);
         p.drawEllipse(e, 3, 3);
     }
-    // the recent readings, fading out, and the latest as an arrow from the centre
+    // the recent readings of red and blue, fading out; the latest as arrows from the centre (green), and the gap
+    // between their tips (red − blue) in the state's colour
     p.setPen(Qt::NoPen);
     for (std::size_t i = 0; i < trail_.size(); ++i) {
-        QColor t = colour_;
-        t.setAlpha(static_cast<int>(25 + 140 * (i + 1) / trail_.size()));
-        p.setBrush(t);
-        p.drawEllipse(at(trail_[i]), 2, 2);
+        const int alpha = static_cast<int>(25 + 140 * (i + 1) / trail_.size());
+        for (int ch : {0, 2}) {
+            QColor t = theme::kChannel[ch];
+            t.setAlpha(alpha);
+            p.setBrush(t);
+            p.drawEllipse(at(ch == 0 ? trail_[i].red : trail_[i].blue), 2, 2);
+        }
     }
     if (!trail_.empty()) {
-        p.setPen(QPen(colour_, 2));
-        p.drawLine(c, at(trail_.back()));
-        p.setBrush(colour_);
-        p.drawEllipse(at(trail_.back()), 4.5, 4.5);
+        const QPointF red = at(trail_.back().red), blue = at(trail_.back().blue);
+        p.setPen(QPen(colour_, 1.5, Qt::DotLine));
+        p.drawLine(blue, red);
+        for (int ch : {0, 2}) {
+            const QPointF e = ch == 0 ? red : blue;
+            p.setPen(QPen(theme::kChannel[ch], 2));
+            p.drawLine(c, e);
+            p.setPen(Qt::NoPen);
+            p.setBrush(theme::kChannel[ch]);
+            p.drawEllipse(e, 4.5, 4.5);
+        }
     }
 }
 
@@ -206,7 +217,8 @@ AdcPanel::AdcPanel(preview::PreviewWidget* preview, QObject* parent) : QObject(p
     l->addWidget(theme::section("Atmospheric dispersion"));
     auto* how = new QLabel(
         "Low in the sky the air lifts a planet's blue image above its red one: colour fringes top and bottom. An ADC's "
-        "two prisms push them back together. The arrow is red minus blue; the goal is no arrow.");
+        "two prisms push them back together. Two arrows start at the green image, one to the red and one to the blue; "
+        "the goal is both gone.");
     how->setWordWrap(true);
     l->addWidget(how);
     l->addWidget(theme::section("Steps"));
@@ -214,8 +226,9 @@ AdcPanel::AdcPanel(preview::PreviewWidget* preview, QObject* parent) : QObject(p
         "Centre the planet and set both ADC levers to <b>zero</b>.",
         "Press <b>Remember uncorrected</b>: the dashed line on the plot is the direction to correct along.",
         ("Rotate the ADC in its holder so the levers are <b>level with the horizon</b> (or spread them a little and turn "
-         "the ADC until the arrow only shrinks)."),
-        "Spread the levers evenly until the arrow is gone. Too far reverses it. Check again as the planet climbs or sinks."};
+         "the ADC until the arrows only shrink)."),
+        ("Spread the levers evenly until the arrows are gone. Too far swaps red and blue over. Check again as the planet "
+         "climbs or sinks.")};
     for (int i = 0; i < 4; ++i) {
         auto* row = new QHBoxLayout;
         auto* num = new QLabel(QString::number(i + 1));
@@ -254,10 +267,14 @@ AdcPanel::AdcPanel(preview::PreviewWidget* preview, QObject* parent) : QObject(p
     r->addWidget(status_);
     auto* grid = new QGridLayout;
     grid->setSpacing(8);
-    grid->addWidget(theme::stat("Direction (R − B)", direction_), 0, 0);
-    grid->addWidget(theme::stat("Along / across", alongAcross_), 0, 1);
-    grid->addWidget(theme::stat("The air, now", expected_), 1, 0);
-    grid->addWidget(theme::stat("Altitude", altitudeValue_), 1, 1);
+    grid->addWidget(theme::stat("Red from green", redValue_), 0, 0);
+    grid->addWidget(theme::stat("Blue from green", blueValue_), 0, 1);
+    redValue_->setStyleSheet(QString("color: %1").arg(theme::kChannel[0].name()));
+    blueValue_->setStyleSheet(QString("color: %1").arg(theme::kChannel[2].name()));
+    grid->addWidget(theme::stat("Direction (R − B)", direction_), 1, 0);
+    grid->addWidget(theme::stat("Along / across", alongAcross_), 1, 1);
+    grid->addWidget(theme::stat("The air, now", expected_), 2, 0);
+    grid->addWidget(theme::stat("Altitude", altitudeValue_), 2, 1);
     r->addLayout(grid);
     note_ = theme::label("", "dim");
     note_->setWordWrap(true);
@@ -314,35 +331,44 @@ void AdcPanel::onFrame(const LatestFrame::Frame& frame, Bayer bayer) {
     problem_.clear();
     atEdge_ = d.atEdge;
     // Seeing moves single frames around: the median of the recent ones per axis, and how far they scatter from it.
-    recent_.push_back({d.dx(), d.dy()});
+    recent_.push_back({{d.dx(), d.dy()}, {d.rx - d.gx, d.ry - d.gy}, {d.bx - d.gx, d.by - d.gy}});
     while (recent_.size() > kSmooth) recent_.pop_front();
-    std::vector<double> xs, ys, dev;
-    for (const auto& q : recent_) xs.push_back(q.x()), ys.push_back(q.y());
-    residual_ = QPointF(median(xs), median(ys));
-    for (const auto& q : recent_) dev.push_back(length(q - *residual_));
+    auto medianOf = [&](QPointF Recent::*v) {
+        std::vector<double> xs, ys;
+        for (const auto& q : recent_) xs.push_back((q.*v).x()), ys.push_back((q.*v).y());
+        return QPointF(median(xs), median(ys));
+    };
+    residual_ = medianOf(&Recent::residual);
+    red_ = medianOf(&Recent::red);
+    blue_ = medianOf(&Recent::blue);
+    std::vector<double> dev;
+    for (const auto& q : recent_) dev.push_back(length(q.residual - *residual_));
     noisePx_ = median(dev);
     const double m = length(*residual_);
     if (!bestPx_ || m < *bestPx_) bestPx_ = m;
     const QColor colour = stateColour();
-    plot_->add(*residual_, colour);
+    plot_->add(*red_, *blue_, colour);
     history_->add(m);
 
-    // Over the preview: each channel's centroid, and red − blue from the green one, ten times longer so a pixel shows.
-    preview_->setOverlay("adc", [d, res = *residual_, colour](QPainter& p, double k) {
+    // Over the preview: each channel's centroid, and arrows from the green one to where red and blue sit (the medians),
+    // twenty times longer so a pixel shows (each is about half of red − blue, which had one arrow ten times longer).
+    preview_->setOverlay("adc", [d, red = *red_, blue = *blue_](QPainter& p, double k) {
         const QPointF centres[3] = {{d.rx, d.ry}, {d.gx, d.gy}, {d.bx, d.by}};
         p.setBrush(Qt::NoBrush);
         for (int c = 0; c < 3; ++c) {
             p.setPen(QPen(theme::kChannel[c], 1.5 / k));
             p.drawEllipse(centres[c], 4 / k, 4 / k);
         }
-        const double len = length(res);
-        if (len < 1e-6) return;
-        const QPointF u = res / len, s = centres[1], e = s + u * std::max(14 / k, 10 * len);
-        p.setPen(QPen(colour, 2.5 / k));
-        p.drawLine(s, e);
-        const double h = 10 / k;
-        p.drawLine(e, e - QPointF(u.x() * h - u.y() * h * 0.5, u.y() * h + u.x() * h * 0.5));
-        p.drawLine(e, e - QPointF(u.x() * h + u.y() * h * 0.5, u.y() * h - u.x() * h * 0.5));
+        for (const auto& [v, c] : {std::pair{red, 0}, std::pair{blue, 2}}) {
+            const double len = length(v);
+            if (len < 1e-6) continue;
+            const QPointF u = v / len, s = centres[1], e = s + u * std::max(14 / k, 20 * len);
+            p.setPen(QPen(theme::kChannel[c], 2.5 / k));
+            p.drawLine(s, e);
+            const double h = 10 / k;
+            p.drawLine(e, e - QPointF(u.x() * h - u.y() * h * 0.5, u.y() * h + u.x() * h * 0.5));
+            p.drawLine(e, e - QPointF(u.x() * h + u.y() * h * 0.5, u.y() * h - u.x() * h * 0.5));
+        }
     });
 
     if (!logClock_.isValid() || logClock_.elapsed() >= 10000) {   // the night's timeline, every 10 s
@@ -350,6 +376,8 @@ void AdcPanel::onFrame(const LatestFrame::Frame& frame, Bayer bayer) {
         const auto rd = read(residual_, reference_, scale_);
         qInfo().noquote() << QString("adc: R−B %1, %2 px (%3 px ± %4%5)").arg(residual_->x(), 0, 'f', 2).arg(residual_->y(), 0, 'f', 2)
                                  .arg(px(m), px(noisePx_), scale_ ? QString(", %1″").arg(m * *scale_, 0, 'f', 2) : QString())
+                          << QString("· R−G %1, %2 B−G %3, %4 px").arg(red_->x(), 0, 'f', 2).arg(red_->y(), 0, 'f', 2)
+                                 .arg(blue_->x(), 0, 'f', 2).arg(blue_->y(), 0, 'f', 2)
                           << (reference_ ? QString("· along %1 across %2 px").arg(rd.along, 0, 'f', 2).arg(rd.across, 0, 'f', 2) : QString())
                           << (!altitude_                ? QString()
                               : altitude_->degrees <= 0 ? QString("· %1 below the horizon").arg(altitude_->of)
@@ -370,6 +398,8 @@ void AdcPanel::rememberUncorrected() {
 void AdcPanel::reset() {
     recent_.clear();
     residual_.reset();
+    red_.reset();
+    blue_.reset();
     reference_.reset();
     bestPx_.reset();
     problem_.clear();
@@ -394,7 +424,7 @@ void AdcPanel::refresh() {
             break;
         case State::NoReference:
             status = "Set both levers to zero and press Remember uncorrected; then level the ADC and spread the levers until "
-                     "the arrow shrinks to nothing.";
+                     "the arrows shrink to nothing.";
             break;
         case State::Under:
             status = QString("Under-corrected: %1 % of the uncorrected dispersion is left. Spread the levers further.").arg(std::lround(rd.leftPct));
@@ -404,13 +434,18 @@ void AdcPanel::refresh() {
             break;
         case State::Turned:
             status = "The ADC is turned: what's left points across the dashed line. Rotate the ADC itself, not the levers, "
-                     "until the arrow lies along the line.";
+                     "until the red and blue arrows lie along the line.";
             break;
     }
     if (!problem_.isEmpty()) status = problem_;
     else if (residual_ && atEdge_) status += " The planet touches the frame's edge: centre it.";
     status_->setText(status);
 
+    auto fromGreen = [&](const std::optional<QPointF>& v) {
+        return v ? px(length(*v)) + " px" + (scale_ ? QString(" · %1″").arg(length(*v) * *scale_, 0, 'f', 2) : QString()) : QString("—");
+    };
+    redValue_->setText(fromGreen(red_));
+    blueValue_->setText(fromGreen(blue_));
     direction_->setText(residual_ && m > 1e-9 ? QString("%1°").arg(std::lround(std::atan2(residual_->y(), residual_->x()) * 180 / std::numbers::pi))
                                               : "—");
     alongAcross_->setText(residual_ && reference_ ? QString("%1 / %2").arg(rd.along, 0, 'f', 2).arg(rd.across, 0, 'f', 2) : "—");

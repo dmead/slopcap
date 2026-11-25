@@ -105,15 +105,18 @@ file in the recording folder.
 Low in the sky the air acts like a weak prism: it lifts a planet's blue image a little above its red one, so the
 planet has a blue fringe on top and a red one underneath, and the detail smears. An **ADC** (atmospheric dispersion
 corrector: two prisms with levers, between the telescope and the camera) pushes the colours back together. The ADC
-tab measures how far the red image sits from the blue one, live, with a colour camera.
+tab measures where the red and blue images sit from the green one, live, with a colour camera.
 
 ![The ADC tab on Jupiter before correcting: red and blue 2.2 px apart](images/jupiter-adc.png)
 
 1. Centre the planet and set both ADC levers to **zero**.
 2. Press **Remember uncorrected.** The dashed line on the plot is now the direction the ADC has to correct along.
 3. Rotate the whole ADC in its holder so the levers are **level with the horizon**.
-4. Spread the levers evenly, a little at a time, until the arrow over the planet (red minus blue, drawn ten times
-   longer than it is) shrinks to nothing and the reading turns green.
+4. Spread the levers evenly, a little at a time, until the two arrows over the planet (from the green image to the
+   red one and to the blue one, drawn twenty times longer than they are) shrink to nothing and the reading turns
+   green.
+   The big number is how far red is from blue; **Red from green** and **Blue from green** say which of them is off,
+   and the plot shows both, with the dotted line between them.
 
 The status line says what to do next. **Under-corrected** means spread the levers further. **Over-corrected** means
 red and blue have crossed, so close them a little. **The ADC is turned** means what's left points across the dashed

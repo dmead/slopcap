@@ -91,7 +91,7 @@ how far red sits from blue, live and to a fraction of a pixel, and says what to 
 or turn the ADC itself. Knowing the site and the target, it also shows how much dispersion the air is causing at the
 planet's altitude right now, so you know what to expect.
 
-![The ADC tab on Jupiter before correcting: red and blue 2.2 px apart, the arrow over the planet and the plot of the readings](docs/images/jupiter-adc.png)
+![The ADC tab on Jupiter before correcting: red and blue 2.2 px apart, the arrows from green to red and to blue over the planet, and the plot of the readings](docs/images/jupiter-adc.png)
 
 ## Mounts, with or without INDI
 

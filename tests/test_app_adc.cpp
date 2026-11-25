@@ -22,14 +22,14 @@ using namespace slopcap::test;
 
 namespace {
 
-/// A raw RGGB frame of a planet whose red image sits (dx, dy) px from its blue one.
-LatestFrame::Frame frame(double dx, double dy, int w = 320, int h = 240, double cx = 160, double cy = 120) {
+/// A raw RGGB frame of a planet whose red image sits (rx, ry) px from its green one, and its blue (bx, by).
+LatestFrame::Frame frameAt(double rx, double ry, double bx, double by, int w = 320, int h = 240, double cx = 160, double cy = 120) {
     LatestFrame::Frame f;
     f.info.roi = {0, 0, w, h, 1};
     f.info.bitDepth = 8;
     f.info.bytes = static_cast<std::size_t>(w) * h;
     f.pixels.resize(f.info.bytes);
-    const double sx[3] = {dx / 2, 0, -dx / 2}, sy[3] = {dy / 2, 0, -dy / 2};
+    const double sx[3] = {rx, 0, bx}, sy[3] = {ry, 0, by};
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const int site = (y & 1) * 2 + (x & 1);
@@ -38,6 +38,11 @@ LatestFrame::Frame frame(double dx, double dy, int w = 320, int h = 240, double 
             f.pixels[static_cast<std::size_t>(y) * w + x] = static_cast<std::byte>(std::lround(v * 250));
         }
     return f;
+}
+
+/// Red (dx, dy) px from blue, with green half-way between.
+LatestFrame::Frame frame(double dx, double dy, int w = 320, int h = 240, double cx = 160, double cy = 120) {
+    return frameAt(dx / 2, dy / 2, -dx / 2, -dy / 2, w, h, cx, cy);
 }
 
 /// Hand the panel the same frame until its median has settled (it measures at most every 80 ms).
@@ -71,6 +76,12 @@ TEST_CASE("ADC panel: readings, guidance and what the air does", "[app][adc]") {
     REQUIRE(panel.residual());
     CHECK(std::abs(panel.residual()->y() - 4) < 0.2);
     CHECK(std::abs(panel.residual()->x()) < 0.2);
+    // ... and each from green: red 2 px down, blue 2 px up
+    REQUIRE(panel.red());
+    REQUIRE(panel.blue());
+    CHECK(std::abs(panel.red()->y() - 2) < 0.25);
+    CHECK(std::abs(panel.blue()->y() + 2) < 0.25);
+    CHECK(labelWith(panel.right(), "Red from green"));
     CHECK(statusOf(panel).contains("Remember uncorrected"));
     button(panel.left(), "Remember uncorrected")->click();
     REQUIRE(panel.uncorrected());
@@ -85,6 +96,14 @@ TEST_CASE("ADC panel: readings, guidance and what the air does", "[app][adc]") {
     feed(panel, frame(0.1, 0.05));
     CHECK(statusOf(panel).startsWith("Lined up"));
     panel.right()->grab();
+    pv.grab();   // the overlay's arrows
+
+    // red where green is and blue 3 px up: the two readings say which one is off
+    feed(panel, frameAt(0, 0, 0, -3));
+    REQUIRE(panel.red());
+    CHECK(std::hypot(panel.red()->x(), panel.red()->y()) < 0.25);
+    CHECK(std::abs(panel.blue()->y() + 3) < 0.25);
+    CHECK(std::abs(panel.residual()->y() - 3) < 0.25);
 
     // the image scale and the altitude
     panel.setContext(std::nullopt, std::nullopt);
@@ -110,6 +129,8 @@ TEST_CASE("ADC panel: readings, guidance and what the air does", "[app][adc]") {
 
     button(panel.left(), "Reset")->click();
     CHECK_FALSE(panel.residual());
+    CHECK_FALSE(panel.red());
+    CHECK_FALSE(panel.blue());
     CHECK_FALSE(panel.uncorrected());
     panel.setActive(false);
 }
