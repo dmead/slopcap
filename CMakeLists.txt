@@ -405,7 +405,9 @@ if(SLOPCAP_BUILD_TESTS)
       add_test(NAME unit COMMAND slopcap-tests)   # the Windows build: discovery would have to run the exe here
     else()
       include(Catch)
-      catch_discover_tests(slopcap-tests)
+      # (found when the tests run, not as the build's last step: started the moment it is linked, the program is at
+      # times still "text file busy" on Docker Desktop's shared folders while other builds write beside it)
+      catch_discover_tests(slopcap-tests DISCOVERY_MODE PRE_TEST)
     endif()
     # Needs an OpenGL 3.3 context: a desktop session, or Xvfb + Mesa (docker/build.sh starts Xvfb). Not under TSan:
     # the test is single-threaded, and uninstrumented Qt / X11 / Mesa only produce false reports there.

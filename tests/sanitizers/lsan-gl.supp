@@ -10,3 +10,6 @@ leak:libQt6Gui
 leak:libX11
 leak:libxcb
 leak:libdbus-1
+# ToupTek's and MallinCam's SDKs keep 8 bytes each from listing the cameras (the Cameras pane lists them when it opens).
+leak:libtoupcam
+leak:libmallincam

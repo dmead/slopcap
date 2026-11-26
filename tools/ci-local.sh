@@ -1,8 +1,13 @@
 #!/bin/bash
 # The jobs of .github/workflows/ci.yml on this machine, in Docker, instead of on GitHub Actions (which costs minutes on
 # a private repository). The commit is checked out into its own worktree, build/ci/src, whose build folders are kept
-# between runs (later runs are incremental), and every job runs there in turn, also after one has failed.
-#   tools/ci-local.sh [--jobs "JOB ..."] [--windows-smoke] [--upload DEST] [REF]
+# between runs (later runs are incremental), and every job runs there, also when another has failed. The jobs run side
+# by side: each has a build folder and containers of its own, so a run takes about as long as its longest job, not
+# their sum. Each job then compiles on half the cores and tests on a quarter (SLOPCAP_BUILD_JOBS, SLOPCAP_TEST_JOBS to
+# choose): seven builds with a compiler per core each leave the tests that time things too little. Only the Windows test
+# programs wait for the other jobs: they run on this desktop, not in a container, and some of them time things.
+#   tools/ci-local.sh [--jobs "JOB ..."] [--serial] [--windows-smoke] [--upload DEST] [REF]
+#     --serial             the jobs in turn, as before (a machine with few cores or little memory)
 #     REF                  the commit to test (default HEAD; uncommitted changes are not tested)
 #     --jobs               a subset of: linux-debug linux-asan linux-tsan linux-release coverage windows-exe windows-tests
 #     --windows-smoke      also start the Windows exe on this desktop (Windows only; a window opens for about 10 s)
@@ -28,6 +33,7 @@ WT=$CI/src
 [ -f "$CI/settings.sh" ] && . "$CI/settings.sh"
 JOBS="linux-debug linux-asan linux-tsan linux-release coverage windows-exe windows-tests"
 SMOKE=0
+SERIAL=0
 UPLOAD=${SLOPCAP_CI_UPLOAD:-}
 partial=0
 upload_given=0
@@ -36,6 +42,7 @@ while [ $# -gt 0 ]; do
     case $1 in
         --jobs) JOBS=$2; partial=1; shift 2 ;;
         --windows-smoke) SMOKE=1; shift ;;
+        --serial) SERIAL=1; shift ;;
         --upload) UPLOAD=$2; upload_given=1; shift 2 ;;
         -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
         *) REF=$1; shift ;;
@@ -69,18 +76,47 @@ SUMMARY=$RUN/summary.txt
 echo "SlopCap local CI: $(git -C "$(native "$WT")" log -1 --format='%h %s')  ($(date '+%F %T'))" | tee "$SUMMARY"
 failed=0
 
-job() {   # job NAME COMMAND...: run in the worktree, log to RUN/NAME.log, one line in the summary
+job() {   # job NAME COMMAND...: run in the worktree, log to RUN/NAME.log; its summary line to RUN/NAME.line, its exit
+          # code to RUN/NAME.rc (written last: the file says the job is over)
     local name=$1 t0=$SECONDS rc result
     shift
     docker_up   # Docker Desktop can stop during a long run (a failing start leaves the error to the job's own log)
     (cd "$WT" && "$@") > "$RUN/$name.log" 2>&1
     rc=$?
     result=pass
-    [ $rc -eq 0 ] || { result="FAIL (exit $rc)"; failed=1; }
-    [ "$name" = coverage ] && [ $rc -eq 0 ] && coverage_ok=1
-    printf '  %-15s %-15s %5d s\n' "$name" "$result" $((SECONDS - t0)) | tee -a "$SUMMARY"
+    [ $rc -eq 0 ] || result="FAIL (exit $rc)"
+    printf '  %-15s %-15s %5d s\n' "$name" "$result" $((SECONDS - t0)) > "$RUN/$name.line"
+    echo $rc > "$RUN/$name.rc"
+    [ $SERIAL = 1 ] || echo "  ... $name: $result after $((SECONDS - t0)) s" >&2
+}
+report() {   # report NAME: the job's line into the summary, and what its result means for the run
+    cat "$RUN/$1.line" | tee -a "$SUMMARY"
+    [ "$(cat "$RUN/$1.rc")" = 0 ] || failed=1
+    [ "$1" = coverage ] && [ "$(cat "$RUN/$1.rc")" = 0 ] && coverage_ok=1
+    return 0
+}
+start() {   # start NAME COMMAND...: the job in turn, or beside the others
+    if [ $SERIAL = 1 ]; then
+        job "$@"
+        report "$1"
+    else
+        job "$@" &
+    fi
+}
+others_done() {   # wait until every other job of this run is over (side by side only)
+    local o
+    [ $SERIAL = 1 ] && return 0
+    for o in $JOBS; do
+        [ "$o" = "$1" ] && continue
+        while [ ! -e "$RUN/$o.rc" ]; do sleep 2; done
+    done
 }
 coverage_ok=0
+if [ $SERIAL = 0 ]; then
+    cores=$(nproc 2>/dev/null || echo 4)
+    export SLOPCAP_TEST_JOBS=${SLOPCAP_TEST_JOBS:-$(( (cores + 3) / 4 ))}
+    export SLOPCAP_BUILD_JOBS=${SLOPCAP_BUILD_JOBS:-$(( (cores + 1) / 2 ))}
+fi
 
 linux_release() {   # build, pack, and start the zip in a bare Ubuntu (no Qt, only what a desktop has)
     docker/build.sh linux-release && tools/package.sh linux || return 1
@@ -108,6 +144,7 @@ windows_tests() {   # every test program for Windows, run here when this is Wind
     [ -n "${SLOPCAP_WIN_SDK_DLL_DIR:-}" ] ||
         { echo "set SLOPCAP_WIN_SDK_DLL_DIR (the release's camera DLLs): without them the camera backends go untested"; return 1; }
     docker/build.sh windows-tests || return 1
+    others_done windows-tests   # built beside them, run once the machine is quiet
     case $(uname -s) in
         MINGW* | MSYS* | CYGWIN*) tools/windows-tests.sh build/windows-tests ;;
         *) echo "built, but this isn't Windows: run tools/windows-tests.sh build/windows-tests on a Windows machine"; return 3 ;;
@@ -137,17 +174,26 @@ windows_smoke() {   # as CI's windows-smoke: replay a generated recording, recor
     rm -rf "$tmp"
 }
 
+t_run=$SECONDS
 for j in $JOBS; do
     case $j in
-        linux-debug | linux-asan | linux-tsan) job "$j" docker/build.sh "$j" ;;
-        linux-release) job "$j" linux_release ;;
-        coverage) job "$j" tools/coverage.sh 90 ;;
-        windows-exe) job "$j" windows_exe ;;
-        windows-tests) job "$j" windows_tests ;;
-        *) echo "  unknown job: $j" | tee -a "$SUMMARY"; failed=1 ;;
+        linux-debug | linux-asan | linux-tsan) start "$j" docker/build.sh "$j" ;;
+        linux-release) start "$j" linux_release ;;
+        coverage) start "$j" tools/coverage.sh 90 ;;
+        windows-exe) start "$j" windows_exe ;;
+        windows-tests) start "$j" windows_tests ;;
+        *) echo "  unknown job: $j" > "$RUN/$j.line"; echo 2 > "$RUN/$j.rc"; [ $SERIAL = 1 ] && report "$j" ;;
     esac
 done
-[ $SMOKE = 1 ] && job windows-smoke windows_smoke
+if [ $SERIAL = 0 ]; then
+    wait
+    for j in $JOBS; do report "$j"; done
+fi
+if [ $SMOKE = 1 ]; then
+    job windows-smoke windows_smoke
+    report windows-smoke
+fi
+echo "  in all: $((SECONDS - t_run)) s" | tee -a "$SUMMARY"
 
 [ $coverage_ok = 1 ] &&
     echo "  coverage: $(grep '^TOTAL' "$WT/build/linux-coverage/coverage.txt" | awk '{print $NF}') of src/ lines" | tee -a "$SUMMARY"

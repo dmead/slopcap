@@ -72,6 +72,8 @@ run=(docker run --rm --user "$(id -u):$(id -g)" -v "$REPO:$REPO" -w "$REPO")
 # the version the programs report, asked of git here: the Windows image has none, and a worktree's .git names a host path
 version=$(cd "$REPO" && git describe --always --dirty 2>/dev/null || true)
 [ -n "$version" ] && run+=(-e "SLOPCAP_GIT=$version")
+# SLOPCAP_BUILD_JOBS=N: compile N files at a time, not one per core (several builds side by side: tools/ci-local.sh)
+[ -n "${SLOPCAP_BUILD_JOBS:-}" ] && run+=(-e "CMAKE_BUILD_PARALLEL_LEVEL=$SLOPCAP_BUILD_JOBS")
 if [ -n "${SLOPCAP_WIN_SDK_DLL_DIR:-}" ]; then
     run+=(-v "$(readlink -f "$SLOPCAP_WIN_SDK_DLL_DIR"):/winsdk:ro" -e SLOPCAP_WIN_SDK_DLL_DIR=/winsdk)
 fi
