@@ -10,6 +10,7 @@
 #include "net/remote_server.hpp"
 #include "pipeline/capture_session.hpp"
 #include "test_util.hpp"
+#include "util/band_pool.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -21,9 +22,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <random>
+#include <thread>
 #include <vector>
 
 using namespace slopcap;
@@ -205,6 +208,44 @@ TEST_CASE("lossless: every frame comes back exactly") {
             losslessRoundTrip(px8, w, h, 8, Bayer::BGGR);
         }
     }
+}
+
+TEST_CASE("lossless: the threads that deflate and inflate are started once, not per frame") {
+    // Threads started per frame make NVIDIA's OpenGL driver on Windows grow a process that draws, without end
+    // (util/band_pool.hpp). The codec started up to eight for every frame it made and as many for every frame it read,
+    // 30 frames a second, in the server and in the viewer.
+    const int w = 2048, h = 1024;   // 4 MiB of residuals: four chunks
+    std::mt19937 rng(3);
+    std::uniform_int_distribution<unsigned> any(0, 4095);
+    std::vector<std::byte> px(static_cast<std::size_t>(w * h * 2));
+    for (std::size_t i = 0; i < static_cast<std::size_t>(w * h); ++i) put16(px, i, any(rng));
+    const auto hd = losslessRoundTrip(px, w, h, 16, Bayer::GRBG);   // the codec's threads are running after this
+    REQUIRE(hd["chunks"].toArray().size() == 4);
+
+    const uint64_t started = BandPool::started().load(), seen = net::chunkThreadsSeen();
+    CHECK(seen >= 1);   // this thread, and the codec's on a machine with more than one core
+    for (unsigned i = 0; i < 20; ++i) {
+        put16(px, i, i);   // another frame
+        losslessRoundTrip(px, w, h, 16, Bayer::GRBG);
+    }
+    CHECK(BandPool::started().load() == started);   // no thread started for any of them
+    CHECK(net::chunkThreadsSeen() == seen);         // and the same threads did all the work: none started some other way
+
+    // Two callers at once (a server's encoder and a viewer's capture thread in one process, or two viewers' cameras):
+    // they take turns at the codec's threads.
+    std::atomic<int> good{0};
+    auto trips = [&] {
+        for (int i = 0; i < 5; ++i) {
+            const auto e = net::encodeFrame(px, frameInfo(w, h, 16), Bayer::GRBG, {net::kLossless, 1});
+            std::vector<std::byte> out(px.size());
+            if (net::decodeFrame(e.header, e.data, out) && out == px) ++good;
+        }
+    };
+    std::thread first(trips), second(trips);
+    first.join();
+    second.join();
+    CHECK(good.load() == 10);
+    CHECK(BandPool::started().load() == started);
 }
 
 TEST_CASE("lossless: the residuals are JPEG-LS's median predictor, as SlopCap 0.1.3 and older decode them") {

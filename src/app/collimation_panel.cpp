@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -51,27 +52,11 @@ CollimationPanel::CollimationPanel(preview::PreviewWidget* preview, QObject* par
     l->setContentsMargins(16, 16, 16, 16);
     l->setSpacing(14);
     l->addWidget(theme::section("Defocused star"));
-    auto* how = new QLabel(
-        "Put a bright star in the middle of the frame and defocus until it's a ring with the secondary's shadow inside, "
-        "40–100 px across. The goal is the shadow centred in the ring.");
-    how->setWordWrap(true);
+    // what to point at and the steps: in the tips window (app/tips_window.hpp), not in the controls' way
+    auto* how = theme::button("How this works");
+    how->setToolTip("What to point at and the steps, in a window of its own");
+    connect(how, &QPushButton::clicked, this, &CollimationPanel::howRequested);
     l->addWidget(how);
-    l->addWidget(theme::section("Steps"));
-    const char* steps[] = {"Tick <b>Analyse</b> below.", "Turn the secondary screw that moves the star <b>toward the arrow</b> (the ring's thin side), a little.",
-                           "<b>Re-centre the star</b> with the mount, then look again.", "Repeat until the offset is under 2 %, then finish at smaller defocus."};
-    for (int i = 0; i < 4; ++i) {
-        auto* row = new QHBoxLayout;
-        auto* num = new QLabel(QString::number(i + 1));
-        num->setFixedSize(22, 22);
-        num->setAlignment(Qt::AlignCenter);
-        num->setStyleSheet(QString("background: %1; color: %2; border-radius: 11px; font-size: 12px; font-weight: 600;")
-                               .arg(theme::kAccentBg.name(), theme::kAccent.name()));
-        auto* t = new QLabel(steps[i]);
-        t->setWordWrap(true);
-        row->addWidget(num, 0, Qt::AlignTop);
-        row->addWidget(t, 1);
-        l->addLayout(row);
-    }
     l->addStretch(1);
     enable_ = new QCheckBox("Analyse the live view");
     l->addWidget(enable_);

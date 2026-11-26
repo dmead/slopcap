@@ -2,6 +2,7 @@
 //   slopcap [--camera SPEC] [--out DIR] [--record] [--screenshot FILE.png] [--quit-after SECONDS]
 //   slopcap --camera SPEC --serve        share the camera with other SlopCaps on the network
 //   slopcap --connect HOST[:PORT]|auto   watch (and steer) another SlopCap's camera
+//   slopcap --camera A --camera2 B --tab binocular   two cameras on a binocular telescope, one live picture
 //   slopcap --mount lx200:COM3           drive the mount without INDI (--list-mounts for the others)
 #include "app/main_window.hpp"
 #include "app/session_log.hpp"
@@ -88,10 +89,11 @@ int main(int argc, char** argv) {
     args.setApplicationDescription("Planetary capture");
     args.addHelpOption();
     args.addOption({"camera", "Connect to SPEC at start (asi, qhy:1, sim:FILE.ser, ...).", "SPEC"});
+    args.addOption({"camera2", "Binocular mode: the second telescope's camera (the same SPECs).", "SPEC"});
     args.addOption({"out", "Recording folder.", "DIR"});
     args.addOption({"record", "Start recording as soon as the camera is connected."});
     args.addOption({"window", "Window size WIDTHxHEIGHT.", "WxH"});
-    args.addOption({"tab", "Open this sidebar tab: capture, focus, collimate or adc.", "NAME"});
+    args.addOption({"tab", "Open this tab: capture, focus, collimate, adc or binocular.", "NAME"});
     args.addOption({"focuser", "Connect to the INDI server at HOST:PORT for the focuser.", "HOST:PORT"});
     args.addOption({"sweep", "Start a focus sweep once the focuser is ready (with --focuser)."});
     args.addOption({"sweep-range", "Sweep +- STEPS around the current position.", "STEPS"});
@@ -129,8 +131,10 @@ int main(int argc, char** argv) {
     }
     w.show();
     if (args.isSet("camera")) w.connectCamera(args.value("camera"));
+    if (args.isSet("camera2")) w.connectSecondCamera(args.value("camera2"));
     if (args.isSet("record")) w.toggleRecording();
     if (args.isSet("tab")) w.showTab(args.value("tab"));
+    if (!args.isSet("quit-after")) w.showTipsAtStart();   // not over a smoke test's or a screenshot's window
     if (args.isSet("serve") || args.isSet("listen")) w.startSharing(args.value("listen"));
     if (args.isSet("connect")) {
         const QString c = args.value("connect");

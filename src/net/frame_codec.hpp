@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <cstdint>
 #include <span>
 
 namespace slopcap::net {
@@ -42,6 +43,11 @@ FrameInfo frameInfoFrom(const QJsonObject& header);
 
 /// Rebuild the raw frame into dst (at least frameInfoFrom(header).bytes long). False if the data can't be decoded.
 bool decodeFrame(const QJsonObject& header, const QByteArray& data, std::span<std::byte> dst);
+
+/// How many different threads have deflated or inflated a lossless frame's chunks since the process started, callers
+/// included. The codec keeps its threads (frame_codec.cpp, ChunkPool), so with one caller this stops growing after the
+/// first frames (tests: it must not grow with the frames).
+uint64_t chunkThreadsSeen();
 
 /// "lossless" or "quality 85", for the UI and the log.
 QString qualityName(int quality);

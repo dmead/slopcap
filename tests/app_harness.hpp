@@ -167,6 +167,8 @@ struct MainWindowProbe {
     FocusResultsPanel*& resultsPanel{w.resultsPanel_};
     CollimationPanel*& collim{w.collim_};
     AdcPanel*& adc{w.adc_};
+    BinocularPanel*& bino{w.bino_};
+    TipsWindow*& tips{w.tips_};
     MountSection*& mountSection{w.mountSection_};
     QStackedWidget*& left{w.left_};
     QStackedWidget*& right{w.right_};

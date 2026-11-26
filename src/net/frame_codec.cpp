@@ -1,5 +1,7 @@
 #include "net/frame_codec.hpp"
 
+#include "util/band_pool.hpp"
+
 #include <QBuffer>
 #include <QImage>
 #include <QImageReader>
@@ -8,11 +10,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <future>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace slopcap::net {
@@ -88,6 +92,50 @@ void reconstructRow(const uint8_t* lo, const uint8_t* hi, int pw, const int* pre
 }
 
 constexpr std::size_t kChunkTarget = 1 << 20;   ///< bytes of residuals per deflate chunk (at least)
+constexpr std::size_t kMaxChunks = 8;           ///< chunks a frame is deflated in (at most), and threads at work on them
+
+std::atomic<uint64_t> chunkThreadCount{0};   ///< chunkThreadsSeen()
+
+/// Counts the calling thread, the first time it gets here.
+void noteChunkThread() {
+    struct Once {
+        Once() { chunkThreadCount.fetch_add(1, std::memory_order_relaxed); }
+    };
+    thread_local const Once once;
+    static_cast<void>(once);
+}
+
+/// The threads a frame's chunks are deflated (or inflated) on: started once, with the first lossless frame, and kept
+/// for as long as the process runs. Not threads per frame (std::async, until 2026-11): NVIDIA's OpenGL driver on
+/// Windows keeps memory for every thread a process starts while it draws, and both ends of a remote view draw the
+/// preview (util/band_pool.hpp). One frame at a time: a second caller waits for the first.
+class ChunkPool {
+public:
+    /// f(c) for every chunk c in [0, chunks), the caller's thread doing its share; returns when all are done.
+    template <typename F>
+    void each(std::size_t chunks, const F& f) {
+        const std::lock_guard lock(mutex_);
+        pool_.run(static_cast<int>(chunks), [&f](int first, int last) {
+            noteChunkThread();
+            for (int c = first; c < last; ++c) f(static_cast<std::size_t>(c));
+        });
+    }
+
+private:
+    std::mutex mutex_;   ///< BandPool::run takes one caller at a time
+    BandPool pool_{std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, static_cast<int>(kMaxChunks))};
+};
+
+// One for each direction, so a process that does both (the tests' server and viewer over loopback) doesn't make one
+// wait for the other; a process that only encodes or only decodes starts only that one's threads.
+ChunkPool& deflaters() {
+    static ChunkPool pool;
+    return pool;
+}
+ChunkPool& inflaters() {
+    static ChunkPool pool;
+    return pool;
+}
 
 EncodedFrame encodeLossless(std::span<const std::byte> pixels, const FrameInfo& info, Bayer bayer) {
     const int w = info.roi.width, h = info.roi.height;
@@ -122,18 +170,16 @@ EncodedFrame encodeLossless(std::span<const std::byte> pixels, const FrameInfo& 
 
     // deflate in chunks, in parallel
     const std::size_t total = static_cast<std::size_t>(residuals.size());
-    const std::size_t chunks = std::clamp<std::size_t>(total / kChunkTarget, 1, 8);
-    std::vector<std::future<QByteArray>> jobs;
-    for (std::size_t c = 0; c < chunks; ++c) {
+    const std::size_t chunks = std::clamp<std::size_t>(total / kChunkTarget, 1, kMaxChunks);
+    const auto* bytes = reinterpret_cast<const uchar*>(residuals.constData());
+    std::vector<QByteArray> deflated(chunks);
+    deflaters().each(chunks, [&](std::size_t c) {
         const std::size_t from = total * c / chunks, to = total * (c + 1) / chunks;
-        jobs.push_back(std::async(std::launch::async, [&residuals, from, to] {
-            return qCompress(reinterpret_cast<const uchar*>(residuals.constData()) + from, static_cast<qsizetype>(to - from), 1);
-        }));
-    }
+        deflated[c] = qCompress(bytes + from, static_cast<qsizetype>(to - from), 1);
+    });
     EncodedFrame out;
     QJsonArray sizes;
-    for (auto& j : jobs) {
-        const QByteArray z = j.get();
+    for (const QByteArray& z : deflated) {
         sizes.append(static_cast<double>(z.size()));
         out.data.append(z);
     }
@@ -158,16 +204,22 @@ bool decodeLossless(const QJsonObject& h, const QByteArray& data, std::span<std:
     if (shift < 0 || shift > 15) return false;
 
     // inflate the chunks, in parallel
-    std::vector<std::future<QByteArray>> jobs;
+    struct Chunk {
+        qsizetype pos, len;
+    };
+    std::vector<Chunk> chunks;
     qsizetype pos = 0;
     for (const auto& v : h["chunks"].toArray()) {
         const auto len = static_cast<qsizetype>(v.toDouble());
         if (len <= 0 || pos + len > data.size()) return false;
-        jobs.push_back(std::async(std::launch::async, [&data, pos, len] { return qUncompress(reinterpret_cast<const uchar*>(data.constData()) + pos, len); }));
+        chunks.push_back({pos, len});
         pos += len;
     }
+    const auto* bytes = reinterpret_cast<const uchar*>(data.constData());
+    std::vector<QByteArray> inflated(chunks.size());
+    inflaters().each(chunks.size(), [&](std::size_t c) { inflated[c] = qUncompress(bytes + chunks[c].pos, chunks[c].len); });
     QByteArray residuals;
-    for (auto& j : jobs) residuals.append(j.get());
+    for (const QByteArray& part : inflated) residuals.append(part);
     if (static_cast<std::size_t>(residuals.size()) != n * bps) return false;
     const auto* lo = reinterpret_cast<const uint8_t*>(residuals.constData());
     const uint8_t* hi = wide ? lo + n : nullptr;
@@ -329,6 +381,8 @@ bool decodeFrame(const QJsonObject& h, const QByteArray& data, std::span<std::by
     if (fi.roi.width <= 0 || fi.roi.height <= 0 || dst.size() < fi.bytes) return false;
     return h["codec"].toString() == "lossless" ? decodeLossless(h, data, dst, fi) : decodeJpeg(h, data, dst, fi);
 }
+
+uint64_t chunkThreadsSeen() { return chunkThreadCount.load(std::memory_order_relaxed); }
 
 QString qualityName(int quality) { return quality >= kLossless ? QString("lossless") : QString("quality %1").arg(quality); }
 

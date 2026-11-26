@@ -39,6 +39,9 @@ private:
 
 class CollimationPanel : public QObject {
     Q_OBJECT
+signals:
+    void howRequested();   ///< "How this works": the tips window (app/tips_window.hpp) at this screen's part
+
 public:
     explicit CollimationPanel(preview::PreviewWidget* preview, QObject* parent = nullptr);
     QWidget* left() const { return left_; }

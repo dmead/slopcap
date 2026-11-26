@@ -66,6 +66,9 @@ private:
 
 class AdcPanel : public QObject {
     Q_OBJECT
+signals:
+    void howRequested();   ///< "How this works": the tips window (app/tips_window.hpp) at this screen's part
+
 public:
     /// What the atmosphere is doing depends on how high the target is.
     struct Altitude {

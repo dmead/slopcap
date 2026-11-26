@@ -2,6 +2,7 @@
 
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
+#include "app/binocular_panel.hpp"
 #include "app/collimation_panel.hpp"
 #include "app/focus_controller.hpp"
 #include "app/focus_views.hpp"
@@ -10,6 +11,7 @@
 #include "app/mount_section.hpp"
 #include "app/raw_histogram.hpp"
 #include "app/theme.hpp"
+#include "app/tips_window.hpp"
 #include "camera/open_camera.hpp"
 #include "net/discovery.hpp"
 #include "net/frame_codec.hpp"
@@ -167,6 +169,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     preview_ = new preview::PreviewWidget;
     collim_ = new CollimationPanel(preview_, this);
     adc_ = new AdcPanel(preview_, this);
+    bino_ = new BinocularPanel(this);
+    connect(bino_, &BinocularPanel::message, this, &MainWindow::message);
+    connect(collim_, &CollimationPanel::howRequested, this, [this] { showTips("collimate"); });
+    connect(adc_, &AdcPanel::howRequested, this, [this] { showTips("adc"); });
+    connect(bino_, &BinocularPanel::howRequested, this, [this] { showTips("binocular"); });
 
     auto* root = new QWidget;
     root->setObjectName("ground");
@@ -193,13 +200,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     left_->addWidget(sideColumn(buildFocusLeft(), 260, 300, false));   // Focus (Run sweep stays in view)
     left_->addWidget(sideColumn(collim_->left(), 260, 300));      // Collimate
     left_->addWidget(sideColumn(adc_->left(), 260, 300));         // ADC
+    left_->addWidget(sideColumn(bino_->left(), 260, 300));        // Binocular
     centre_->addWidget(buildPreviewPage());
     centre_->addWidget(chartPanel_);
+    {   // Binocular: the stacked picture where the live preview is, with the same margins
+        auto* page = new QWidget;
+        page->setObjectName("ground");
+        page->setAttribute(Qt::WA_StyledBackground);
+        binoHolder_ = new QVBoxLayout(page);
+        binoHolder_->setContentsMargins(20, 20, 20, 20);
+        binoHolder_->addWidget(bino_->view());
+        connect(bino_->view(), &StackedView::fullViewRequested, this, [this] { setFullView(!fullView_); });
+        centre_->addWidget(page);
+    }
     // the focuser on every tab (Capture has it in its own column, Focus on the left): one focuser, the same controls
     right_->addWidget(sideColumn(buildCaptureRight(), 280, 320));
     right_->addWidget(sideColumn(resultsPanel_, 280, 330));
     right_->addWidget(sideColumn(withFocuser(collim_->right()), 280, 320));
     right_->addWidget(sideColumn(withFocuser(adc_->right()), 280, 320));
+    right_->addWidget(sideColumn(bino_->right(), 280, 320));
     for (auto* s : {left_, right_}) s->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     h->addWidget(left_);
     h->addWidget(centre_, 1);
@@ -420,11 +439,12 @@ QWidget* MainWindow::buildHeader() {
     nl->setContentsMargins(3, 3, 3, 3);
     nl->setSpacing(4);
     modes_ = new QButtonGroup(this);
-    const char* names[] = {"Capture", "Focus", "Collimate", "ADC", "Align", "Sequence"};
-    for (int i = 0; i < 6; ++i) {
+    const char* names[] = {"Capture", "Focus", "Collimate", "ADC", "Binocular", "Align", "Sequence"};
+    for (int i = 0; i <= Sequence; ++i) {
         auto* b = theme::button(names[i], "nav");
         b->setCheckable(true);
         if (i == Adc) b->setToolTip("Atmospheric dispersion corrector: line up the planet's red and blue images");
+        if (i == Binocular) b->setToolTip("A live stack, and one picture from two cameras on two telescopes side by side");
         if (i >= Align) {
             b->setEnabled(false);
             b->setToolTip(i == Align ? "Drift alignment with the target outline: designed, not built yet" : "Timed WinJUPOS sets: designed, not built yet");
@@ -933,9 +953,10 @@ void MainWindow::setMode(Mode m) {
         stack->setMinimumWidth(stack->currentWidget()->minimumWidth());
         stack->setMaximumWidth(stack->currentWidget()->maximumWidth());
     }
-    centre_->setCurrentIndex(m == Focus ? 1 : 0);
+    centre_->setCurrentIndex(m == Focus ? 1 : m == Binocular ? 2 : 0);
     if (m != Collimate) collim_->setAnalysing(false);
     adc_->setActive(m == Adc);
+    bino_->setActive(m == Binocular);
     updateFocusMode();
     updateStats();
 }
@@ -946,7 +967,20 @@ void MainWindow::showTab(const QString& name) {
         setMode(Collimate);
         collim_->setAnalysing(true);
     } else if (name.compare("adc", Qt::CaseInsensitive) == 0) setMode(Adc);
+    else if (name.compare("binocular", Qt::CaseInsensitive) == 0) setMode(Binocular);
     else setMode(Capture);
+}
+
+void MainWindow::connectSecondCamera(const QString& spec) { bino_->connectSecond(spec); }
+
+void MainWindow::showTips(const QString& screen) {
+    if (!tips_) tips_ = new TipsWindow(this);
+    const char* showing = mode_ == Collimate ? "collimate" : mode_ == Adc ? "adc" : mode_ == Binocular ? "binocular" : "";
+    tips_->showFor(screen.isEmpty() ? QString::fromLatin1(showing) : screen);
+}
+
+void MainWindow::showTipsAtStart() {
+    if (TipsWindow::shownAtStart()) showTips();
 }
 
 void MainWindow::startFocuser(const QString& hostPort, bool sweep, int range, int step, int frames) {
@@ -1061,6 +1095,7 @@ void MainWindow::disconnectCamera() {
     rawHist_->clear();
     liveInset_->clear();
     adc_->reset();
+    bino_->setFirstCamera(nullptr);
     autoName_.clear();
     autoDetail_.clear();
     updateAutoTarget();
@@ -1545,6 +1580,7 @@ void MainWindow::startSession(bool record) {
     if (remote_) record = false;   // raw files stay on the server
     CaptureOptions opt;
     opt.preview = &tap_;
+    opt.stack = bino_->tap();   // copies only while Binocular mode asks
     if (!remote_) opt.remote = &remoteTap_;   // copies only when a viewer's encoder asks
     if (server_) server_->setBayer(remote_ ? Bayer::None : cam_->info().bayer);
     if (record) {
@@ -1589,6 +1625,7 @@ void MainWindow::startSession(bool record) {
         statsLogTick_ = 0;
         statsCpu_.start();
         preview_->setSource(&tap_, cam_->info().bayer);
+        bino_->setFirstCamera(cam_.get());
     }
     for (auto* w : std::initializer_list<QWidget*>{roiPreset_, roiCentreBtn_, roiMax_, bitsBox_, highSpeed_, readout_}) w->setEnabled(!recording_);
     record_->setProperty("variant", recording_ ? "stop" : "record");
@@ -1695,6 +1732,7 @@ void MainWindow::updateStats() {
     headerInfo_->setText(mode_ == Focus ? (focus_->sweeping() ? "Sweep running · scored per colour channel" : "Focus sweep · scored per colour channel")
                          : mode_ == Collimate ? "Defocused-star collimation"
                          : mode_ == Adc       ? "Atmospheric dispersion: line up red and blue"
+                         : mode_ == Binocular ? "Live stack · two cameras, one picture"
                                               : "");
     if (mode_ == Adc) updateAdcContext();
     updateRemoteUi();
@@ -1796,6 +1834,7 @@ void MainWindow::printSummary() const {
                         (fRemote_->text().isEmpty() ? QString() : " · " + fRemote_->text()) +
                         (remoteBadge_->isVisible() ? " · badge: " + remoteBadge_->text() : QString()) + " · " + fMessage_->text())
                            .toStdString();
+    if (mode_ == Binocular) line += "\n" + bino_->summary().toStdString();
     std::fputs((line + "\n").c_str(), stdout);
     std::fflush(stdout);
 }
@@ -2190,6 +2229,7 @@ void MainWindow::setFullView(bool on, QScreen* target) {
     fullView_ = on;
     for (QWidget* w : {header_, footer_, toolbar_, strip_, static_cast<QWidget*>(left_), static_cast<QWidget*>(right_)}) w->setVisible(!on);
     previewHolder_->layout()->setContentsMargins(on ? QMargins() : QMargins(20, 20, 20, 20));
+    binoHolder_->setContentsMargins(on ? QMargins() : QMargins(20, 20, 20, 20));
     updateCurveInset();   // not on the projector
     escape_->setEnabled(on);
     preview_->setMouseTracking(on);   // moves without a button wake the control bar

@@ -3,13 +3,13 @@
 This guide walks through a planetary night with SlopCap: connecting the camera, getting a good image, collimating,
 focusing, and recording. It assumes a colour or mono astronomy camera (ZWO, QHY, Player One, ToupTek or MallinCam)
 and, optionally, an electronic focuser that INDI can drive and a mount (through INDI, or one SlopCap drives itself:
-section 8).
+section 9).
 
 ## The screen
 
 ![SlopCap's main window, replaying a recording of Jupiter](images/jupiter-capture.png)
 
-- **Top bar:** the mode tabs (**Capture**, **Focus**, **Collimate**, **ADC**; *Align* and *Sequence* aren't finished yet), the
+- **Top bar:** the mode tabs (**Capture**, **Focus**, **Collimate**, **ADC**, **Binocular**; *Align* and *Sequence* aren't finished yet), the
   **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md), the
   **camera pill** (which camera is connected; click it to connect or disconnect), and the gear for Settings.
 - **Left: the camera.** Gain and exposure, region of interest (ROI), 8 or 16 bit, readout mode, and the capture
@@ -21,6 +21,10 @@ section 8).
 - **Right: what the telescope is doing.** The target SlopCap thinks it sees, the focuser, the mount, and a raw
   histogram (the camera's real numbers, per colour channel, before any stretch).
 - **Bottom bar:** frame rate at the camera, frames dropped (should stay at 0), recording speed and free disk space.
+
+When SlopCap starts, a small window says what the Collimate, ADC and Binocular tabs are for and gives their steps.
+Tick **Don't show again** in it and it stays away; **How this works** at the top of each of those tabs opens it
+again, at that tab's part.
 
 ## 1. Connect the camera
 
@@ -124,7 +128,62 @@ air causes at the planet's altitude right now. With **Settings → Optics → Fo
 arcseconds as well as pixels. Uncorrected, the measured dispersion should come close to that figure; well over it
 usually means the focal length in Settings is wrong.
 
-## 6. Name the target
+## 6. A live stack, and two cameras on a binocular (Binocular tab)
+
+A single frame of a planet is noisy, and the air has bent and blurred it. The **Binocular** tab adds the frames up as
+they arrive, the way a stacking program does after the night: every frame is centred on the planet (so drift and
+shake are gone), its parts are moved back to where the air took them from, and the mean of the last few seconds is
+sharpened. The result is a steady, clean, detailed picture that follows the planet live, good for showing on a
+screen or a wall (**F11**, full view).
+
+With one camera, that is all it does: the tab shows that camera's live stack.
+
+With a **binocular telescope** (two telescopes side by side) and a camera on each, it makes one picture of the two.
+The usual pair is a colour camera on one side and a mono camera behind a red or near-infrared filter on the other:
+the seeing blurs infrared light less, so the mono side has the finer detail and the colour side has the colours.
+
+1. Connect the first camera as usual (the camera pill, or `--camera`).
+2. In the Binocular tab, type the second camera under **Second camera**, the way `--camera` names them (`asi:1`,
+   `qhy`, `sim-loop:FILE.ser`), and press **Connect** (or start SlopCap with `--camera2`). It is only stacked, never
+   recorded; **Record** still records the first camera.
+3. Wait a few seconds. Each camera's frames go into a stack of their own, since the two telescopes look through
+   different air. SlopCap then finds how the two pictures lie against each other (their sizes, a rotation, a shift)
+   from the planet's edge and markings, and says so under the stack's controls.
+
+The picture takes its colours and its tones from the colour camera, and only fine detail from the mono camera. That
+matters: in infrared Jupiter's Great Red Spot is pale and its blue-grey festoons are dark, and a picture that simply
+took its brightness from the infrared camera would show them that way.
+
+On the right:
+
+- **Fused / Compare / Colour / Mono:** the picture; each camera's newest frame, as the camera gives it, beside the
+  picture; each camera's stack alone, sharpened by its own blur. **Compare** is also where the second camera's own
+  view is: it shows the cameras' frames before there is a planet to stack, so use it to bring the planet into the
+  second telescope's camera.
+- **Detail from the mono camera:** how much of the fine structure comes from the mono camera instead of the colour one.
+  "Fine" is measured against the mono camera's blur, not in pixels: with a long focal length or poor seeing, where
+  the mono camera's stack has the planet's edge spread over more than about 9 px, the structure that comes from it is
+  coarser to match.
+  On a planet whose detail looks alike in both cameras' bands (Saturn's rings are the same in every colour), going
+  above 50 % gives more of the mono camera's sharpness.
+- **Sharpen:** wavelet sharpening. SlopCap measures how blurred each camera's stack is from the planet's edge (the one
+  feature whose true shape it knows) and sharpens each to suit: more, and at coarser scales, in poor seeing; less in
+  good; a picture sampled far finer than its blur (the edge spread over 20 px or more) has its finest pixel-scale
+  noise left alone. 100 % is that amount, 0 % none, 200 % twice. It comes in over the first seconds, as the stack deepens and its
+  noise goes. **Blur at the limb**, under **Stacks**, shows what was measured, in pixels, for each camera: with a
+  colour camera in worse seeing than the mono one, the two numbers are far apart, and that is when the second camera
+  adds most.
+- **White balance:** red and blue against green. **Balance on the planet** sets them so the whole disc averages grey,
+  which is close for Jupiter and Saturn and wrong for Mars.
+
+On the left, **The last 5 s / 10 s / 20 s** sets how far back the stack reaches: longer is cleaner and sharper, shorter
+follows changes sooner (a planet's rotation starts to smear its detail after about a minute at long focal lengths, so
+20 s is safe). **Start again** empties the stacks, for after refocusing or moving the telescope.
+
+Each camera's stack takes a few milliseconds per frame on a thread of its own. A camera that delivers frames faster
+than that has some left out of the stack (the tab shows the share that went in); the recording still gets every frame.
+
+## 7. Name the target
 
 The **Target** list names your recordings. Leave it on **Auto** and SlopCap works out what it's looking at from the
 image and the clock: Saturn by its rings, the Moon by its shape at tonight's phase, Mars, Jupiter, Uranus and Neptune
@@ -138,7 +197,7 @@ what's above the horizon). South and west are negative.
 Pick the target yourself when you know better; the name can't change during a recording either way. **Filter** adds
 the filter to the file name (L, R, G, B, IR, CH4, UV): `2026-10-17-0315_4-L-Saturn.ser`.
 
-## 7. Record
+## 8. Record
 
 Press **Record** (Ctrl+R, Cmd+R on a Mac). Press again to stop, or set a **Limit** (30 s to 10 min) and SlopCap stops
 by itself. Use **Folder…** to choose where recordings go.
@@ -150,7 +209,7 @@ the mount's coordinates. Every frame carries its own timestamp.
 Keep an eye on **dropped** in the bottom bar. Frames dropped by the camera usually mean the USB link is busy (lower USB
 traffic, or a smaller ROI); frames dropped by the disk mean the disk can't keep up (a faster disk or a smaller ROI).
 
-## 8. The mount (optional)
+## 9. The mount (optional)
 
 The **Mount** panel on the right shows where the telescope points and what it's doing, and looks the same whatever
 the mount. **N**, **E**, **W** and **S** nudge it: with **Speed** on *Guide pulse*, each tap sends a guide pulse of
@@ -231,9 +290,10 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--record` | start recording as soon as the camera is connected |
 | `--focuser HOST:PORT` | connect the focuser through this INDI server |
 | `--sweep` | with `--focuser`: run a focus sweep once the focuser is ready (`--sweep-range STEPS`, `--sweep-step STEPS`, `--sweep-frames N`) |
-| `--mount SPEC` | drive the mount with SlopCap's own driver ([section 8](#8-the-mount-optional)) |
+| `--mount SPEC` | drive the mount with SlopCap's own driver ([section 9](#9-the-mount-optional)) |
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
-| `--tab capture` / `focus` / `collimate` / `adc` | open on this tab |
+| `--camera2 SPEC` | the Binocular tab's second camera (the same specs) |
+| `--tab capture` / `focus` / `collimate` / `adc` / `binocular` | open on this tab |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |
 | `--window WxH` | window size |

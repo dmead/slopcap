@@ -27,7 +27,7 @@ does it by hand.
 
 **The focuser** goes through INDI, which is Linux and macOS software. On Windows, SlopCap can use an INDI server
 running on another computer (Settings → INDI server). **The mount** can too, or SlopCap drives it itself over its COM
-port or the network (see [the mount](user-guide.md#8-the-mount-optional) in the user guide).
+port or the network (see [the mount](user-guide.md#9-the-mount-optional) in the user guide).
 
 ## Linux (Ubuntu)
 
@@ -77,7 +77,7 @@ the camera then reconnects by itself, which takes a few seconds. Wait a moment a
 camera list.
 
 **The mount** needs nothing else: SlopCap drives it itself over its USB serial port (`/dev/cu.…`) or the network (see
-[the mount](user-guide.md#8-the-mount-optional) in the user guide), or through INDI like the focuser.
+[the mount](user-guide.md#9-the-mount-optional) in the user guide), or through INDI like the focuser.
 
 **The focuser** goes through INDI. There's no ready-made INDI package for macOS, so INDI is built from source once
 with `tools/macos-indi.sh` from the SlopCap source (it installs into `~/indi`), or SlopCap uses an INDI server on

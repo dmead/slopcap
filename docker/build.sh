@@ -98,8 +98,11 @@ for p in "${presets[@]}"; do [[ $p == *tsan* ]] && run+=(--security-opt seccomp=
 # One virtual X display for the whole run (GL preview tests). Started directly: xvfb-run's startup handshake can hang
 # in containers.
 script="set -e; if command -v Xvfb >/dev/null; then Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >/dev/null 2>&1 & export DISPLAY=:99; for i in \$(seq 50); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.1; done; fi"
+# The tests side by side: the long ones (the window, the mounts, INDI's devices) are programs of their own and take most
+# of the time, so half the cores at once brings a run down to about the longest of them. SLOPCAP_TEST_JOBS=1: in turn.
+script+="; jobs=${SLOPCAP_TEST_JOBS:-\$(( (\$(nproc) + 1) / 2 ))}"
 for p in "${presets[@]}"; do
     script+="; echo '===== $p'; cmake --preset $p; cmake --build --preset $p"
-    case $p in windows-cross|linux-release) ;; *) script+="; ctest --preset $p" ;; esac
+    case $p in windows-cross|linux-release) ;; *) script+="; ctest --preset $p --parallel \$jobs" ;; esac
 done
 exec "${run[@]}" "$IMAGE" bash -c "$script"

@@ -204,31 +204,11 @@ AdcPanel::AdcPanel(preview::PreviewWidget* preview, QObject* parent) : QObject(p
     l->setContentsMargins(16, 16, 16, 16);
     l->setSpacing(14);
     l->addWidget(theme::section("Atmospheric dispersion"));
-    auto* how = new QLabel(
-        "Low in the sky the air lifts a planet's blue image above its red one: colour fringes top and bottom. An ADC's "
-        "two prisms push them back together. The arrow is red minus blue; the goal is no arrow.");
-    how->setWordWrap(true);
+    // what this is and the steps: in the tips window (app/tips_window.hpp), not in the controls' way
+    auto* how = theme::button("How this works");
+    how->setToolTip("What an ADC does and the steps, in a window of its own");
+    connect(how, &QPushButton::clicked, this, &AdcPanel::howRequested);
     l->addWidget(how);
-    l->addWidget(theme::section("Steps"));
-    const char* steps[] = {
-        "Centre the planet and set both ADC levers to <b>zero</b>.",
-        "Press <b>Remember uncorrected</b>: the dashed line on the plot is the direction to correct along.",
-        ("Rotate the ADC in its holder so the levers are <b>level with the horizon</b> (or spread them a little and turn "
-         "the ADC until the arrow only shrinks)."),
-        "Spread the levers evenly until the arrow is gone. Too far reverses it. Check again as the planet climbs or sinks."};
-    for (int i = 0; i < 4; ++i) {
-        auto* row = new QHBoxLayout;
-        auto* num = new QLabel(QString::number(i + 1));
-        num->setFixedSize(22, 22);
-        num->setAlignment(Qt::AlignCenter);
-        num->setStyleSheet(QString("background: %1; color: %2; border-radius: 11px; font-size: 12px; font-weight: 600;")
-                               .arg(theme::kAccentBg.name(), theme::kAccent.name()));
-        auto* t = new QLabel(steps[i]);
-        t->setWordWrap(true);
-        row->addWidget(num, 0, Qt::AlignTop);
-        row->addWidget(t, 1);
-        l->addLayout(row);
-    }
     l->addStretch(1);
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(6);

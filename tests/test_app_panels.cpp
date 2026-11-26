@@ -1,5 +1,7 @@
 // The application's panels on their own: charts and histograms painted with and without data, the focus and mount
 // panels with nothing connected, the settings dialog's round trip, the theme's building blocks, the session log.
+#include "app/adc_panel.hpp"
+#include "app/binocular_panel.hpp"
 #include "app/collimation_panel.hpp"
 #include "app/focus_controller.hpp"
 #include "app/focus_views.hpp"
@@ -9,6 +11,7 @@
 #include "app/session_log.hpp"
 #include "app/settings_dialog.hpp"
 #include "app/theme.hpp"
+#include "app/tips_window.hpp"
 #include "app_harness.hpp"
 #include "fakes/fake_mounts.hpp"
 #include "mounts/mount_log.hpp"
@@ -445,4 +448,75 @@ TEST_CASE("panels: the theme's building blocks and the session log", "[app][pane
     CHECK(log.contains(" W panels: a warning"));
     CHECK(log.contains(" E panels: an error"));
     CHECK(QDir(QFileInfo(path).path()).entryList({"slopcap-*.log"}).size() <= 100);
+}
+
+TEST_CASE("tips: each screen's words in a window of their own, at start until told not to", "[app][panels]") {
+    clearSettings();
+    // the screens: a button where the paragraphs and the steps were
+    preview::PreviewWidget pv;
+    CollimationPanel collim(&pv);
+    AdcPanel adc(&pv);
+    int asked = 0;
+    QObject::connect(&adc, &AdcPanel::howRequested, &adc, [&asked] { ++asked; });
+    REQUIRE(button(adc.left(), "How this works"));
+    button(adc.left(), "How this works")->click();
+    CHECK(asked == 1);
+    CHECK_FALSE(labelWith(adc.left(), "Low in the sky"));
+    CHECK_FALSE(labelWith(adc.left(), "level with the horizon"));
+    CHECK(button(collim.left(), "How this works"));
+    CHECK_FALSE(labelWith(collim.left(), "Put a bright star"));
+
+    // the window: every screen's words, and the box that stops it opening at start
+    CHECK(TipsWindow::shownAtStart());
+    {
+        TipsWindow tips;
+        CHECK(TipsWindow::tips().size() == 3);
+        CHECK(labelWith(&tips, "Low in the sky"));
+        CHECK(labelWith(&tips, "level with the horizon"));
+        CHECK(labelWith(&tips, "Put a bright star"));
+        CHECK(labelWith(&tips, "toward the arrow"));
+        CHECK(labelWith(&tips, "Two cameras on two telescopes"));
+        tips.showFor("adc");
+        pump(50);
+        CHECK(tips.isVisible());
+        CHECK_FALSE(tips.isModal());
+        REQUIRE(checkBox(&tips, "Don't show again"));
+        CHECK_FALSE(tips.dontShowAgain()->isChecked());
+        tips.dontShowAgain()->setChecked(true);
+        CHECK_FALSE(TipsWindow::shownAtStart());
+        button(&tips, "Close")->click();
+        CHECK_FALSE(tips.isVisible());
+        tips.showFor("no such screen");   // from the top
+        pump(50);
+        CHECK(tips.isVisible());
+    }
+
+    // in the program: not at start any more, still from a screen's button, and at start again once unticked
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.show();
+    w.showTipsAtStart();
+    CHECK(p.tips == nullptr);
+    w.showTab("binocular");
+    CHECK_FALSE(labelWith(p.bino->left(), "Two cameras on two telescopes"));
+    REQUIRE(button(p.bino->left(), "How this works"));
+    button(p.bino->left(), "How this works")->click();
+    REQUIRE(p.tips);
+    pump(50);
+    CHECK(p.tips->isVisible());
+    CHECK(p.tips->dontShowAgain()->isChecked());
+    p.tips->dontShowAgain()->setChecked(false);
+    p.tips->close();
+    CHECK_FALSE(p.tips->isVisible());
+    button(p.collim->left(), "How this works")->click();
+    button(p.adc->left(), "How this works")->click();
+    pump(50);
+    CHECK(p.tips->isVisible());
+    p.tips->close();
+    w.showTab("capture");
+    w.showTipsAtStart();
+    pump(50);
+    CHECK(p.tips->isVisible());
+    p.tips->close();
+    clearSettings();
 }

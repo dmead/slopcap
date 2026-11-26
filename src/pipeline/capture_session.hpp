@@ -33,6 +33,7 @@ struct CaptureOptions {
     ser::DirectWriterOptions direct;                    ///< its chunk size, in-flight count, preallocation
     LatestFrame* preview = nullptr;                     ///< if set, the capture thread copies a frame in whenever it asks
     LatestFrame* remote = nullptr;                      ///< the same for the remote stream (net::RemoteServer::tap)
+    LatestFrame* stack = nullptr;                       ///< the same for the live stack (app::BinocularPanel)
     std::function<void()> beforeWrite;                  ///< called by the writer thread before each frame (tests: a slow disk)
 };
 

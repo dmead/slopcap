@@ -4,6 +4,7 @@
 //   Focus      sweep settings | per-channel focus curves | best focus per channel, strategy, go to
 //   Collimate  method | live preview with ring/shadow overlay | offset readouts
 //   ADC        steps | live preview with the colour channels' offset | residual, guidance, what the air does
+//   Binocular  the two cameras and the stack | the live stack of both, fused | the picture's controls
 //   Align, Sequence: in the design, not built yet (shown disabled)
 #pragma once
 
@@ -58,6 +59,8 @@ class RemoteServer;
 namespace slopcap::app {
 
 class AdcPanel;
+class BinocularPanel;
+class TipsWindow;
 class CollimationPanel;
 class FocusChartPanel;
 class FocusController;
@@ -72,7 +75,7 @@ class SweepPanel;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Mode { Capture = 0, Focus = 1, Collimate = 2, Adc = 3, Align = 4, Sequence = 5 };
+    enum Mode { Capture = 0, Focus = 1, Collimate = 2, Adc = 3, Binocular = 4, Align = 5, Sequence = 6 };
 
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
@@ -82,7 +85,11 @@ public:
     void toggleRecording();
     void stopCapture() { stopSession(); }
     void printSummary() const;                   ///< status to stdout (smoke tests)
-    void showTab(const QString& name);           ///< capture / focus / collimate / adc
+    void showTab(const QString& name);           ///< capture / focus / collimate / adc / binocular
+    /// What each screen is for (app/tips_window.hpp), at `screen`'s part (showTab's names; empty: the screen showing).
+    void showTips(const QString& screen = {});
+    void showTipsAtStart();                      ///< the same, unless "Don't show again" was ticked
+    void connectSecondCamera(const QString& spec);   ///< Binocular mode's other camera (app/binocular_panel.hpp)
     void setMode(Mode m);
     /// Connect the focuser; optionally start a sweep around its position once it's ready (0 = default).
     void startFocuser(const QString& hostPort, bool sweep, int range, int step, int frames);
@@ -235,6 +242,8 @@ private:
     FocusResultsPanel* resultsPanel_ = nullptr;
     CollimationPanel* collim_ = nullptr;
     AdcPanel* adc_ = nullptr;
+    BinocularPanel* bino_ = nullptr;
+    TipsWindow* tips_ = nullptr;                ///< made when first shown
     LiveInset* liveInset_ = nullptr;            ///< Focus tab: the camera, while the chart has the middle
     FocusCurveInset* curveInset_ = nullptr;     ///< the other tabs: the sweep's curves over a corner of the preview
     bool curveDismissed_ = false;               ///< closed: hidden until the next sweep starts
@@ -273,6 +282,7 @@ private:
 
     // preview page
     QWidget *toolbar_ = nullptr, *strip_ = nullptr, *previewHolder_ = nullptr;
+    QVBoxLayout* binoHolder_ = nullptr;   ///< the margins around Binocular mode's picture
     QButtonGroup* zoom_ = nullptr;
     QButtonGroup* stretch_ = nullptr;
     QComboBox* displayRate_ = nullptr;

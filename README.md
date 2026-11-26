@@ -34,6 +34,9 @@ recording from the same summer, replayed through SlopCap as if it were the camer
 - **Focus, colour by colour**, with an electronic focuser, below.
 - **ADC:** with an atmospheric dispersion corrector, it measures how far the planet's red and blue images sit apart
   and says which way to move the levers.
+- **A live stack, and two cameras as one:** the Binocular tab lines the frames up and adds them as they arrive, for a
+  steady, sharpened picture of the planet live; with a camera on each side of a binocular telescope (colour on one,
+  mono behind an infrared filter on the other) it makes one picture of the two.
 - **The mount:** nudge the planet back into the frame with guide pulses, through INDI or with SlopCap's own drivers
   for the common mounts, below.
 - **Point-to-point video** to other computers, below.
@@ -110,7 +113,7 @@ else to install:
 
 Mounts without guide pulses of their own get timed slow moves instead. The drivers are written from each maker's
 published protocol and tested against simulations of them; the OnStep driver has also been tried on a real OnStepX.
-[A night at the telescope](docs/user-guide.md#8-the-mount-optional) says what to put in Settings for each.
+[A night at the telescope](docs/user-guide.md#9-the-mount-optional) says what to put in Settings for each.
 
 ## Point-to-point video
 
