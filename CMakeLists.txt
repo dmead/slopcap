@@ -409,19 +409,44 @@ if(SLOPCAP_BUILD_TESTS)
     endif()
     # Needs an OpenGL 3.3 context: a desktop session, or Xvfb + Mesa (docker/build.sh starts Xvfb). Not under TSan:
     # the test is single-threaded, and uninstrumented Qt / X11 / Mesa only produce false reports there.
+    # The long test programs run as shards (Catch2's --shard-count: every test case in exactly one of them), so ctest
+    # can run them side by side (docker/build.sh does): the time a run takes is then about its longest shard's, not
+    # the sum. slopcap_add_shards(NAME TARGET COUNT [DISPLAY]) makes the tests NAME-1 .. NAME-COUNT and sets NAME_TESTS
+    # to their names. With DISPLAY, each shard gets an X display of its own (tests/own-display.sh, Xvfb :DISPLAY+i)
+    # where there is an Xvfb; where there is none (a desktop session, macOS) the shards share the screen and so
+    # take turns.
+    find_program(SLOPCAP_XVFB Xvfb)
+    function(slopcap_add_shards name target count)
+      set(tests)
+      foreach(i RANGE 1 ${count})
+        math(EXPR index "${i} - 1")
+        set(command $<TARGET_FILE:${target}> --shard-count ${count} --shard-index ${index} --allow-running-no-tests)
+        if(ARGC GREATER 3 AND SLOPCAP_XVFB AND NOT CMAKE_CROSSCOMPILING)
+          math(EXPR display "${ARGV3} + ${i}")
+          add_test(NAME ${name}-${i} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/own-display.sh ${display} ${command})
+        else()
+          add_test(NAME ${name}-${i} COMMAND ${command})
+          if(ARGC GREATER 3)
+            set_tests_properties(${name}-${i} PROPERTIES RESOURCE_LOCK screen)
+          endif()
+        endif()
+        list(APPEND tests ${name}-${i})
+      endforeach()
+      set(${name}_TESTS ${tests} PARENT_SCOPE)
+    endfunction()
     if(TARGET slopcap_gui AND NOT CMAKE_CXX_FLAGS MATCHES "sanitize=thread")
       add_executable(slopcap-gl-tests tests/test_gl_render.cpp)
       target_link_libraries(slopcap-gl-tests PRIVATE slopcap_gui slopcap_warnings Catch2::Catch2)
       add_test(NAME gl-render COMMAND slopcap-gl-tests)
       add_executable(slopcap-qt-tests tests/test_indi.cpp)
       target_link_libraries(slopcap-qt-tests PRIVATE slopcap_devices slopcap_warnings Catch2::Catch2)
-      add_test(NAME indi-devices COMMAND slopcap-qt-tests)
+      slopcap_add_shards(indi-devices slopcap-qt-tests 5)   # one test case each: the mount's takes 50 s on its own
       # The built-in mount drivers against fakes that speak each protocol (tests/fakes/fake_mounts.*) over memory,
       # a pseudo-terminal, TCP and UDP, and the Mount they sit behind.
       add_executable(slopcap-mount-tests tests/test_mounts.cpp tests/fakes/fake_mounts.cpp)
       target_link_libraries(slopcap-mount-tests PRIVATE slopcap_devices slopcap_mounts slopcap_warnings Catch2::Catch2)
       target_include_directories(slopcap-mount-tests PRIVATE tests)
-      add_test(NAME mounts COMMAND slopcap-mount-tests)
+      slopcap_add_shards(mounts slopcap-mount-tests 24)   # more shards than test cases: one each, the spare ones empty
       add_executable(slopcap-net-tests tests/test_remote.cpp)
       target_link_libraries(slopcap-net-tests PRIVATE slopcap_net slopcap_warnings Catch2::Catch2)
       add_test(NAME remote COMMAND slopcap-net-tests)
@@ -468,11 +493,11 @@ if(SLOPCAP_BUILD_TESTS)
           target_compile_definitions(slopcap-app-tests PRIVATE ${SLOPCAP_SDK_DEFINES})
         endif()
         target_include_directories(slopcap-app-tests PRIVATE tests)
-        add_test(NAME app COMMAND slopcap-app-tests)
-        set_tests_properties(app PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 900 ENVIRONMENT
+        slopcap_add_shards(app slopcap-app-tests 64 100)   # the same: the longest test case sets the time
+        set_tests_properties(${app_TESTS} PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 900 ENVIRONMENT
           "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizers/lsan-gl.supp")
       endif()
-      set_tests_properties(indi-devices PROPERTIES SKIP_RETURN_CODE 4)   # Catch2's "all skipped" (no INDI installed)
+      set_tests_properties(${indi-devices_TESTS} PROPERTIES SKIP_RETURN_CODE 4)   # Catch2's "all skipped" (no INDI installed)
       set_tests_properties(gl-render PROPERTIES SKIP_RETURN_CODE 4 ENVIRONMENT   # 4: no screen at all (macOS over SSH)
         "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizers/lsan-gl.supp")
     endif()

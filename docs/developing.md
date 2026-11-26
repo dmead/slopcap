@@ -67,7 +67,14 @@ maintained; the MinGW static build above is the one that's used.
 
 ## Tests
 
-`ctest --preset <preset>` runs:
+`ctest --preset <preset>` runs the tests below. The long programs (**indi-devices**, **mounts**, **app**) are registered
+as shards, one test case each (`app-1`, `app-2`, ...; `ctest -R '^app-'` runs one program's), so that
+`ctest --parallel N` runs them side by side: `docker/build.sh` does, on half the cores, and a run takes about as long
+as its longest test case (under a minute) instead of five. Each `app` shard gets an X display of its own where there
+is an Xvfb (`tests/own-display.sh`); on a desktop they share the screen and take turns. `SLOPCAP_TEST_JOBS=1` with
+`docker/build.sh` runs everything in turn.
+
+They are:
 
 - **slopcap-tests:** the core: SER reading and writing (including damaged files), the capture pipeline and its drop
   counting, the simulated camera, the CPU preview, focus scoring and sweeps, collimation, ephemerides and target
