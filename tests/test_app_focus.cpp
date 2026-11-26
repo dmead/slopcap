@@ -171,6 +171,7 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
     CHECK(p.focus->criticalZoneSteps());
     CHECK((labelWith(rp, "can't all be sharp") || labelWith(rp, "All three can be sharp")));
     named<QDoubleSpinBox>(p.focuserPane, "Focuser step")->setValue(0.5);   // a wide zone
+    w.showPane("");
     CHECK(labelWith(rp, "All three can be sharp"));
     p.chartPanel->grab();
 
@@ -190,9 +191,10 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
     CHECK(labelWith(sp, "Range too small"));
 
     // inward approach, a server named differently (reconnects), and a sweep asked for at start (--sweep)
+    w.showPane("focuser");
     named<QComboBox>(p.focuserPane, "Final approach")->setCurrentIndex(1);
     CHECK_FALSE(focuser.approachOutward());
-    CHECK(labelWith(p.focuserPane, "Connected · "));
+    CHECK(p.focuserPane->fact("State") == "Idle");
     CHECK(p.rail->connected("focuser"));
     CHECK(p.rail->connected("mount"));
     type(named<QLineEdit>(p.focuserPane, "INDI server"), QString("127.0.0.1:%1").arg(server.port));

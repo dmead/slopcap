@@ -46,7 +46,7 @@ DeviceRail::DeviceRail(QWidget* parent) : QFrame(parent) {
     column_->setSpacing(4);
     setFixedWidth(92);   // (two short lines for the longer names: the picture has the width)
     panes_ = new QStackedWidget;
-    panes_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    panes_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     panes_->hide();
 }
 
@@ -91,12 +91,7 @@ void DeviceRail::setOpen(const QString& key) {
     if (!key.isEmpty() && !item) return;
     for (const auto& i : items_) i.button->setChecked(&i == item);
     const QString now = item ? item->key : QString();
-    if (item) {
-        panes_->setCurrentWidget(item->pane);
-        // a stacked widget is as wide as its widest page: as wide as the pane that shows
-        panes_->setMinimumWidth(item->pane->minimumWidth());
-        panes_->setMaximumWidth(item->pane->maximumWidth());
-    }
+    if (item) panes_->setCurrentWidget(item->pane);
     if (now == open_) return;
     open_ = now;
     emit openChanged(open_);

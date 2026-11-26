@@ -11,6 +11,7 @@
 #include "app/raw_histogram.hpp"
 #include "app/session_log.hpp"
 #include "app/theme.hpp"
+#include "app/temperature_graph.hpp"
 #include "app/tips_window.hpp"
 #include "app_harness.hpp"
 #include "fakes/fake_mounts.hpp"
@@ -23,6 +24,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QImage>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -200,9 +202,11 @@ TEST_CASE("panels: an OnStep's own settings and the mount's log", "[app][panels]
     // its own settings and the log aren't a window of the mount panel's any more: the rail's Mount pane has them
     CHECK_FALSE(button(&ms, "Settings and log"));
     MountPane pane(mount, fc);
-    pane.resize(380, 800);
+    QSignalSpy seen(&pane, &MountPane::logShown);
+    pane.resize(1300, 800);
     pane.show();
     auto* d = &pane;
+    CHECK(seen.count() == 1);   // its log is a column of the page: in view with it
     REQUIRE(waitFor([&] { return !d->valueOf("horizon").isEmpty(); }, 5000));
     CHECK(d->valueOf("horizon") == "-10");
     CHECK(d->valueOf("pierSide") == "E");
@@ -223,14 +227,11 @@ TEST_CASE("panels: an OnStep's own settings and the mount's log", "[app][panels]
 
     // the log has the commands; an error goes to the log and shows in red in the panel, with a button to the log,
     // until the log is looked at
-    QSignalSpy seen(d, &MountPane::logShown);
     d->showLog();
-    CHECK(d->part() == MountPane::Log);
-    CHECK(seen.count() == 1);
+    CHECK(seen.count() == 2);
     CHECK(waitFor([&] { return d->logText().contains(":Sh+05#  < 1"); }, 3000));
     CHECK(d->logText().contains(":GU#"));         // read for the settings: shown
     CHECK_FALSE(d->logText().contains(":GDH#"));  // only the worker's polls read Dec: hidden
-    d->showPart(MountPane::OwnSettings);
     CHECK_FALSE(button(&ms, "Log")->isVisibleTo(&ms));   // nothing went wrong yet
     mount.changeSetting("utcOffset", "+5:20");
     CHECK(waitFor([&] { return labelWith(&ms, "like +05:00") != nullptr; }, 3000));
@@ -479,6 +480,102 @@ TEST_CASE("panels: the settings panes' round trip", "[app][panels]") {
     unset.writeTo(none);
     CHECK(none.latitude == 40);
     CHECK(none.longitude == -3.5);
+}
+
+TEST_CASE("panels: the temperature graph: nothing, one value, a series, a jump, more than an hour, a cooler", "[app][panels]") {
+    /// How many pixels of a picture are exactly this colour (a line's last point is a dot of its colour).
+    auto pixels = [](const QImage& image, const QColor& colour) {
+        int n = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixelColor(x, y) == colour) ++n;
+        return n;
+    };
+    const QColor cooler(0x6a, 0xa8, 0xff);
+    TemperatureGraph g;
+    g.resize(300, 190);
+
+    // nothing: it says so, and draws no line
+    CHECK(g.samples().empty());
+    CHECK(g.readout() == "No temperature reported");
+    CHECK(g.minutesShown() == 5);
+    QImage empty = g.grab().toImage();
+    REQUIRE_FALSE(empty.isNull());
+    CHECK(pixels(empty, theme::kAccent) == 0);
+    g.setEmptyText("No focuser connected");
+    CHECK(g.readout() == "No focuser connected");
+    CHECK(g.grab().toImage() != empty);   // (the words are in the picture)
+    g.setEmptyText("No temperature reported");
+
+    // one value: a dot, and the number in the corner
+    g.add(21.5);
+    REQUIRE(g.samples().size() == 1);
+    CHECK(g.readout() == "21.5 °C");
+    CHECK(g.minutesShown() == 5);
+    const QImage one = g.grab().toImage();
+    CHECK(pixels(one, theme::kAccent) > 0);
+    CHECK(pixels(one, cooler) == 0);   // no second series, no second axis
+
+    // a rising series over the twenty minutes before: kept in order of time, the axis reaching back for it
+    const double now = g.now();
+    for (int i = 0; i < 40; ++i) g.add(10 + i * 0.1, std::nullopt, now - 1200 + i * 30);
+    REQUIRE(g.samples().size() == 41);
+    for (std::size_t i = 1; i < g.samples().size(); ++i) CHECK(g.samples()[i - 1].at <= g.samples()[i].at);
+    CHECK(g.samples().front().value == 10);
+    CHECK(g.samples().back().value == 21.5);
+    CHECK(g.readout() == "21.5 °C");   // the newest, not the last one added
+    CHECK(g.minutesShown() == 30);
+    const QImage series = g.grab().toImage();
+    CHECK(series != one);
+    CHECK(pixels(series, theme::kAccent) > 0);
+
+    // a jump (the cooler switched on): the axis takes it in, and the corner says it
+    g.add(-15.5);
+    CHECK(g.readout() == "-15.5 °C");
+    CHECK(g.grab().toImage() != series);
+
+    // a second series, in percent on its own axis
+    g.add(-15.5, 40.0);
+    CHECK(g.readout() == "-15.5 °C · cooler 40 %");
+    CHECK(g.samples().back().second == 40.0);
+    CHECK_FALSE(g.samples().front().second);
+    const QImage both = g.grab().toImage();
+    CHECK(pixels(both, cooler) > 0);
+    CHECK(pixels(both, theme::kAccent) > 0);
+    g.add(-15.5, 250.0);   // (a power it can't be: drawn at the top, not above it)
+    CHECK_FALSE(g.grab().toImage().isNull());
+
+    // more than the hour it keeps: the oldest go
+    g.clear();
+    CHECK(g.samples().empty());
+    const double t = g.now();
+    for (int i = 0; i < 1080; ++i) g.add(i * 0.01, std::nullopt, t - 5400 + i * 5);   // an hour and a half, one every 5 s
+    CHECK(g.samples().size() <= 722);
+    CHECK(g.samples().size() >= 718);
+    CHECK(g.samples().front().at >= t - TemperatureGraph::kKeepSeconds - 1);
+    CHECK(g.samples().back().value == 1079 * 0.01);
+    CHECK(g.minutesShown() == 60);
+    CHECK_FALSE(g.grab().toImage().isNull());
+    // ... and it never holds more than its bound, however often it is given one
+    for (int i = 0; i < 3000; ++i) g.add(5, std::nullopt, t - 3000 + i);
+    CHECK(g.samples().size() <= TemperatureGraph::kMaxSamples);
+    CHECK(g.samples().back().at >= t - 1);
+
+    // small, and wide: it paints at any size
+    g.resize(220, 130);
+    CHECK_FALSE(g.grab().toImage().isNull());
+    g.resize(620, 320);
+    CHECK_FALSE(g.grab().toImage().isNull());
+    if (const QString out = qEnvironmentVariable("SLOPCAP_TEST_PICTURES"); !out.isEmpty()) {   // (a picture for the docs or a look)
+        TemperatureGraph shown;
+        shown.resize(300, 190);
+        const double s = shown.now();
+        for (int i = 0; i <= 360; ++i) shown.add(21.5 - 36.5 * (1 - std::exp(-i / 60.0)), std::min(100.0, 100 * std::exp(-i / 150.0) + 35), s - 1800 + i * 5);
+        shown.grab().save(out + "/temperature-graph.png");
+    }
+    g.clear();
+    CHECK(g.readout() == "No temperature reported");
+    CHECK(pixels(g.grab().toImage(), theme::kAccent) == 0);
 }
 
 TEST_CASE("panels: the theme's building blocks and the session log", "[app][panels]") {

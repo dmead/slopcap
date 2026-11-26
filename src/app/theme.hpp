@@ -8,6 +8,7 @@
 
 #include <QColor>
 #include <QFont>
+#include <QIcon>
 #include <QString>
 #include <QStringList>
 #include <QLayout>
@@ -63,6 +64,8 @@ QWidget* segmented(const QStringList& items, QButtonGroup*& group, bool compact 
 /// A status pill: coloured dot + mono text.
 QWidget* pill(QLabel*& text, QLabel*& dot);
 void setDot(QLabel* dot, const QColor& c);
+/// The refresh sign for a button that lists a page's devices again (drawn: no font is sure to have the glyph).
+QIcon refreshIcon();
 /// Re-evaluate the style sheet after changing a widget's role/variant property.
 void restyle(QWidget* w);
 

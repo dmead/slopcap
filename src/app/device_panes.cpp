@@ -1,34 +1,54 @@
 #include "app/device_panes.hpp"
 
+#include "app/cameras_page.hpp"
 #include "app/focus_controller.hpp"
+#include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardItemModel>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <vector>
 
 namespace slopcap::app {
 
 namespace {
 
-/// A pane's column: the same margins as the tabs' side columns.
-QVBoxLayout* column(QWidget* pane) {
-    auto* v = new QVBoxLayout(pane);
-    v->setContentsMargins(16, 16, 16, 16);
-    v->setSpacing(12);
-    return v;
+/// A pane's columns, side by side from the left: a pane has the window's width, and fields as wide as that would be
+/// no easier to read, so each subject has a column of a comfortable width and the rest stays empty.
+std::vector<QVBoxLayout*> columns(QWidget* pane, int count) {
+    auto* h = new QHBoxLayout(pane);
+    h->setContentsMargins(16, 16, 16, 16);
+    h->setSpacing(40);
+    std::vector<QVBoxLayout*> out;
+    for (int i = 0; i < count; ++i) {
+        auto* box = new QWidget;
+        box->setMinimumWidth(280);
+        box->setMaximumWidth(380);
+        auto* v = new QVBoxLayout(box);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->setSpacing(12);
+        h->addWidget(box, 1);
+        out.push_back(v);
+    }
+    h->addStretch(1);
+    return out;
 }
 
-/// A field under its name: a pane is a narrow column, with no room for the name beside it.
+/// A field under its name, as wide as its column.
 void field(QVBoxLayout* v, const QString& name, QWidget* w) {
     auto* box = new QVBoxLayout;
     box->setSpacing(4);
@@ -68,51 +88,188 @@ double read(const QDoubleSpinBox* b, double was) { return std::abs(b->value() - 
 
 // ---------------------------------------------------------------- FocuserPane
 
+namespace {
+
+const QString kDash = "—";
+
+/// A column of the Focuser page's body, under a heading.
+QVBoxLayout* part(QHBoxLayout* body, const QString& title, int minWidth, int maxWidth, int stretch, QWidget** box = nullptr) {
+    auto* w = new QWidget;
+    w->setMinimumWidth(minWidth);
+    w->setMaximumWidth(maxWidth);
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(10);
+    v->addWidget(theme::section(title));
+    body->addWidget(w, stretch, Qt::AlignTop);
+    if (box) *box = w;
+    return v;
+}
+
+}  // namespace
+
 FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent), fc_(fc) {
-    auto* v = column(this);
-    v->addWidget(theme::section("Focuser"));
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(16, 16, 16, 16);
+    auto* frame = new QFrame;
+    frame->setObjectName("deviceArea");
+    frame->setStyleSheet(QString("QFrame#deviceArea { border: 1px solid %1; border-radius: 8px; }").arg(theme::kLine.name()));
+    outer->addWidget(frame);
+    outer->addStretch(1);
+    auto* v = new QVBoxLayout(frame);
+    v->setContentsMargins(14, 12, 14, 12);
+    v->setSpacing(10);
+
+    // which focuser, as the Cameras page's areas say which camera
     auto* top = new QHBoxLayout;
     top->setSpacing(8);
-    state_ = theme::label("", "muted");
-    state_->setWordWrap(true);
+    auto* title = theme::section("Focuser");
+    title->setFixedWidth(250);   // (its box where the cameras' boxes are)
+    top->addWidget(title);
+    box_ = new QComboBox;
+    box_->setEditable(true);
+    box_->setInsertPolicy(QComboBox::NoInsert);
+    box_->setMinimumWidth(320);
+    box_->setMaximumWidth(620);
+    box_->setAccessibleName("Focuser");
+    box_->lineEdit()->setPlaceholderText("Pick a focuser, or type one as --focuser names them (eaf, myfp2:COM6, indi:HOST:PORT, sim)");
+    box_->setToolTip("The focusers found on this computer's USB (a ZWO EAF: eaf, eaf:1), each serial focuser SlopCap knows on each "
+                     "serial port (myfp2:PORT for a myFocuserPro2 or Gemini EAF, moonlite:PORT, qfocuser:PORT: pick the port yours is "
+                     "on; none is written to before that), the INDI server's focuser (indi), and a simulated one (sim). A name can be "
+                     "typed too: indi:HOST:PORT for another INDI server, PORT@BAUD for another speed");
+    top->addWidget(box_, 1);
+    again_ = theme::button("");
+    again_->setIcon(theme::refreshIcon());
+    again_->setIconSize(QSize(18, 18));
+    again_->setFixedWidth(40);
+    again_->setAccessibleName("Refresh");
+    again_->setToolTip("Refresh: list the focusers again, e.g. after plugging one in");
+    top->addWidget(again_);
     connect_ = theme::button("Connect");
-    top->addWidget(state_, 1);
-    top->addWidget(connect_, 0, Qt::AlignTop);
+    connect_->setMinimumWidth(110);
+    top->addWidget(connect_);
+    top->addStretch(0);
     v->addLayout(top);
-    connect(connect_, &QPushButton::clicked, this, [this] {
-        if (fc_.indi().isConnected()) fc_.disconnectFocuser();
-        else fc_.connectFocuser(fc_.server());
-        refresh();
+    message_ = theme::label("", "muted");
+    message_->setWordWrap(true);
+    message_->setStyleSheet("color: #ff6b6b;");
+    message_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    message_->setVisible(false);
+    v->addWidget(message_);
+    connect(again_, &QPushButton::clicked, this, &FocuserPane::refreshList);
+    connect(connect_, &QPushButton::clicked, this, &FocuserPane::connectOrDisconnect);
+    connect(box_->lineEdit(), &QLineEdit::returnPressed, this, &FocuserPane::connectOrDisconnect);   // (a typed name, then Enter)
+    connect(box_, &QComboBox::activated, this, [this] {   // picked from the list: the focuser to connect, now and at the next start
+        picked_ = chosen();
+        emit edited();
     });
 
+    auto* body = new QHBoxLayout;
+    body->setSpacing(28);
+    // what the focuser is and where it is, read-only
+    facts_ = new FactsGrid;
+    facts_->setMinimumWidth(400);
+    facts_->setMaximumWidth(520);
+    body->addWidget(facts_, 5, Qt::AlignTop);
+
+    // SlopCap's settings for it: the same whichever focuser it is
+    auto* sv = part(body, "Settings", 240, 320, 3);
     server_ = new QLineEdit;
     server_->setProperty("role", "mono");
-    field(v, "INDI server", server_);
+    field(sv, "INDI server", server_);
     auto_ = new QCheckBox("Connect at start");
-    v->addWidget(auto_);
-    note(v, "The computer and port where INDI runs the focuser's driver (here: localhost:7624). INDI's mount is on the same server.");
-
-    v->addSpacing(6);
-    v->addWidget(theme::section("Moves"));
+    auto_->setToolTip("Connect the focuser chosen above when SlopCap starts");
+    sv->addWidget(auto_);
     backlash_ = new QSpinBox;
     backlash_->setRange(0, 5000);
     backlash_->setSuffix(" steps");
     backlash_->setKeyboardTracking(false);
     backlash_->setProperty("role", "mono");
-    field(v, "Backlash", backlash_);
+    field(sv, "Backlash", backlash_);
     approach_ = new QComboBox;
     approach_->addItems({"Outward (increasing position)", "Inward (decreasing position)"});
-    field(v, "Final approach", approach_);
-    note(v, "Every move finishes in this direction, overshooting by the backlash first when it comes from the other side, so "
-            "a position means the same focus each time.");
-
-    v->addSpacing(6);
-    v->addWidget(theme::section("Step size"));
+    field(sv, "Final approach", approach_);
     umStep_ = number(0, 100, 2, " µm/step");
     umStep_->setSpecialValueText("unknown");
-    field(v, "Focuser step", umStep_);
-    note(v, "With the focal ratio (Options): the critical focus zone (±2.44 λN²) on the focus sweep.");
-    v->addStretch(1);
+    field(sv, "Focuser step", umStep_);
+    note(sv, "INDI server: the computer and port where INDI runs a focuser's driver (and the mount's), for the focuser named "
+             "indi. Backlash and final approach: every move finishes in that direction, overshooting by the backlash first when "
+             "it comes from the other side, so a position means the same focus each time. Step: with the focal ratio (Options), "
+             "the critical focus zone on the focus sweep.");
+
+    // the settings kept in the focuser itself (an EAF's): written to it as they are changed, shown as it then has them
+    auto* ov = part(body, "The focuser's own", 200, 280, 2, &ownBox_);
+    maxStep_ = new QSpinBox;
+    maxStep_->setRange(1, 10'000'000);
+    maxStep_->setGroupSeparatorShown(true);
+    maxStep_->setSuffix(" steps");
+    maxStep_->setKeyboardTracking(false);
+    maxStep_->setProperty("role", "mono");
+    field(ov, "Maximum step", maxStep_);
+    reverse_ = new QCheckBox("Reverse direction");
+    reverse_->setToolTip("The focuser runs the other way round: for a focuser mounted on the other side of the tube");
+    ov->addWidget(reverse_);
+    beep_ = new QCheckBox("Beep when it moves");
+    ov->addWidget(beep_);
+    ownBacklash_ = new QSpinBox;
+    ownBacklash_->setRange(0, 255);
+    ownBacklash_->setSuffix(" steps");
+    ownBacklash_->setKeyboardTracking(false);
+    ownBacklash_->setProperty("role", "mono");
+    field(ov, "Its own backlash", ownBacklash_);
+    note(ov, "Kept in the focuser, and written to it when changed here. Its own backlash is the focuser's, apart from SlopCap's "
+             "(Settings): with SlopCap's in use, 0 here keeps the two from adding up.");
+    auto changeOwn = [this] {
+        auto want = fc_.focuser().ownSettings();
+        if (!want) return;
+        want->maxStep = maxStep_->value();
+        want->reverse = reverse_->isChecked();
+        want->beep = beep_->isChecked();
+        want->backlash = ownBacklash_->value();
+        message_->setVisible(false);
+        fc_.focuser().setOwnSettings(*want);   // (what it has then: showOwn(), on ownSettingsChanged)
+    };
+    connect(maxStep_, &QSpinBox::valueChanged, this, changeOwn);
+    connect(ownBacklash_, &QSpinBox::valueChanged, this, changeOwn);
+    connect(reverse_, &QCheckBox::clicked, this, changeOwn);
+    connect(beep_, &QCheckBox::clicked, this, changeOwn);
+    connect(&fc_.focuser(), &devices::Focuser::ownSettingsChanged, this, &FocuserPane::showOwn);
+
+    // the focuser's temperature probe: focus moves with the tube's temperature
+    auto* tv = part(body, "Temperature", 280, 520, 4);
+    temperature_ = theme::label(kDash, "monoLarge");
+    temperature_->setAccessibleName("Focuser temperature");
+    tv->addWidget(temperature_);
+    graph_ = new TemperatureGraph;
+    graph_->setMinimumHeight(200);
+    graph_->setMaximumHeight(300);
+    tv->addWidget(graph_, 1);
+    note(tv, "The focuser's own probe, where it has one, over the last hour. Focus shifts as the telescope cools: a fall of a "
+             "degree or two since the last sweep is a reason to run another.");
+    body->addStretch(1);
+    v->addLayout(body);
+
+    sampleTimer_ = new QTimer(this);
+    connect(sampleTimer_, &QTimer::timeout, this, &FocuserPane::sample);
+    sampleTimer_->start(5000);   // (the page open or not: the graph has a past when it is opened)
+    connect(&fc_.focuser(), &devices::Focuser::temperatureChanged, this, [this] {
+        if (graph_->samples().empty()) sample();   // the first one at once
+        else refresh();
+    });
+    connect(&fc_.focuser(), &devices::Focuser::readyChanged, this, &FocuserPane::sample);
+    // what went wrong, in plain words under the box, until the next try
+    connect(&fc_.focuser(), &devices::Focuser::failed, this, [this](const QString& why) {
+        QString text = why.endsWith('.') ? why : why + ".";
+        // a focuser that is plugged in and doesn't open is usually held by another program (N.I.N.A.'s ASCOM driver)
+        if (fc_.spec() != "indi" && fc_.spec() != "sim" && isFocuserDriverSpec(fc_.spec().toStdString()) && !fc_.focuser().ready() &&
+            !why.contains("was closed"))
+            text += " Another program may be using it (N.I.N.A., the maker's own): disconnect the focuser there, or close that program, "
+                    "then Connect again.";
+        setMessage(text);
+    });
+    connect(&fc_.indi(), &devices::IndiClient::errorOccurred, this, [this](const QString& why) {
+        if (fc_.spec() == "indi" && !fc_.focuser().ready()) setMessage(QString("The INDI server at %1: %2.").arg(fc_.server(), why));
+    });
 
     // a name is taken when it's finished, not letter by letter: each new one reconnects
     connect(server_, &QLineEdit::editingFinished, this, &FocuserPane::edited);
@@ -121,16 +278,90 @@ FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent)
     connect(approach_, &QComboBox::currentIndexChanged, this, &FocuserPane::edited);
     connect(umStep_, &QDoubleSpinBox::valueChanged, this, &FocuserPane::edited);
     connect(&fc_, &FocusController::focuserChanged, this, &FocuserPane::refresh);
+    setChoices(false);
+    choose(fc_.spec());
+    showOwn();
+    refresh();
+}
+
+void FocuserPane::setChoices(bool look) {
+    looked_ = look;
+    const QString held = chosen().isEmpty() ? box_->currentText().trimmed() : chosen();
+    const QSignalBlocker block(box_);
+    box_->clear();
+    auto* model = qobject_cast<QStandardItemModel*>(box_->model());
+    // what is plugged into this computer (asked of the SDK only when the list is looked at: `look`), INDI's, the simulator
+    QStringList lines;
+    if (look)
+        for (const auto& l : listFocusers()) lines << QString::fromStdString(l);
+    else lines << "sim      Simulated focuser";
+    lines.insert(std::max(0, static_cast<int>(lines.size()) - 1), QString("indi     INDI server at %1 (its focuser)").arg(fc_.server()));
+    for (const auto& line : lines) {
+        const QString spec = line.section(' ', 0, 0, QString::SectionSkipEmpty);
+        const bool says = spec.startsWith("(");   // "(no ZWO EAF found)"
+        box_->addItem(line.simplified(), says ? QString() : spec);
+        if (model && says) model->item(box_->count() - 1)->setEnabled(false);
+    }
+    choose(held);
+}
+
+void FocuserPane::refreshList() { setChoices(true); }
+
+void FocuserPane::choose(const QString& spec) {
+    const QSignalBlocker block(box_);
+    const QString s = spec.trimmed();
+    int at = -1;
+    for (int i = 0; i < box_->count() && at < 0; ++i)
+        if (const QString item = box_->itemData(i).toString(); !item.isEmpty() && (item == s || (item == "eaf" && s == "eaf:0"))) at = i;
+    box_->setCurrentIndex(at);
+    if (at < 0) box_->setEditText(s);
+}
+
+QString FocuserPane::chosen() const {
+    const QString text = box_->currentText().trimmed();
+    for (int i = 0; i < box_->count(); ++i)
+        if (box_->itemText(i) == text) return box_->itemData(i).toString();
+    return text;
+}
+
+void FocuserPane::setMessage(const QString& text) {
+    message_->setText(text);
+    message_->setVisible(!text.isEmpty());
+}
+
+QString FocuserPane::message() const { return message_->isHidden() ? QString() : message_->text(); }
+
+QString FocuserPane::fact(const QString& name) const { return facts_->fact(name); }
+
+void FocuserPane::connectOrDisconnect() {
+    if (fc_.linked()) {
+        fc_.disconnectFocuser();
+        return;
+    }
+    const QString spec = chosen();
+    if (spec.isEmpty()) {
+        setMessage("Pick a focuser from the list first, or type one.");
+        return;
+    }
+    setMessage({});
+    picked_ = spec;
+    emit edited();   // (which focuser: kept for the next start)
+    fc_.connectFocuser(spec);
     refresh();
 }
 
 void FocuserPane::setFrom(const Settings& s) {
     const QSignalBlocker b1(server_), b2(auto_), b3(backlash_), b4(approach_);
-    if (server_->text().trimmed() != s.indiServer) server_->setText(s.indiServer);
+    if (server_->text().trimmed() != s.indiServer) {
+        server_->setText(s.indiServer);
+        setChoices(looked_);   // (the INDI line names the server)
+    }
+    picked_ = s.focuserSpec;
     auto_->setChecked(s.focuserAutoConnect);
     backlash_->setValue(s.backlash);
     approach_->setCurrentIndex(s.approachOutward ? 0 : 1);
     put(umStep_, s.micronsPerStep);
+    if (!fc_.linked()) choose(s.focuserSpec);
     refresh();
 }
 
@@ -140,20 +371,80 @@ void FocuserPane::writeTo(Settings& s) const {
     s.backlash = backlash_->value();
     s.approachOutward = approach_->currentIndex() == 0;
     s.micronsPerStep = read(umStep_, s.micronsPerStep);
+    // which focuser: one of SlopCap's own by its name; anything else is an INDI server's (a typed address names it)
+    const QString spec = picked_.trimmed();   // (picked, or connected: not what is being typed into the box)
+    if (spec.isEmpty()) return;
+    if (isFocuserDriverSpec(spec.toStdString()) || (!spec.contains(':') && spec != "indi")) {
+        s.focuserSpec = spec;
+    } else {
+        s.focuserSpec = "indi";
+        if (spec.startsWith("indi:")) s.indiServer = spec.mid(5).trimmed();
+        else if (spec != "indi") s.indiServer = spec;
+    }
+}
+
+void FocuserPane::setSampleInterval(int ms) { sampleTimer_->start(ms); }
+
+void FocuserPane::sample() {
+    auto& f = fc_.focuser();
+    const QString device = f.ready() ? f.device() + "/" + f.spec() : QString();
+    if (device != sampled_) graph_->clear();   // its focuser is gone, or this is another one
+    sampled_ = device;
+    if (const auto t = f.temperature()) graph_->add(*t);
+    refresh();
+}
+
+void FocuserPane::showOwn() {
+    const auto own = fc_.focuser().ownSettings();
+    ownBox_->setVisible(own.has_value());
+    if (!own) return;
+    const QSignalBlocker b1(maxStep_), b2(reverse_), b3(beep_), b4(ownBacklash_);
+    maxStep_->setMaximum(own->maxStepLimit > 0 ? own->maxStepLimit : 10'000'000);
+    maxStep_->setValue(own->maxStep);
+    reverse_->setChecked(own->reverse);
+    beep_->setChecked(own->beep);
+    ownBacklash_->setValue(own->backlash);
+    refresh();
 }
 
 void FocuserPane::refresh() {
     auto& f = fc_.focuser();
-    const bool indi = fc_.indi().isConnected();
-    state_->setText(f.ready() ? "Connected · " + f.device() : indi ? QString("INDI connected · no focuser yet") : "Not connected · " + fc_.server());
-    connect_->setText(indi ? "Disconnect" : "Connect");
-    connect_->setToolTip(indi ? "Leave the INDI server (INDI's mount goes with it)" : QString());
+    const bool linked = fc_.linked(), ready = f.ready();
+    const auto t = f.temperature();
+    temperature_->setText(t ? QString("%1 °C").arg(*t, 0, 'f', 1) : kDash);
+    graph_->setEmptyText(!ready ? "No focuser connected" : "No temperature reported");
+    box_->setEnabled(!linked);
+    connect_->setText(linked ? "Disconnect" : "Connect");
+    connect_->setToolTip(!linked ? QString() : f.builtIn() ? "Let go of the focuser, so another program can use it" : "Leave the INDI server (INDI's mount goes with it)");
+    if (linked) choose(fc_.spec());
+    if (ready && message_->isVisible() && message_->text().startsWith("The INDI server")) setMessage({});
+
+    const auto facts = f.facts();
+    const auto own = f.ownSettings();
+    const QLocale en(QLocale::English);
+    auto text = [&](const std::string& s) { return ready && !s.empty() ? QString::fromStdString(s) : kDash; };
+    CameraFacts rows;
+    rows.emplace_back("State", ready ? (f.moving() ? QString("Moving to %1").arg(en.toString(f.target())) : QString("Idle"))
+                               : linked ? QString("INDI connected · no focuser yet")
+                                        : QString("Not connected"));
+    rows.emplace_back("Name", text(facts.model));
+    rows.emplace_back("Maker", text(facts.maker));
+    rows.emplace_back("Serial", text(facts.serial));
+    rows.emplace_back("Position", ready ? en.toString(f.position()) : kDash);
+    rows.emplace_back("Range", ready && f.maxPosition() > 0 ? QString("0 – %1").arg(en.toString(f.maxPosition())) : kDash);
+    rows.emplace_back("Temperature", t ? temperature_->text() : kDash);
+    rows.emplace_back("Own backlash", own ? QString("%1 steps").arg(own->backlash) : kDash);
+    rows.emplace_back("Reversed", own ? QString(own->reverse ? "yes" : "no") : kDash);
+    rows.emplace_back("Firmware", text(facts.firmware));
+    rows.emplace_back("SDK", text(facts.sdk));
+    facts_->setFacts(rows);
 }
 
 // ---------------------------------------------------------------- OptionsPane
 
 OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
-    auto* v = column(this);
+    const auto cols = columns(this, 2);
+    auto* v = cols[0];
     v->addWidget(theme::section("Optics"));
     fRatio_ = number(0, 100, 1, {});
     fRatio_->setSpecialValueText("unknown");
@@ -166,8 +457,10 @@ OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
     note(v, "Focal ratio, with the focuser's step size (Focuser): the critical focus zone on the focus sweep. Focal length "
             "(effective, with any Barlow): the image scale, so the automatic target can check the target's size.");
 
+    v->addStretch(1);
+
     // The site, for which targets are above the horizon (the automatic target; the mount is never asked).
-    v->addSpacing(6);
+    v = cols[1];
     v->addWidget(theme::section("Site"));
     auto coordinate = [](double limit, const QString& suffix) {
         auto* b = number(-limit - 1, limit, 4, suffix);   // the extra step below the range means "unknown"

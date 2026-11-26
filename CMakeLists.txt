@@ -44,6 +44,7 @@ add_library(slopcap_core STATIC
   src/util/cpu_time.cpp
   src/util/memory_info.cpp
   src/devices/wheel.cpp
+  src/devices/focuser_driver.cpp
 )
 target_sources(slopcap_core PRIVATE src/camera/open_camera.cpp)
 target_include_directories(slopcap_core PUBLIC src)
@@ -91,6 +92,17 @@ if(WIN32)
     target_link_libraries(slopcap_core PUBLIC ${EFW_DELAYLIB})
     target_compile_definitions(slopcap_core PUBLIC SLOPCAP_HAVE_EFW)
     set(SLOPCAP_EFW_HEADERS ${CORE_SDK_INC})
+  endif()
+  # ZWO's focuser SDK (the EAF on USB), the same way
+  if(WIN_SDK_DLL_DIR AND EXISTS ${WIN_SDK_DLL_DIR}/EAF_focuser.dll AND EXISTS /usr/include/libasi/EAF_focuser.h)
+    set(CORE_SDK_INC ${CMAKE_CURRENT_BINARY_DIR}/core-sdk-include)
+    file(MAKE_DIRECTORY ${CORE_SDK_INC})
+    file(CREATE_LINK /usr/include/libasi ${CORE_SDK_INC}/libasi SYMBOLIC)
+    target_include_directories(slopcap_core PRIVATE ${CORE_SDK_INC})
+    slopcap_delay_import(${WIN_SDK_DLL_DIR}/EAF_focuser.dll EAF_DELAYLIB)
+    target_link_libraries(slopcap_core PUBLIC ${EAF_DELAYLIB})
+    target_compile_definitions(slopcap_core PUBLIC SLOPCAP_HAVE_EAF)
+    set(SLOPCAP_EAF_HEADERS ${CORE_SDK_INC})
   endif()
   # Player One, ToupTek, MallinCam: the DLL from WIN_SDK_DLL_DIR (SharpCap's folder has all three), the header from the
   # INDI packages in the build image, linked into a private include folder (all of /usr/include would bring Linux's)
@@ -218,6 +230,14 @@ else()
     target_compile_definitions(slopcap_core PUBLIC SLOPCAP_HAVE_EFW)
     set(SLOPCAP_EFW_HEADERS ${SLOPCAP_EFW_INCLUDE})
   endif()
+  find_path(SLOPCAP_EAF_INCLUDE libasi/EAF_focuser.h)
+  find_library(SLOPCAP_EAF_LIB EAFFocuser)
+  if(SLOPCAP_EAF_INCLUDE AND SLOPCAP_EAF_LIB)
+    target_include_directories(slopcap_core PRIVATE ${SLOPCAP_EAF_INCLUDE})
+    target_link_libraries(slopcap_core PUBLIC ${SLOPCAP_EAF_LIB})
+    target_compile_definitions(slopcap_core PUBLIC SLOPCAP_HAVE_EAF)
+    set(SLOPCAP_EAF_HEADERS ${SLOPCAP_EAF_INCLUDE})
+  endif()
   find_path(SLOPCAP_QHY_INCLUDE qhyccd.h PATHS /usr/include/libqhy NO_DEFAULT_PATH)
   find_library(SLOPCAP_QHY_LIB qhyccd PATHS /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
   if(SLOPCAP_QHY_INCLUDE AND SLOPCAP_QHY_LIB)
@@ -293,7 +313,7 @@ if(SLOPCAP_BUILD_GUI)
     add_executable(slopcap-mountprobe tools/mountprobe/main.cpp)
     target_link_libraries(slopcap-mountprobe PRIVATE slopcap_mounts slopcap_warnings)
     # Devices (focuser and mount over INDI, the mount also through slopcap_mounts). Qt Core + Network only.
-    add_library(slopcap_devices STATIC src/devices/indi_client.cpp src/devices/focuser.cpp src/devices/mount.cpp src/devices/filter_wheel.cpp)
+    add_library(slopcap_devices STATIC src/devices/indi_client.cpp src/devices/focuser.cpp src/devices/serial_focusers.cpp src/devices/mount.cpp src/devices/filter_wheel.cpp)
     set_target_properties(slopcap_devices PROPERTIES AUTOMOC ON)
     target_include_directories(slopcap_devices PUBLIC src)
     target_link_libraries(slopcap_devices PUBLIC slopcap_mounts Qt6::Core Qt6::Network PRIVATE slopcap_warnings)
@@ -314,7 +334,7 @@ if(SLOPCAP_BUILD_GUI)
     # The application's windows and panels: a library, so the tests drive the same code the program runs.
     add_library(slopcap_app STATIC src/app/main_window.cpp src/app/theme.cpp src/app/focus_controller.cpp
       src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
-      src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_panes.cpp
+      src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
       src/app/tips_window.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)
@@ -371,7 +391,7 @@ if(SLOPCAP_BUILD_GUI)
     # One-file Windows build: the camera SDK DLLs ride inside the exe and are extracted on first use.
     if(WIN32 AND SLOPCAP_SINGLE_EXE AND WIN_SDK_DLL_DIR)
       set(sdk_files "")
-      foreach(f ASICamera2.dll qhyccd.dll PlayerOneCamera.dll toupcam.dll mallincam.dll EFW_filter.dll)
+      foreach(f ASICamera2.dll qhyccd.dll PlayerOneCamera.dll toupcam.dll mallincam.dll EFW_filter.dll EAF_focuser.dll)
         if(EXISTS ${WIN_SDK_DLL_DIR}/${f})
           set_source_files_properties(${WIN_SDK_DLL_DIR}/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
           list(APPEND sdk_files ${WIN_SDK_DLL_DIR}/${f})
@@ -458,7 +478,7 @@ if(SLOPCAP_BUILD_TESTS)
       if(TARGET Qt6::Test)
         add_executable(slopcap-app-tests tests/app_main.cpp tests/app_harness.cpp tests/test_app_window.cpp tests/test_app_focus.cpp
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
-          tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/fakes/fake_mounts.cpp)
+          tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/test_app_focuser.cpp tests/fakes/fake_mounts.cpp tests/fakes/fake_focusers.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)
@@ -469,6 +489,11 @@ if(SLOPCAP_BUILD_TESTS)
           target_sources(slopcap-app-tests PRIVATE tests/fakes/fake_efw.cpp)
           target_include_directories(slopcap-app-tests PRIVATE ${SLOPCAP_EFW_HEADERS})
           target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_FAKE_EFW SLOPCAP_FAKE_SDKS)
+        endif()
+        if(_core_defs MATCHES "SLOPCAP_HAVE_EAF")
+          target_sources(slopcap-app-tests PRIVATE tests/fakes/fake_eaf.cpp)
+          target_include_directories(slopcap-app-tests PRIVATE ${SLOPCAP_EAF_HEADERS})
+          target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_FAKE_EAF SLOPCAP_FAKE_SDKS)
         endif()
         if(_core_defs MATCHES "SLOPCAP_HAVE_ASI")
           target_sources(slopcap-app-tests PRIVATE tests/fakes/fake_asi.cpp tests/test_camera_asi.cpp)

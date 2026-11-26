@@ -69,6 +69,7 @@ AsiCamera::AsiCamera(int index) {
 
     info_.vendor = "ZWO";
     info_.model = ci.Name;
+    if (const char* version = ASIGetSDKVersion()) info_.sdk = std::string("ZWO SDK ") + version;
     ASI_SN sn{};
     if (ASIGetSerialNumber(id_, &sn) == ASI_SUCCESS) {
         for (unsigned char b : sn.id) info_.serial += std::format("{:02x}", b);

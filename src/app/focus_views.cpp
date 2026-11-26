@@ -134,7 +134,7 @@ FocuserControls::FocuserControls(FocusController& fc, QWidget* parent) : QWidget
     ol->addWidget(offlineText_, 1);
     ol->addWidget(conn);
     v->addWidget(offline_);
-    connect(conn, &QPushButton::clicked, this, [this] { fc_.connectFocuser(fc_.server()); });
+    connect(conn, &QPushButton::clicked, this, [this] { fc_.connectChosen(); });   // (which one: the rail's Focuser page)
 
     posBox_ = new QWidget;
     auto* posRow = new QHBoxLayout(posBox_);
@@ -175,7 +175,7 @@ void FocuserControls::refresh() {
     const bool ok = f.ready();
     title_->setText(QString("FOCUSER%1").arg(ok ? " · " + f.device().toUpper() : ""));
     offline_->setVisible(!ok);
-    offlineText_->setText(fc_.indi().isConnected() ? "INDI connected · no focuser yet" : "Not connected · " + fc_.server());
+    offlineText_->setText(fc_.spec() == "indi" && fc_.indi().isConnected() ? "INDI connected · no focuser yet" : "Not connected · " + fc_.chosenText());
     posBox_->setVisible(ok);
     stop_->setVisible(ok);
     nudges_->setVisible(ok);

@@ -116,6 +116,22 @@ TEST_CASE("program: a focus sweep at start, and --help", "[app][program]") {
     CHECK(help.code == 0);
     CHECK(help.out.contains("Planetary capture"));
     CHECK(help.out.contains("--pane"));
+    CHECK(help.out.contains("--list-focusers"));
+    // the focusers this computer has: the simulated one always, and how INDI's is named
+    const auto focusers = runProgram({"--list-focusers"});
+    CHECK(focusers.code == 0);
+    CHECK(focusers.out.contains("sim      Simulated focuser"));
+    CHECK(focusers.out.contains("indi     "));
+    // --focuser with a focuser's name: connected without an INDI server; with HOST:PORT: that INDI server, as before
+    const auto sim = runProgram({"--settings", dir.file("f"), "--focuser", "sim", "--pane", "focuser", "--quit-after", "2"});
+    CHECK(sim.code == 0);
+    CHECK(sim.err.contains("focuser: opened sim"));
+    CHECK(sim.err.contains("focuser: ready Simulated focuser at 30000 of 60000"));
+    CHECK_FALSE(sim.err.contains("indi: error"));
+    const auto server = runProgram({"--settings", dir.file("g"), "--focuser", "127.0.0.1:1", "--quit-after", "2"});
+    CHECK(server.code == 0);
+    CHECK(server.err.contains("indi: error"));
+    CHECK_FALSE(server.err.contains("focuser: opened"));
     SimServer indi({"indi_simulator_focus"});
     if (!indi.ok) SKIP("indiserver / indi_simulator_focus not installed");
     const QString ser = makeSer(dir.file("venus.ser"));

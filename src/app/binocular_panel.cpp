@@ -408,7 +408,8 @@ struct BinocularPanel::Shared {
 
 // ---------------------------------------------------------------- BinocularPanel
 
-BinocularPanel::BinocularPanel(QObject* parent) : QObject(parent), shared_(std::make_unique<Shared>()) {
+BinocularPanel::BinocularPanel(QObject* parent)
+    : QObject(parent), secondReadings_(std::make_shared<CameraReadings>()), shared_(std::make_unique<Shared>()) {
     const auto epoch = Clock::now();
     first_ = std::make_unique<Feeder>(epoch);
     second_ = std::make_unique<Feeder>(epoch);
@@ -416,7 +417,6 @@ BinocularPanel::BinocularPanel(QObject* parent) : QObject(parent), shared_(std::
     view_->setMessage("Connect a camera and point it at a planet");
     buildLeft();
     buildRight();
-    buildSecondPane();
     settingsChanged();
     refresh();   // (what the cameras' lines say from the start, before the timer's first turn)
     auto* timer = new QTimer(this);
@@ -435,7 +435,7 @@ BinocularPanel::~BinocularPanel() {
     if (secondSession_) secondSession_->stop();
     secondSession_.reset();
     secondCamera_.reset();
-    for (QWidget* w : {left_, right_, secondPane_, static_cast<QWidget*>(view_)})
+    for (QWidget* w : {left_, right_, static_cast<QWidget*>(view_)})
         if (!w->parent()) delete w;
 }
 
@@ -613,67 +613,105 @@ void BinocularPanel::setActive(bool on) {
     refresh();
 }
 
-void BinocularPanel::buildSecondPane() {
-    secondPane_ = new QWidget;
-    auto* l = new QVBoxLayout(secondPane_);
-    l->setContentsMargins(0, 0, 0, 0);   // (a block of the Cameras pane, under the first camera's)
-    l->setSpacing(12);
-    l->addWidget(theme::section("Camera 2 · binocular"));
-    secondPaneState_ = theme::label("—", "muted");
-    secondPaneState_->setWordWrap(true);
-    l->addWidget(secondPaneState_);
-    l->addWidget(theme::label("Camera", "muted"));
-    secondSpec_ = new QLineEdit;
-    secondSpec_->setProperty("role", "mono");
-    secondSpec_->setPlaceholderText("asi:1, qhy, sim-loop:FILE.ser …");
-    secondSpec_->setToolTip("The other telescope's camera, as --camera names them");
-    secondSpec_->setAccessibleName("Second camera");
-    secondSpec_->setText(QSettings().value("binocular/second").toString());
-    l->addWidget(secondSpec_);
-    secondButton_ = theme::button("Connect");   // (as the first camera's Disconnect above it)
-    l->addWidget(secondButton_);
-    auto* note = theme::label("Optional: the camera on Binocular mode's other telescope, named as --camera names them (asi:1 for the "
-                              "second ZWO camera, qhy, sim-loop:FILE.ser for a recording played in a loop). It is stacked with camera 1 "
-                              "on the Binocular tab, and never recorded.", "dim");
-    note->setWordWrap(true);
-    l->addWidget(note);
-    l->addStretch(1);
-    connect(secondButton_, &QPushButton::clicked, this, [this] { connectSecond(hasSecond() ? QString() : secondSpec_->text()); });
-    connect(secondSpec_, &QLineEdit::returnPressed, this, [this] { connectSecond(secondSpec_->text()); });
-}
-
 void BinocularPanel::connectSecond(const QString& spec) {
     if (secondSession_) secondSession_->stop();
     secondSession_.reset();
     secondCamera_.reset();
     second_->forget();
     secondModel_.clear();
+    secondSpec_.clear();
+    secondError_.clear();
+    secondControls_.clear();
+    secondValues_.clear();
+    {
+        const std::lock_guard lock(secondReadings_->mutex);
+        secondReadings_->values.clear();
+    }
     const QString s = spec.trimmed();
     if (!s.isEmpty()) {
         try {
             secondCamera_ = openCamera(s.toStdString());
             const auto& i = secondCamera_->info();
             second_->bayer = static_cast<int>(i.bayer);
+            // its controls as they were left for this camera, whichever of the two it was then (as camera 1's are kept)
+            QSettings st;
+            st.beginGroup("cameras/" + cameraSettingsKey(i) + "/controls");
+            for (const auto& key : st.childKeys()) {
+                try {
+                    secondCamera_->setControl(key.toStdString(), st.value(key).toDouble());
+                } catch (const std::exception&) {
+                    // controls differ between drivers / SDK versions: skip what this one doesn't take
+                }
+            }
+            st.endGroup();
+            // (asked before it streams: a camera takes calls from one thread)
+            secondControls_ = secondCamera_->controls();
+            for (const auto& c : secondControls_)
+                if (const auto v = secondCamera_->control(c.name)) secondValues_[c.name] = *v;
+            secondRoi_ = secondCamera_->roi();
+            secondBits_ = secondCamera_->bitDepth();
             CaptureOptions opt;
             opt.stack = &second_->tap;
             secondSession_ = std::make_unique<CaptureSession>(*secondCamera_, opt);
             secondSession_->start();
             secondModel_ = QString::fromStdString(i.vendor + " " + i.model);
-            secondSpec_->setText(s);
+            secondSpec_ = s;
             QSettings().setValue("binocular/second", s);
             qInfo().noquote() << "binocular: second camera" << s << "·" << secondModel_ << "·" << bayerName(i.bayer);
         } catch (const std::exception& e) {
             secondSession_.reset();
             secondCamera_.reset();
+            secondControls_.clear();
+            secondValues_.clear();
+            secondError_ = cameraOpenError(s, e.what());
             qWarning().noquote() << "binocular: could not open the second camera" << s << "-" << e.what();
             emit message(QString("Second camera: %1").arg(e.what()));
         }
     } else {
         qInfo().noquote() << "binocular: second camera closed";
     }
-    secondButton_->setText(hasSecond() ? "Disconnect" : "Connect");
-    secondSpec_->setEnabled(!hasSecond());
     refresh();
+    emit secondChanged();
+}
+
+const CameraInfo* BinocularPanel::secondInfo() const { return secondCamera_ ? &secondCamera_->info() : nullptr; }
+
+std::optional<double> BinocularPanel::secondValue(const std::string& name) const {
+    const auto it = secondValues_.find(name);
+    return it == secondValues_.end() ? std::nullopt : std::optional(it->second);
+}
+
+void BinocularPanel::setSecondControl(const std::string& name, double value) {
+    if (!secondCamera_ || !secondSession_) return;
+    qInfo().noquote() << "binocular: second camera" << QString::fromStdString(name) << "=" << value;
+    secondValues_[name] = value;
+    QSettings().setValue("cameras/" + cameraSettingsKey(secondCamera_->info()) + "/controls/" + QString::fromStdString(name), value);
+    secondSession_->post([name, value](ICamera& c) { c.setControl(name, value); });
+}
+
+CameraNow BinocularPanel::secondNow() {
+    CameraNow now;
+    if (!hasSecond()) {
+        now.state = "Not connected (optional)";
+        return now;
+    }
+    const auto stacked = second_->stack.stats().added;
+    now.state = !active_ ? QString("Connected · stacked on the Binocular tab")
+                : stacked ? QString("Stacking · %1 frames").arg(stacked)
+                          : QString("Connected · no planet in view yet");
+    now.roi = secondRoi_;
+    now.bitDepth = secondBits_;
+    const auto s = secondSession_->stats();
+    if (s.seconds >= 1) now.fps = s.captureFps;
+    now.dropped = QString::number(s.cameraDropped);
+    if (!s.error.empty()) now.state = "Stopped: " + QString::fromStdString(s.error);
+    else if (!s.notice.empty()) now.state += " · " + QString::fromStdString(s.notice);   // (a setting it refused)
+    now.values = secondValues_;
+    // what it only reports (temperature, cooler): asked for now, shown at the next look
+    readCamera(*secondCamera_, secondSession_.get(), secondControls_, secondReadings_);
+    const std::lock_guard lock(secondReadings_->mutex);
+    for (const auto& [name, v] : secondReadings_->values) now.values[name] = v;
+    return now;
 }
 
 void BinocularPanel::startAgain() {
@@ -710,7 +748,6 @@ void BinocularPanel::refresh() {
     firstName_->setVisible(firstModel_.isEmpty());
     firstState_->setText(state(*first_, firstModel_, !firstModel_.isEmpty()));
     secondState_->setText(hasSecond() ? state(*second_, secondModel_, true) : QString("not connected · Cameras, in the rail"));
-    secondPaneState_->setText(hasSecond() ? "Connected · " + secondModel_ : QString("Not connected (optional)"));
     const auto a = first_->stack.stats(), b = second_->stack.stats();
     auto pair = [&](double x, double y, int decimals, const char* unit) {
         QStringList parts;

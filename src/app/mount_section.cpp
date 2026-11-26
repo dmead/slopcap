@@ -60,7 +60,7 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
     v->addWidget(offline_);
     connect(connect_, &QPushButton::clicked, this, [this] {
         if (mount_.builtInSpec()) mount_.openBuiltIn();   // SlopCap's own driver (the Mount pane's)
-        else fc_.connectFocuser(fc_.server());            // INDI's, on the focuser's server
+        else fc_.connectServer();                         // INDI's, on the Focuser page's server
     });
 
     online_ = new QWidget;

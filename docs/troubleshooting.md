@@ -31,7 +31,7 @@ When something goes wrong, the [session log](files-and-logs.md#session-logs) usu
 
 There are two kinds, and the session log's stats lines (`dropped camera … disk …`) tell them apart:
 
-- **Dropped by the camera:** the USB link couldn't deliver. Lower the camera's USB traffic setting (the rail's Cameras pane, All controls),
+- **Dropped by the camera:** the USB link couldn't deliver. Lower the camera's USB traffic setting (the rail's Cameras page, Settings),
   use a smaller ROI or 8-bit, plug the camera straight into the computer (not a hub), use a USB 3 port and cable.
 - **Dropped by the disk:** the disk didn't keep up. Record to a faster disk (an internal SSD), use a smaller ROI or
   8-bit, or close other programs that use the disk. The session log's stats lines show the disk speed. SlopCap holds
@@ -51,7 +51,10 @@ There are two kinds, and the session log's stats lines (`dropped camera … disk
 
 Through INDI:
 
-- The Focuser panel needs an **INDI server** running with the focuser's driver (for a Gemini EAF,
+- A focuser SlopCap drives itself (a ZWO EAF, a serial one): the reason is in red on the rail's Focuser page. Usually
+  another program has it (N.I.N.A., an ASCOM driver, the maker's own): disconnect it there. For a serial focuser,
+  check that the port picked is the focuser's.
+- An INDI focuser needs an **INDI server** running with the focuser's driver (for a Gemini EAF,
   `indi_myfocuserpro2_focus`). Check the rail's Focuser pane → INDI server (normally `localhost:7624`).
 - After a failed attempt SlopCap tries again every 10 seconds, so plugging the focuser in late is fine.
 - The session log has what the driver said, e.g. *Failed to connect to port /dev/ttyUSB0*: the driver is using the

@@ -38,6 +38,7 @@ private:
     QLabel* offlineText_ = nullptr;
     QLineEdit* spec_ = nullptr;
     QWidget* online_ = nullptr;
+    QWidget* namesBox_ = nullptr;   ///< the slots' names, beside the wheel
     QLabel* state_ = nullptr;
     QGridLayout* grid_ = nullptr;
     QGridLayout* nameGrid_ = nullptr;

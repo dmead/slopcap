@@ -6,7 +6,6 @@
 #include "mounts/transport.hpp"
 
 #include <QApplication>
-#include <QButtonGroup>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -22,7 +21,6 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
-#include <QStackedWidget>
 #include <QTime>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -38,10 +36,25 @@ using Kind = mounts::MountSetting::Kind;
 }  // namespace
 
 MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent) : QWidget(parent), mount_(mount), fc_(fc) {
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(16, 16, 16, 16);
-    v->setSpacing(12);
-    v->addWidget(theme::section("Mount"));
+    // Three columns across the page: the connection, the mount's own settings, and the log with the width that is left
+    // (its lines are long), so what a setting did can be read beside it.
+    auto* columns = new QHBoxLayout(this);
+    columns->setContentsMargins(16, 16, 16, 16);
+    columns->setSpacing(32);
+    auto column = [&](const QString& title, int minWidth, int maxWidth, int stretch) {
+        auto* box = new QWidget;
+        box->setMinimumWidth(minWidth);
+        if (maxWidth) box->setMaximumWidth(maxWidth);
+        auto* l = new QVBoxLayout(box);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->setSpacing(8);
+        l->addWidget(theme::section(title));
+        columns->addWidget(box, stretch);
+        return l;
+    };
+
+    // ---- connection
+    auto* v = column("Mount", 260, 340, 2);
     auto* top = new QHBoxLayout;
     top->setSpacing(8);
     state_ = theme::label("", "muted");
@@ -53,23 +66,11 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     connect(connect_, &QPushButton::clicked, this, [this] {
         if (mount_.builtIn()) mount_.close();                  // let go of the port
         else if (mount_.builtInSpec()) mount_.openBuiltIn();   // SlopCap's own driver
-        else fc_.connectFocuser(fc_.server());                 // INDI's, on the focuser's server
+        else fc_.connectServer();                              // INDI's, on the Focuser page's server
         refresh();
     });
 
-    v->addWidget(theme::segmented({"Connection", "Settings", "Log"}, parts_));
-    parts_->button(Connection)->setChecked(true);
-    parts_->button(OwnSettings)->setToolTip("The mount's own settings, where SlopCap can change them");
-    parts_->button(Log)->setToolTip("Every command, reply and error");
-    pages_ = new QStackedWidget;
-    v->addWidget(pages_, 1);
-    connect(parts_, &QButtonGroup::idClicked, this, [this](int id) { showPart(static_cast<Part>(id)); });
-
-    // ---- connection
-    auto* connection = new QWidget;
-    auto* cv = new QVBoxLayout(connection);
-    cv->setContentsMargins(0, 0, 0, 0);
-    cv->setSpacing(8);
+    auto* cv = v;
     cv->addWidget(theme::label("Driver", "muted"));
     spec_ = new QLineEdit;
     spec_->setProperty("role", "mono");
@@ -90,16 +91,12 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     note->setWordWrap(true);
     cv->addWidget(note);
     cv->addStretch(1);
-    pages_->addWidget(connection);
     // a name is taken when it's finished, not letter by letter: a half-typed one would close the mount that is open
     connect(spec_, &QLineEdit::editingFinished, this, &MountPane::edited);
     connect(auto_, &QCheckBox::toggled, this, &MountPane::edited);
 
     // ---- the mount's own settings
-    auto* settingsPage = new QWidget;
-    auto* sv = new QVBoxLayout(settingsPage);
-    sv->setContentsMargins(0, 0, 0, 0);
-    sv->setSpacing(8);
+    auto* sv = column("The mount's own settings", 300, 420, 3);
     status_ = theme::label("", "muted");
     status_->setWordWrap(true);
     status_->setVisible(false);
@@ -118,7 +115,6 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll_->setFrameShape(QFrame::NoFrame);
     sv->addWidget(scroll_, 1);
-    pages_->addWidget(settingsPage);
     connect(reread, &QPushButton::clicked, this, [this] {
         say("Reading from the mount…");
         mount_.readSettings();
@@ -133,18 +129,20 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     });
 
     // ---- log
-    auto* logPage = new QWidget;
-    auto* lv = new QVBoxLayout(logPage);
-    lv->setContentsMargins(0, 0, 0, 0);
-    lv->setSpacing(8);
+    auto* lv = column("Log", 320, 0, 5);
     auto* filters = new QHBoxLayout;
     hidePolls_ = new QCheckBox("Hide status polls");
     hidePolls_->setChecked(true);
     hidePolls_->setToolTip("The position and status reads made every second");
     errorsOnly_ = new QCheckBox("Errors only");
+    filters->setSpacing(12);
+    auto* copy = theme::button("Copy all");
+    auto* clear = theme::button("Clear");
     filters->addWidget(hidePolls_);
     filters->addWidget(errorsOnly_);
     filters->addStretch(1);
+    filters->addWidget(copy);
+    filters->addWidget(clear);
     lv->addLayout(filters);
     log_ = new QPlainTextEdit;
     log_->setReadOnly(true);
@@ -154,20 +152,11 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     log_->setStyleSheet(QString("QPlainTextEdit { background: %1; border: 1px solid %2; border-radius: 6px; font-size: 11px; }")
                             .arg(theme::kGround.name(), theme::kLine.name()));
     lv->addWidget(log_, 1);
-    auto* logButtons = new QHBoxLayout;
-    logButtons->setSpacing(6);
-    auto* copy = theme::button("Copy all");
-    auto* clear = theme::button("Clear");
-    logButtons->addStretch(1);
-    logButtons->addWidget(copy);
-    logButtons->addWidget(clear);
-    lv->addLayout(logButtons);
     auto* logNote = theme::label("Every command SlopCap's own mount driver sent (>) and the reply (<), errors (!!) and notes (--). "
                                  "The session log has the errors too; the commands only at debug level.",
                                  "dim");
     logNote->setWordWrap(true);
     lv->addWidget(logNote);
-    pages_->addWidget(logPage);
     auto refilter = [this] {
         logSeq_ = 0;
         log_->clear();
@@ -246,16 +235,11 @@ void MountPane::refresh() {
     wasReady_ = ok;
 }
 
-void MountPane::showPart(Part p) {
-    parts_->button(p)->setChecked(true);
-    pages_->setCurrentIndex(p);
-    if (p == Log) {
-        pullLog();
-        if (isVisible()) emit logShown();
-    }
+void MountPane::showLog() {
+    pullLog();
+    log_->moveCursor(QTextCursor::End);
+    if (isVisible()) emit logShown();
 }
-
-MountPane::Part MountPane::part() const { return static_cast<Part>(pages_->currentIndex()); }
 
 void MountPane::opened() {
     if (mount_.hasSettings()) mount_.readSettings();
@@ -265,7 +249,7 @@ void MountPane::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     pullLog();
     logTimer_->start();
-    if (part() == Log) emit logShown();
+    emit logShown();   // (the log is a column of the page: in view whenever the page is)
 }
 
 void MountPane::hideEvent(QHideEvent* e) {
@@ -294,8 +278,8 @@ void MountPane::rebuild() {
     pv->setContentsMargins(0, 0, 8, 0);   // (clear of the scroll bar)
     pv->setSpacing(6);
     if (!mount_.hasSettings()) {
-        auto* none = theme::label(mount_.ready() ? "SlopCap can't change this mount's own settings. Log has what was sent and said."
-                                                 : "Connect the mount to see its settings. Log says what happened so far.",
+        auto* none = theme::label(mount_.ready() ? "SlopCap can't change this mount's own settings. The log has what was sent and said."
+                                                 : "Connect the mount to see its settings. The log says what happened so far.",
                                   "muted");
         none->setWordWrap(true);
         pv->addWidget(none);

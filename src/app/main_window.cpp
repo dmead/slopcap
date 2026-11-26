@@ -3,6 +3,7 @@
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
 #include "app/binocular_panel.hpp"
+#include "app/cameras_page.hpp"
 #include "app/collimation_panel.hpp"
 #include "app/device_panes.hpp"
 #include "app/device_rail.hpp"
@@ -14,6 +15,7 @@
 #include "app/mount_pane.hpp"
 #include "app/mount_section.hpp"
 #include "app/raw_histogram.hpp"
+#include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 #include "app/tips_window.hpp"
 #include "camera/open_camera.hpp"
@@ -36,7 +38,6 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
@@ -135,6 +136,17 @@ QWidget* scrolled(QWidget* w) {
     return sa;
 }
 
+/// One of the rail's pages: panel-coloured, with the window to the right of the rail. Scrolled, unless its content
+/// scrolls its own parts.
+QWidget* page(QWidget* content, bool scroll = true) {
+    auto* f = new QFrame;
+    f->setProperty("role", "panel");
+    auto* l = new QVBoxLayout(f);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->addWidget(scroll ? scrolled(content) : content);
+    return f;
+}
+
 /// A side-column page: panel-coloured, fixed width range as in the design. Scrolled, unless the content scrolls
 /// its own part (a button that must stay in view).
 QWidget* sideColumn(QWidget* content, int minW, int maxW, bool scroll = true) {
@@ -231,7 +243,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     right_->addWidget(sideColumn(bino_->right(), 280, 320));
     for (auto* s : {left_, right_}) s->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     h->addWidget(rail_);
-    h->addWidget(rail_->panes());
+    h->addWidget(rail_->panes(), 1);
     h->addWidget(left_);
     h->addWidget(centre_, 1);
     h->addWidget(right_);
@@ -376,7 +388,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     preview_->setDisplayLimit(displayRate_->currentData().toInt());
     mountSection_->setPulseMs(st.value("mount/pulseMs", 300).toInt());
     camSpec_ = st.value("camera/last").toString();
+    // in the Cameras page's boxes: the cameras of last time, a Connect away
+    camerasPage_->first()->choose(camSpec_);
+    camerasPage_->second()->choose(st.value("binocular/second").toString());
     Settings s;
+    s.focuserSpec = st.value("focuser/spec", s.focuserSpec).toString();
     s.indiServer = st.value("focuser/server", s.indiServer).toString();
     s.focuserAutoConnect = st.value("focuser/autoConnect", false).toBool();
     s.backlash = st.value("focuser/backlash", s.backlash).toInt();
@@ -397,7 +413,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         QTimer::singleShot(0, this, [this, spec] { wheel_->open(spec); });
     }
     focus_->setOutputDir(outDir_);
-    if (s.focuserAutoConnect) focus_->connectFocuser(s.indiServer);
+    if (s.focuserAutoConnect) focus_->connectChosen();
     populateCameraUi();
     updateAutoTarget();
     setMode(Capture);
@@ -430,11 +446,14 @@ void MainWindow::applySettings(const Settings& s) {
     focus_->focuser().setBacklash(s.backlash);
     focus_->focuser().setApproachOutward(s.approachOutward);
     focus_->setOptics(s.focalRatio, s.micronsPerStep);
-    if (s.indiServer != focus_->server() && focus_->indi().isConnected()) {
-        focus_->disconnectFocuser();
-        focus_->connectFocuser(s.indiServer);
-    } else {
-        focus_->setServer(s.indiServer);
+    // which focuser (not changed under one that is connected), and the INDI server: another one named is connected to
+    // at once if the last one was (the focuser's, or the mount's)
+    const bool another = s.indiServer != focus_->server();
+    focus_->setServer(s.indiServer);
+    if (!focus_->linked()) focus_->setSpec(s.focuserSpec);
+    if (another && focus_->indi().isConnected()) {
+        focus_->indi().disconnectFromServer();
+        focus_->connectServer();
     }
     emit focus_->focuserChanged();
     updateFocusMode();
@@ -461,21 +480,34 @@ void MainWindow::buildRail() {
     mountPane_ = new MountPane(*mount_, *focus_);
     wheelPane_ = new FilterWheelPane(*wheel_);
     optionsPane_ = new OptionsPane;
-    // As narrow as the tabs' left columns can be, whose place a pane takes: opening one never widens the window.
-    rail_->addPane("cameras", "Cameras", sideColumn(buildCameraPane(), 280, 380));
-    rail_->addPane("wheel", "Filter\nwheel", sideColumn(wheelPane_, 280, 380));
-    rail_->addPane("focuser", "Focuser", sideColumn(focuserPane_, 280, 380));
-    rail_->addPane("mount", "Mount", sideColumn(mountPane_, 280, 420, false));   // (its log has the height that is left)
+    buildCamerasPage();
+    // Each a page with the window to the right of the rail to itself (the tab's columns give way to it).
+    rail_->addPane("cameras", "Cameras", page(camerasPage_, false));   // (it scrolls by itself)
+    rail_->addPane("wheel", "Filter\nwheel", page(wheelPane_));
+    rail_->addPane("focuser", "Focuser", page(focuserPane_));
+    rail_->addPane("mount", "Mount", page(mountPane_, false));   // (its settings and its log scroll, each in its column)
     rail_->addStretch();
-    rail_->addPane("options", "Options", sideColumn(optionsPane_, 280, 380), false);
+    rail_->addPane("options", "Options", page(optionsPane_), false);
     rail_->entry("cameras")->setToolTip("The camera the Capture tab runs, and the second one Binocular mode can add (the dot: the first)");
     rail_->entry("options")->setToolTip("The optics and the site");
 
     connect(rail_, &DeviceRail::openChanged, this, [this](const QString& key) {
         updateColumns();
-        if (key == "cameras") refreshCameraList();  // what is plugged in now
+        if (key == "cameras") {
+            refreshCameraList();   // what is plugged in now
+            camTimer_.start(1000);
+        } else {
+            camTimer_.stop();      // (its live facts are read while the page shows)
+        }
         if (key == "mount") mountPane_->opened();   // its settings, as the mount has them now
+        if (key == "focuser") focuserPane_->refreshList();   // what is plugged in now
     });
+    connect(&camTimer_, &QTimer::timeout, this, [this] {
+        if (camerasPage_->isVisible()) updateCameraFacts();
+    });
+    // The temperatures' past: every few seconds while a camera is connected, the page open or not.
+    connect(&tempTimer_, &QTimer::timeout, this, &MainWindow::sampleTemperatures);
+    tempTimer_.start(5000);
     // A pane has no OK: what is changed in one counts at once, and is kept as the settings dialog's OK kept it
     connect(focuserPane_, &FocuserPane::edited, this, [this] {
         Settings s = settings_;
@@ -498,106 +530,148 @@ void MainWindow::buildRail() {
     connect(wheel_, &devices::FilterWheel::readyChanged, this, &MainWindow::updateRail);
 }
 
-QWidget* MainWindow::buildCameraPane() {
-    auto* w = new QWidget;
-    auto* v = new QVBoxLayout(w);
-    v->setContentsMargins(16, 16, 16, 16);
-    v->setSpacing(12);
-    // Up to two cameras, each a block laid out the same way: what it is, its connection, its settings. The first is the
-    // one the Capture tab runs; the second, which Binocular mode stacks with it, is the BinocularPanel's to open.
-    v->addWidget(theme::section("Camera 1 · capture"));
-    camState_ = theme::label("No camera connected", "muted");
-    camState_->setWordWrap(true);
-    v->addWidget(camState_);
-    camDisconnect_ = theme::button("Disconnect");
-    v->addWidget(camDisconnect_);
-    connect(camDisconnect_, &QPushButton::clicked, this, &MainWindow::disconnectCamera);
-
-    camChoices_ = new QWidget;
-    auto* cv = new QVBoxLayout(camChoices_);
-    cv->setContentsMargins(0, 0, 0, 0);
-    cv->setSpacing(8);
-    cv->addWidget(theme::label("Plugged in (click one to connect it)", "muted"));
-    camList_ = new QVBoxLayout;
-    camList_->setSpacing(6);
-    cv->addLayout(camList_);
-    auto* more = new QWidget;
-    auto* flow = new theme::FlowLayout(more);   // (side by side where the pane is wide enough)
-    auto* again = theme::button("Look again");
-    again->setToolTip("List the cameras again, e.g. after plugging one in");
-    auto* replay = theme::button("Replay a recording…");
-    replay->setToolTip("A SER recording played as if it were a camera");
-    flow->addWidget(again);
-    flow->addWidget(replay);
-    cv->addWidget(more);
-    v->addWidget(camChoices_);
-    connect(again, &QPushButton::clicked, this, &MainWindow::refreshCameraList);
-    connect(replay, &QPushButton::clicked, this, [this] {
+void MainWindow::buildCamerasPage() {
+    // Two areas laid out alike (app/cameras_page.hpp). The first camera is this window's; the second is the
+    // BinocularPanel's to open and stack, and is asked there.
+    camerasPage_ = new CamerasPage;
+    camReadings_ = std::make_shared<CameraReadings>();
+    auto* one = camerasPage_->first();
+    auto* two = camerasPage_->second();
+    connect(one, &CameraArea::lookAgainClicked, this, &MainWindow::refreshCameraList);
+    connect(two, &CameraArea::lookAgainClicked, this, &MainWindow::refreshCameraList);
+    connect(one, &CameraArea::connectClicked, this, [this] {
+        if (cam_ || remote_) {
+            disconnectCamera();
+            return;
+        }
+        const QString spec = camerasPage_->first()->chosen();
+        if (spec.isEmpty()) {
+            camError_ = "Pick a camera from the list first, or type one.";
+            updateCameraPane();
+        } else {
+            connectCamera(spec);
+        }
+    });
+    connect(one, &CameraArea::replayChosen, this, [this] {
         const auto f = QFileDialog::getOpenFileName(this, "Replay a SER recording as a camera", outDir_, "SER video (*.ser)");
         if (!f.isEmpty()) connectCamera("sim:" + f);
     });
-
-    // every control the first camera has, gain and exposure among them (the Capture tab's sliders show the same values)
-    allControlsBox_ = new QWidget;
-    auto* av = new QVBoxLayout(allControlsBox_);
-    av->setContentsMargins(0, 6, 0, 0);
-    av->setSpacing(12);
-    av->addWidget(theme::section("All controls"));
-    allControls_ = theme::card();
-    controlsForm_ = new QFormLayout(allControls_);
-    controlsForm_->setContentsMargins(10, 10, 10, 10);
-    av->addWidget(allControls_);
-    auto* note = theme::label("White balance, USB traffic, offset and whatever else this camera offers. Kept for this camera.", "dim");
-    note->setWordWrap(true);
-    av->addWidget(note);
-    v->addWidget(allControlsBox_);
-    v->addSpacing(10);
-    v->addWidget(bino_->secondPane());
-    v->addStretch(1);
-    return w;
+    connect(two, &CameraArea::connectClicked, this, [this] {
+        if (bino_->hasSecond()) {
+            bino_->connectSecond({});
+            return;
+        }
+        const QString spec = camerasPage_->second()->chosen();
+        if (spec.isEmpty()) {
+            camerasPage_->second()->setMessage("Pick a camera from the list first, or type one.");
+        } else if (cam_ && !remote_ && sameCamera(spec, camSpec_)) {
+            camerasPage_->second()->setMessage(QString("%1 is camera 1. The second camera is another one.").arg(spec));
+        } else {
+            bino_->connectSecond(spec);
+        }
+    });
+    connect(bino_, &BinocularPanel::secondChanged, this, [this] {
+        camerasPage_->second()->graph()->clear();   // (another camera, or none: not its temperatures)
+        // its controls, once for each camera connected: not rebuilt under a box that is being typed into
+        camerasPage_->second()->controls()->set(bino_->secondControls(), [this](const std::string& name) { return bino_->secondValue(name); });
+        updateCameraPane();
+    });
+    // every control a camera has; the first camera's gain and exposure are also the Capture tab's sliders
+    connect(one->controls(), &ControlsGrid::changed, this, [this](const std::string& name, double value) {
+        setControl(name, value);
+        syncControlWidgets(name, value);
+    });
+    connect(two->controls(), &ControlsGrid::changed, bino_, &BinocularPanel::setSecondControl);
 }
 
 void MainWindow::refreshCameraList() {
-    while (auto* item = camList_->takeAt(0)) {
-        delete item->widget();
-        delete item;
-    }
-    if (cam_ || remote_) return;
-    const auto cams = slopcap::listCameras();
-    for (const auto& line : cams) {
-        const auto q = QString::fromStdString(line);
-        const auto spec = q.section(' ', 0, 0, QString::SectionSkipEmpty);
-        if (spec.startsWith("(")) {   // a maker with none plugged in, or whose SDK is missing
-            auto* none = theme::label(q.simplified(), "dim");
-            none->setWordWrap(true);
-            camList_->addWidget(none);
-            continue;
-        }
-        auto* b = theme::button(q.simplified(), "option");
-        b->setToolTip(q.simplified());
-        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);   // a long name is cut short, not the pane widened
-        connect(b, &QPushButton::clicked, this, [this, spec] { connectCamera(spec); });
-        camList_->addWidget(b);
-    }
-    if (cams.empty()) camList_->addWidget(theme::label("No cameras found", "dim"));
+    camLines_ = slopcap::listCameras();
+    updateCameraPane();
 }
 
 void MainWindow::updateCameraPane() {
+    auto* one = camerasPage_->first();
+    auto* two = camerasPage_->second();
     const bool have = static_cast<bool>(cam_);
-    camDisconnect_->setVisible(have || remote_);
-    camDisconnect_->setText(remote_ ? QString("Disconnect from %1").arg(remote_->serverName()) : QString("Disconnect"));
-    camChoices_->setVisible(!have && !remote_);
-    allControlsBox_->setVisible(have);
-    if (have) {
-        const auto& info = cam_->info();
-        camState_->setText((remote_ ? "On " + remote_->serverName() + " · " : QString()) +
-                           QString::fromStdString(std::format("{} {} · {}×{} · {:.2f} µm · {}", info.vendor, info.model, info.sensorWidth,
-                                                              info.sensorHeight, info.pixelUm, bayerName(info.bayer))));
-    } else {
-        camState_->setText(remote_ ? QString("%1 has no camera connected.").arg(remote_->serverName()) : QString("No camera connected"));
-        if (rail_->open() == "cameras") refreshCameraList();   // (the one just disconnected is in the list again)
+    // Both boxes list every camera that is plugged in; the one the other area has can't be picked again.
+    auto choices = [this](const QString& other, int otherNumber) {
+        std::vector<CameraArea::Choice> out;
+        for (const auto& line : camLines_) {
+            const auto q = QString::fromStdString(line);
+            const auto spec = q.section(' ', 0, 0, QString::SectionSkipEmpty);
+            if (spec.startsWith("(")) out.push_back({QString(), q.simplified(), false});   // a maker with its SDK missing, say
+            else if (sameCamera(spec, other)) out.push_back({spec, q.simplified() + QString(" · in use as camera %1").arg(otherNumber), false});
+            else out.push_back({spec, q.simplified(), true});
+        }
+        return out;
+    };
+    one->setChoices(choices(bino_->secondSpec(), 2));
+    two->setChoices(choices(have && !remote_ ? camSpec_ : QString(), 1));
+    if (have && !remote_) one->choose(camSpec_);
+    one->setConnected(have || remote_, remote_ ? QString("Disconnect from %1").arg(remote_->serverName()) : QString());
+    one->setMessage(camError_);
+    if (!have) {
+        one->controls()->clear();
+        controlBoxes_.clear();
+        camControls_.clear();
+        one->graph()->clear();
+        const std::lock_guard lock(camReadings_->mutex);
+        camReadings_->values.clear();
     }
+    one->setSettingsNote(have ? "Every control this camera has: white balance, USB traffic, offset and the rest. Kept for this camera."
+                              : "The camera's controls are here once it is connected.");
+    if (bino_->hasSecond()) two->choose(bino_->secondSpec());
+    two->setConnected(bino_->hasSecond());
+    two->setMessage(bino_->secondError());
+    two->setSettingsNote(bino_->hasSecond() ? "Its controls, kept for this camera. It is stacked with camera 1 on the Binocular tab, and never recorded."
+                                            : "Optional: the camera on Binocular mode's other telescope. Its controls are here once it is connected.");
+    updateCameraFacts();
     updateRail();
+}
+
+void MainWindow::updateCameraFacts() {
+    CameraNow now;
+    if (!cam_) {
+        now.state = remote_ ? QString("%1 has no camera connected").arg(remote_->serverName()) : QString("Not connected");
+    } else {
+        const bool recording = remote_ ? remote_->status()["recording"].toBool() : recording_;
+        now.state = (remote_ ? "On " + remote_->serverName() + " · " : QString()) +
+                    (recording ? "Recording" : session_ ? "Previewing" : "Connected · stopped");
+        now.roi = cam_->roi();
+        now.bitDepth = cam_->bitDepth();
+        if (session_) {
+            const auto s = session_->stats();
+            if (s.seconds >= 1) now.fps = s.captureFps;
+            const uint64_t dropped = s.cameraDropped + s.ringDropped;
+            now.dropped = dropped ? QString("%1 (camera %2, disk %3)").arg(dropped).arg(s.cameraDropped).arg(s.ringDropped) : QString("0");
+        }
+        for (const auto& [name, box] : controlBoxes_) now.values[name] = box->value();
+        // what it only reports (temperature, cooler): asked for now, shown at the next look
+        readCamera(*cam_, session_.get(), camControls_, camReadings_);
+        const std::lock_guard lock(camReadings_->mutex);
+        for (const auto& [name, v] : camReadings_->values) now.values[name] = v;
+    }
+    camerasPage_->first()->setFacts(cameraFacts(cam_ ? &cam_->info() : nullptr, camControls_, now));
+    camerasPage_->second()->setFacts(cameraFacts(bino_->secondInfo(), bino_->secondControls(), bino_->secondNow()));
+}
+
+void MainWindow::sampleTemperatures() {
+    // What each camera said when it was last asked goes into its graph, and it is asked again: on its capture thread
+    // (readCamera), which is the one that may talk to it while it streams. A camera that isn't streaming isn't asked.
+    if (cam_ && session_) {
+        std::map<std::string, double> values;
+        {
+            const std::lock_guard lock(camReadings_->mutex);
+            values = camReadings_->values;
+        }
+        if (const auto t = cameraTemperature(cam_->info(), values)) camerasPage_->first()->graph()->add(*t, coolerPercent(camControls_, values));
+        readCamera(*cam_, session_.get(), camControls_, camReadings_);
+    }
+    if (bino_->hasSecond()) {
+        const auto now = bino_->secondNow();   // (asks it again, the same way)
+        if (const auto t = cameraTemperature(*bino_->secondInfo(), now.values))
+            camerasPage_->second()->graph()->add(*t, coolerPercent(bino_->secondControls(), now.values));
+    }
 }
 
 void MainWindow::updateRail() {
@@ -608,13 +682,13 @@ void MainWindow::updateRail() {
 }
 
 void MainWindow::updateColumns() {
-    // An open pane has the left column's place: the picture keeps its width, and the window fits the screens it fitted.
-    // In full view the picture has everything.
+    // An open pane is a page of its own: it has everything to the right of the rail, and the tab's three columns are
+    // back when it closes. In full view the picture has everything.
     // What goes is hidden before what comes is shown: showing lays the window out at once, and with a pane and the
-    // left column both in it for that moment the window would be made wide enough for both, and stay so.
-    const bool pane = !rail_->open().isEmpty();
+    // columns both in it for that moment the window would be made wide enough for both, and stay so.
+    const bool pane = !rail_->open().isEmpty(), tab = !fullView_ && !pane;
     const std::pair<QWidget*, bool> shown[] = {
-        {rail_, !fullView_}, {rail_->panes(), !fullView_ && pane}, {left_, !fullView_ && !pane}, {right_, !fullView_}};
+        {rail_, !fullView_}, {rail_->panes(), !fullView_ && pane}, {left_, tab}, {centre_, fullView_ || !pane}, {right_, tab}};
     for (const auto& [w, on] : shown)
         if (!on) w->hide();
     for (const auto& [w, on] : shown)
@@ -622,11 +696,9 @@ void MainWindow::updateColumns() {
 }
 
 void MainWindow::showPane(const QString& name) {
+    // (the Mount pane was in parts once, and the cameras two panes: their names still open the page that has them)
     QString pane = name.section(':', 0, 0).trimmed();
-    const QString part = name.section(':', 1).trimmed().toLower();
-    if (pane.compare("camera", Qt::CaseInsensitive) == 0 || pane.compare("camera2", Qt::CaseInsensitive) == 0) pane = "cameras";   // (one pane has both)
-    if (pane.compare("mount", Qt::CaseInsensitive) == 0 && !part.isEmpty())
-        mountPane_->showPart(part == "log" ? MountPane::Log : part == "settings" ? MountPane::OwnSettings : MountPane::Connection);
+    if (pane.compare("camera", Qt::CaseInsensitive) == 0 || pane.compare("camera2", Qt::CaseInsensitive) == 0) pane = "cameras";
     rail_->setOpen(pane);
 }
 
@@ -665,7 +737,11 @@ QWidget* MainWindow::buildHeader() {
         modes_->addButton(b, i);
         nl->addWidget(b);
     }
-    connect(modes_, &QButtonGroup::idClicked, this, [this](int id) { setMode(static_cast<Mode>(id)); });
+    // (a tab picked while one of the rail's pages shows: back to the tabs, at that one)
+    connect(modes_, &QButtonGroup::idClicked, this, [this](int id) {
+        showPane({});
+        setMode(static_cast<Mode>(id));
+    });
     h->addWidget(nav);
     headerInfo_ = theme::label("", "muted");
     h->addWidget(headerInfo_, 1);
@@ -715,7 +791,7 @@ QWidget* MainWindow::buildHeader() {
     cameraDot_->setFixedSize(7, 7);
     cameraDot_->move(11, 10);
     theme::setDot(cameraDot_, theme::kGrey);
-    // which camera is connected, at a glance; connecting and the rest are the rail's Cameras pane, which a click opens
+    // which camera is connected, at a glance; connecting and the rest are the rail's Cameras page, which a click opens
     connect(cameraPill_, &QPushButton::clicked, this, [this] { showPane("cameras"); });
     h->addWidget(cameraPill_);
     return f;
@@ -870,7 +946,7 @@ QWidget* MainWindow::buildCaptureLeft() {
     connect(highSpeed_, &QCheckBox::toggled, this, [this](bool on) { applyFormat(std::nullopt, std::nullopt, on ? 1 : 0); });
     connect(readout_, &QComboBox::activated, this, [this] { applyFormat(std::nullopt, std::nullopt, readout_->currentData().toInt()); });
 
-    // (white balance, USB traffic, offset and the camera's other controls: the rail's Cameras pane)
+    // (white balance, USB traffic, offset and the camera's other controls: the rail's Cameras page)
     cam->addWidget(cameraBox_);
     v->addLayout(cam);
     v->addStretch(1);
@@ -1158,6 +1234,7 @@ void MainWindow::setMode(Mode m) {
 }
 
 void MainWindow::showTab(const QString& name) {
+    showPane({});   // (as picking the tab does)
     if (name.compare("focus", Qt::CaseInsensitive) == 0) setMode(Focus);
     else if (name.compare("collimate", Qt::CaseInsensitive) == 0) {
         setMode(Collimate);
@@ -1182,9 +1259,10 @@ void MainWindow::showTipsAtStart() {
 void MainWindow::startFocuser(const QString& hostPort, bool sweep, int range, int step, int frames) {
     pendingSweep_ = sweep;
     pendingRange_ = range, pendingStep_ = step, pendingFrames_ = frames;
-    settings_.indiServer = hostPort;
+    focus_->connectFocuser(hostPort);   // (an INDI server's HOST:PORT, or a focuser's name: indi, eaf, sim)
+    settings_.focuserSpec = focus_->spec();   // (kept, as --mount keeps its mount)
+    settings_.indiServer = focus_->server();
     showSettings();
-    focus_->connectFocuser(hostPort);
 }
 
 void MainWindow::openMount(const QString& spec) {
@@ -1231,11 +1309,18 @@ void MainWindow::updateFocusMode() {
 
 void MainWindow::connectCamera(const QString& spec) {
     if (cam_) disconnectCamera();
+    if (cam_) return;   // (a recording is running and stays)
+    camError_.clear();
     try {
+        if (sameCamera(spec, bino_->secondSpec())) throw CameraError("it is camera 2 (disconnect it there first)");
         cam_ = openCamera(spec.trimmed().toStdString());
     } catch (const std::exception& e) {
         qWarning().noquote() << "camera: could not open" << spec << "-" << e.what();
-        QMessageBox::warning(this, "SlopCap", QString("Could not open %1:\n%2").arg(spec, e.what()));
+        // Said where the camera was asked for: beside its box on the Cameras page, where it stays until the next try;
+        // asked for from elsewhere (--camera), in a box of its own.
+        camError_ = cameraOpenError(spec, e.what());
+        updateCameraPane();
+        if (rail_->open() != "cameras" || !isVisible()) QMessageBox::warning(this, "SlopCap", QString("Could not open %1:\n%2").arg(spec, e.what()));
         return;
     }
     {
@@ -1245,6 +1330,7 @@ void MainWindow::connectCamera(const QString& spec) {
                           << "ADC" << (i.adcBits ? QString::number(*i.adcBits) : QString("?")) << "bits ·" << bayerName(i.bayer);
     }
     camSpec_ = spec;
+    camerasPage_->first()->graph()->clear();   // (another camera: not its temperatures)
     roiCentre_.reset();
     restoreCameraSettings();
     populateCameraUi();
@@ -1329,30 +1415,15 @@ void MainWindow::populateCameraUi() {
 }
 
 void MainWindow::populateControls() {
-    while (controlsForm_->rowCount() > 0) controlsForm_->removeRow(0);
-    controlBoxes_.clear();
+    camControls_ = cam_->controls();
     std::optional<ControlInfo> gainInfo, expInfo;
-    for (const auto& c : cam_->controls()) {
-        if (!c.writable) continue;
-        if (c.name == "Gain") gainInfo = c;
-        if (c.name == "Exposure") expInfo = c;
-        auto* box = new QDoubleSpinBox;
-        box->setRange(c.min, c.max);
-        const double step = c.step > 0 ? c.step : 1;
-        box->setSingleStep(step);
-        box->setDecimals(step < 1 ? 3 : 0);
-        box->setKeyboardTracking(false);
-        box->setProperty("role", "mono");
-        if (c.name == "Exposure") box->setSuffix(" µs");   // ZWO and QHY both take exposure in microseconds
-        if (auto val = cam_->control(c.name)) box->setValue(*val);
-        const std::string name = c.name;
-        connect(box, &QDoubleSpinBox::valueChanged, this, [this, name](double val) {
-            setControl(name, val);
-            syncControlWidgets(name, val);
-        });
-        controlsForm_->addRow(theme::label(QString::fromStdString(c.name), "muted"), box);
-        controlBoxes_[c.name] = box;
+    for (const auto& c : camControls_) {
+        if (c.writable && c.name == "Gain") gainInfo = c;
+        if (c.writable && c.name == "Exposure") expInfo = c;
     }
+    // (the boxes are the Cameras page's: every control the camera has)
+    camerasPage_->first()->controls()->set(camControls_, [this](const std::string& name) { return cam_->control(name); });
+    controlBoxes_ = camerasPage_->first()->controls()->boxes();
     gain_->setEnabled(gainInfo.has_value());
     fullBar_->gain->setEnabled(gainInfo.has_value());
     fullBar_->exposure->setEnabled(expInfo.has_value());
@@ -1695,8 +1766,7 @@ void MainWindow::updateTargetInfo() {
 // ================================================================ settings
 
 QString MainWindow::cameraKey() const {
-    const auto& info = cam_->info();
-    return sanitize(QString::fromStdString(info.vendor + "-" + info.model + "-" + info.serial));
+    return cameraSettingsKey(cam_->info());
 }
 
 void MainWindow::saveSettings() const {
@@ -1707,6 +1777,7 @@ void MainWindow::saveSettings() const {
     st.setValue("record/filter", filter_->currentText());
     st.setValue("record/limit", limit_->currentData().toInt());
     if (!camSpec_.isEmpty()) st.setValue("camera/last", camSpec_);
+    st.setValue("focuser/spec", settings_.focuserSpec);
     st.setValue("focuser/server", settings_.indiServer);
     st.setValue("focuser/autoConnect", settings_.focuserAutoConnect);
     st.setValue("focuser/backlash", settings_.backlash);
@@ -1831,6 +1902,7 @@ void MainWindow::startSession(bool record) {
     theme::restyle(record_);
     updateRoiInfo();
     updateStats();
+    updateCameraFacts();   // (the Cameras page: previewing, or recording, from now)
 }
 
 void MainWindow::stopSession() {

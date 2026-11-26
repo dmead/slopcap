@@ -9,6 +9,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -347,6 +348,16 @@ QLabel* labelWith(QWidget* root, const QString& text) {
     return nullptr;
 }
 
+bool pick(QComboBox* box, const QString& text) {
+    for (int i = 0; i < box->count(); ++i) {
+        if (!box->itemText(i).contains(text) || !(box->model()->flags(box->model()->index(i, 0)) & Qt::ItemIsEnabled)) continue;
+        box->setCurrentIndex(i);
+        emit box->activated(i);
+        return true;
+    }
+    return false;
+}
+
 void type(QLineEdit* field, const QString& text) {
     field->setText(text);
     emit field->editingFinished();
@@ -358,13 +369,19 @@ namespace slopcap::app {
 
 bool MainWindowProbe::cameraPane(const QString& text) {
     cameraPill->click();
-    QCoreApplication::processEvents();   // (what the pane has just listed shows with the next pass of the event loop)
-    auto* pane = rail->pane("cameras");
-    auto* b = rail->open() == "cameras" ? test::button(pane, text) : nullptr;
-    const bool there = b && b->isVisibleTo(pane) && b->isEnabled();
-    if (there) b->click();
+    QCoreApplication::processEvents();
+    auto* area = camerasPage->first();
+    bool done = false;
+    if (rail->open() != "cameras") {
+    } else if (text == "Disconnect") {
+        done = area->connectButton()->text().startsWith("Disconnect");
+        if (done) area->connectButton()->click();
+    } else if (area->box()->isEnabled() && test::pick(area->box(), text)) {
+        done = true;
+        if (!area->chosen().isEmpty() && !cam) area->connectButton()->click();   // (a recording to replay connected by itself)
+    }
     w.showPane({});
-    return there;
+    return done;
 }
 
 bool MainWindowProbe::waitForFrames(int frames, int ms) {

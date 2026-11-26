@@ -35,6 +35,7 @@ struct CameraInfo {
     Bayer bayer = Bayer::None;   ///< None = mono
     std::vector<int> bins;       ///< supported binning factors
     std::vector<int> bitDepths;  ///< output sample depths the camera can deliver (8, 16)
+    std::string sdk;             ///< the maker's SDK and its version, where the backend can ask ("ZWO SDK 1, 37, 0, 0")
 };
 
 struct ControlInfo {

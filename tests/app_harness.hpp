@@ -4,11 +4,13 @@
 // panes among them: a pane's fields are found by their captions with named(), and typed into with type()).
 #pragma once
 
+#include "app/cameras_page.hpp"
 #include "app/device_panes.hpp"
 #include "app/device_rail.hpp"
 #include "app/filter_wheel_pane.hpp"
 #include "app/main_window.hpp"
 #include "app/mount_pane.hpp"
+#include "app/temperature_graph.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -137,6 +139,8 @@ T* named(QWidget* root, const QString& name) {
 }
 /// Text into a field as typed and finished (Enter, or leaving the field): a pane takes it then, not letter by letter.
 void type(QLineEdit* field, const QString& text);
+/// The line of a box that has this text, picked as a click on it does (false: none that can be picked).
+bool pick(QComboBox* box, const QString& text);
 
 }  // namespace slopcap::test
 
@@ -164,6 +168,7 @@ struct MainWindowProbe {
     FullViewBar*& fullBar{w.fullBar_};
     QTimer& fullIdle{w.fullIdle_};
     QTimer& statsTimer{w.statsTimer_};
+    QTimer& tempTimer{w.tempTimer_};   ///< the cameras' temperatures into their graphs (every 5 s; tests make it quicker)
 
     QButtonGroup*& modes{w.modes_};
     QComboBox*& target{w.target_};
@@ -189,10 +194,7 @@ struct MainWindowProbe {
     MountPane*& mountPane{w.mountPane_};
     FilterWheelPane*& wheelPane{w.wheelPane_};
     OptionsPane*& optionsPane{w.optionsPane_};
-    QLabel*& camState{w.camState_};
-    QPushButton*& camDisconnect{w.camDisconnect_};
-    QWidget*& camChoices{w.camChoices_};
-    QWidget*& allControlsBox{w.allControlsBox_};
+    CamerasPage*& camerasPage{w.camerasPage_};
     QStackedWidget*& left{w.left_};
     QStackedWidget*& right{w.right_};
     preview::HistogramWidget*& histogram{w.histogram_};
@@ -240,8 +242,10 @@ struct MainWindowProbe {
 
     void updateStats() { w.updateStats(); }
     QString targetName() const { return w.targetName(); }
-    /// The Cameras pane as a user gets to it (the header's pill), and its button with this text pressed (false: it has
-    /// none that shows). The pane is closed again afterwards: the tab's own left column is back.
+    /// The Cameras page as a user gets to it (the header's pill), and in its first camera's area: "Disconnect" pressed;
+    /// or the line of the box with this text picked, and Connect pressed (the "Replay a recording…" line asks for its
+    /// file by itself). False: the area has no such button or line to pick now. The page is closed again afterwards:
+    /// the tab's own columns are back.
     bool cameraPane(const QString& text);
     /// Wait until the preview has shown a frame from the current session.
     bool waitForFrames(int frames = 3, int ms = 15000);

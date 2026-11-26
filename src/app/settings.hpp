@@ -10,6 +10,7 @@
 namespace slopcap::app {
 
 struct Settings {
+    QString focuserSpec = "indi";   ///< which focuser: "indi" (the server below), or one of SlopCap's own ("eaf", "eaf:1", "sim")
     QString indiServer = "localhost:7624";
     bool focuserAutoConnect = true;
     int backlash = 600;

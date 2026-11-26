@@ -266,6 +266,23 @@ TEST_CASE("live stack: a planet small in a large frame is stacked in a box about
     CHECK(boxed.stats().rejected == 1);
     CHECK(boxed.image().width == img.width);
 
+    // nothing in view from the start: counted, no stack, and none of the frame's work done; then a planet starts one
+    LiveStack late;
+    for (int i = 0; i < 5; ++i) CHECK_FALSE(late.add(dark, kWide, kHigh, 8, Bayer::RGGB, i * 0.01));
+    CHECK(late.stats().rejected == 5);
+    CHECK(late.stats().added == 0);
+    CHECK(late.stats().msPerFrame == 0);
+    CHECK(late.image().empty());
+    CHECK(late.add(large(frame(128, 128, Bayer::RGGB, rng, 0, {}, {1.0, 0.8, 0.5}), 480, 180), kWide, kHigh, 8, Bayer::RGGB, 0.1));
+    CHECK(late.stats().added == 1);
+    CHECK(late.image().width == img.width);
+    // and after starting again with nothing in view: empty again, not the old picture
+    late.reset();
+    CHECK_FALSE(late.add(dark, kWide, kHigh, 8, Bayer::RGGB, 0.2));
+    CHECK(late.image().empty());
+    CHECK(late.stats().added == 0);
+    CHECK(late.stats().rejected == 1);
+
     // asked for the whole frame: the whole frame
     CHECK(unboxed.image().width == kWide);
     CHECK(unboxed.image().height == kHigh);

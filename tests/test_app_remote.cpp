@@ -117,10 +117,12 @@ TEST_CASE("remote: one window shares its camera, another watches and steers it",
     CHECK(m.lastSeen().contains("Mbps"));
     v.cameraPill->click();
     CHECK(v.rail->open() == "cameras");
-    CHECK(v.camDisconnect->isVisibleTo(v.rail->pane("cameras")));
-    CHECK(v.camDisconnect->text().startsWith("Disconnect from"));
-    CHECK_FALSE(v.camChoices->isVisibleTo(v.rail->pane("cameras")));   // no cameras of its own to pick while it watches
-    CHECK(v.camState->text().startsWith("On "));
+    auto* watched = v.camerasPage->first();
+    CHECK(watched->connectButton()->isVisibleTo(v.rail->pane("cameras")));
+    CHECK(watched->connectButton()->text().startsWith("Disconnect from"));
+    CHECK_FALSE(watched->box()->isEnabled());   // no cameras of its own to pick while it watches
+    CHECK(watched->fact("State").startsWith("On "));
+    CHECK(watched->fact("Name") != "—");
     v.w.showPane("");
 
     // the link drops and comes back

@@ -91,6 +91,11 @@ fake::AsiControl* byType(int type) {
 
 }  // namespace
 
+char* ASIGetSDKVersion() {
+    static char version[] = "1, 37, 0, 0";
+    return version;
+}
+
 int ASIGetNumOfConnectedCameras() { return static_cast<int>(fake::asi().cams.size()); }
 
 ASI_ERROR_CODE ASIGetCameraProperty(ASI_CAMERA_INFO* info, int index) {

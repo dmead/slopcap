@@ -128,20 +128,23 @@ TEST_CASE("window: settings, modes and dialogs without a camera", "[app]") {
     w.setNamedControl("Record", 1);
     CHECK_FALSE(p.recording);
 
-    // the camera pill opens the rail's Cameras pane, whose first block lists what there is
+    // the camera pill opens the rail's Cameras page, whose first area lists what there is
     auto* camPane = p.rail->pane("cameras");
+    auto* one = p.camerasPage->first();
     p.cameraPill->click();
     CHECK(p.rail->open() == "cameras");
     CHECK(camPane->isVisible());
-    CHECK(p.camState->text() == "No camera connected");
-    pump(50);   // (the list shows with the next pass of the event loop)
-    CHECK(button(camPane, "Replay a recording")->isVisible());
-    CHECK(button(camPane, "Look again")->isVisible());
+    CHECK(one->fact("State") == "Not connected");
+    CHECK(one->fact("Name") == "—");
+    CHECK(one->box()->isVisible());
+    CHECK(one->box()->isEnabled());
+    CHECK(one->box()->findText("Replay a recording", Qt::MatchStartsWith) >= 0);
+    CHECK(one->againButton()->isVisible());
 #ifdef SLOPCAP_FAKE_ASI
-    CHECK(button(camPane, "asi:0")->isVisible());
+    CHECK(one->box()->findText("asi:0", Qt::MatchStartsWith) >= 0);
 #endif
-    CHECK_FALSE(p.camDisconnect->isVisible());
-    CHECK_FALSE(p.allControlsBox->isVisible());
+    CHECK(one->connectButton()->text() == "Connect");
+    CHECK(p.controlBoxes.empty());
     CHECK_FALSE(p.rail->connected("cameras"));
     p.cameraPill->click();   // the pill opens it; it's the rail's entry that closes it
     CHECK(p.rail->open() == "cameras");
@@ -160,12 +163,15 @@ TEST_CASE("window: settings, modes and dialogs without a camera", "[app]") {
     CHECK(p.cameraPill->text().startsWith("SER replay"));
     CHECK(p.record->isEnabled());
     CHECK(p.rail->connected("cameras"));
-    // connected: the pane says which, and has Disconnect and every control instead of the list
+    // connected: the area says which, and has Disconnect and every control
     w.showPane("cameras");
-    CHECK(p.camState->text().contains("SER replay"));
-    CHECK(p.camDisconnect->isVisible());
-    CHECK(p.allControlsBox->isVisible());
-    CHECK_FALSE(p.camChoices->isVisible());
+    CHECK(one->fact("Name").contains("SER replay"));
+    CHECK(one->fact("State") == "Previewing");
+    CHECK(one->connectButton()->isVisible());
+    CHECK(one->connectButton()->text() == "Disconnect");
+    CHECK(p.controlBoxes.at("Gain")->isVisible());
+    CHECK_FALSE(one->box()->isEnabled());   // (another camera: after Disconnect)
+    CHECK(one->chosen() == "sim:" + ser);
     CHECK_FALSE(p.cameraPane("Replay"));
     REQUIRE(p.cameraPane("Disconnect"));
     CHECK_FALSE(p.cam);

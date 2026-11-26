@@ -46,10 +46,22 @@ public:
 
     devices::Focuser& focuser() { return focuser_; }
     devices::IndiClient& indi() { return indi_; }
-    void connectFocuser(const QString& hostPort);
-    void disconnectFocuser() { indi_.disconnectFromServer(); }
+    /// Connect a focuser by its name: "indi" (the INDI server set with setServer()), "indi:HOST:PORT" or plain
+    /// HOST:PORT (that server), or one of SlopCap's own (devices/focuser_driver.hpp: "eaf", "eaf:1", "sim"). It is
+    /// the chosen one from then on. One that can't be opened: the focuser's failed().
+    void connectFocuser(const QString& spec);
+    void connectChosen() { connectFocuser(spec_); }   ///< the one chosen last (Connect in the tabs' focuser panels)
+    void disconnectFocuser();              ///< one of SlopCap's own: let go of it; INDI's: leave the server
+    /// The INDI server alone, for the mount that is on it: the focuser stays whichever it is.
+    void connectServer();
     QString server() const { return server_; }
-    void setServer(const QString& hostPort) { server_ = hostPort; }   ///< remembered for connectFocuser(server())
+    void setServer(const QString& hostPort) { server_ = hostPort; }   ///< the INDI server, for "indi"
+    QString spec() const { return spec_; }  ///< the chosen focuser: "indi", "eaf", "eaf:1", "sim"
+    void setSpec(const QString& spec);      ///< chosen, not connected
+    /// The chosen focuser in a few words, for "Not connected · ...": the INDI server's address, or the spec.
+    QString chosenText() const { return spec_ == "indi" ? server_ : spec_; }
+    /// The link is up (INDI: the server's, whether or not it has a focuser yet).
+    bool linked() const { return focuser_.builtIn() || (spec_ == "indi" && indi_.isConnected()); }
 
     void setOutputDir(const QString& dir) { outDir_ = dir; }
     void setLiveMetric(analysis::Metric m);
@@ -98,6 +110,7 @@ private:
     devices::IndiClient indi_;
     devices::Focuser focuser_;
     QString server_ = "localhost:7624", outDir_;
+    QString spec_ = "indi";
     analysis::Metric metric_ = analysis::Metric::Gradient;
     int smooth_ = 9;
     std::deque<analysis::FocusScores> recent_;

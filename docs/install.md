@@ -25,7 +25,9 @@ in SharpCap, it works in SlopCap.
 asks the first time you share; choose *Private networks*. See [Remote viewing](remote-viewing.md) for the command that
 does it by hand.
 
-**The focuser** goes through INDI, which is Linux and macOS software. On Windows, SlopCap can use an INDI server
+**The focuser:** a ZWO EAF on USB, and serial focusers (myFocuserPro2 / Gemini EAF, MoonLite-compatible, QHY
+Q-Focuser), SlopCap drives itself (see [Focus](user-guide.md#4-focus-focus-tab) in the user guide). Others go through
+INDI, which is Linux and macOS software. On Windows, SlopCap can use an INDI server
 running on another computer (the rail's Focuser pane → INDI server). **The mount** can too, or SlopCap drives it itself over its COM
 port or the network (see [the mount](user-guide.md#9-the-mount-optional) in the user guide).
 

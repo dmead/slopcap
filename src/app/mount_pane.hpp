@@ -1,4 +1,5 @@
-// The rail's Mount pane (app/device_rail.hpp): everything about the mount that isn't driving it, in three parts.
+// The rail's Mount pane (app/device_rail.hpp): everything about the mount that isn't driving it, in three columns
+// across the page.
 //   Connection   which mount (one of SlopCap's own drivers, or INDI's on the focuser's server), connect at start,
 //                Connect / Disconnect
 //   Settings     the mount's own settings (OnStep: site and time, tracking, limits, meridian flips, guide and goto
@@ -17,14 +18,12 @@
 #include <cstdint>
 #include <map>
 
-class QButtonGroup;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QScrollArea;
-class QStackedWidget;
 class QTimer;
 
 namespace slopcap::app {
@@ -34,14 +33,10 @@ class FocusController;
 class MountPane : public QWidget {
     Q_OBJECT
 public:
-    enum Part { Connection = 0, OwnSettings = 1, Log = 2 };
-
     MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent = nullptr);
     void setFrom(const Settings& s);      ///< which mount and connect at start, into the fields
     void writeTo(Settings& s) const;      ///< ... and from them
-    void showPart(Part p);
-    Part part() const;
-    void showLog() { showPart(Log); }
+    void showLog();                       ///< its newest lines in view (what went wrong last is among them)
     /// The pane was opened: read the mount's settings again (they may have been changed at the mount).
     void opened();
     /// (tests) the value a setting's widget holds now, and setting it as a user would
@@ -53,7 +48,7 @@ public:
 
 signals:
     void edited();                        ///< which mount, or connect at start, was changed
-    void logShown();                      ///< the log is in view: what went wrong has been seen
+    void logShown();                      ///< the page shows, and its log with it: what went wrong has been seen
 
 protected:
     void showEvent(QShowEvent* e) override;
@@ -69,8 +64,6 @@ private:
     FocusController& fc_;
     QLabel* state_ = nullptr;
     QPushButton* connect_ = nullptr;
-    QButtonGroup* parts_ = nullptr;
-    QStackedWidget* pages_ = nullptr;
     QLineEdit* spec_ = nullptr;
     QCheckBox* auto_ = nullptr;
     bool asking_ = false;                 ///< an action's question is open: its button mustn't be rebuilt away under it

@@ -16,10 +16,19 @@
 namespace slopcap::app {
 
 FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) : QWidget(parent), wheel_(wheel) {
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(16, 16, 16, 16);
+    // The page has the window's width: the wheel and its slots in one column, the slots' names in the next, each of a
+    // comfortable width, and the rest stays empty.
+    auto* h = new QHBoxLayout(this);
+    h->setContentsMargins(16, 16, 16, 16);
+    h->setSpacing(40);
+    auto* left = new QWidget;
+    left->setMinimumWidth(280);
+    left->setMaximumWidth(380);
+    auto* v = new QVBoxLayout(left);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(12);
     v->addWidget(theme::section("Filter wheel"));
+    h->addWidget(left, 1);
 
     offline_ = new QWidget;
     auto* ol = new QVBoxLayout(offline_);
@@ -71,19 +80,28 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     grid_ = new QGridLayout;
     grid_->setSpacing(6);
     ov->addLayout(grid_);
-    ov->addSpacing(6);
-    ov->addWidget(theme::section("Slot names"));
+    v->addWidget(online_);
+    v->addStretch(1);
+
+    namesBox_ = new QWidget;
+    namesBox_->setMinimumWidth(280);
+    namesBox_->setMaximumWidth(380);
+    auto* nv = new QVBoxLayout(namesBox_);
+    nv->setContentsMargins(0, 0, 0, 0);
+    nv->setSpacing(12);
+    nv->addWidget(theme::section("Slot names"));
     nameGrid_ = new QGridLayout;
     nameGrid_->setHorizontalSpacing(10);
     nameGrid_->setVerticalSpacing(6);
     nameGrid_->setColumnStretch(1, 1);
-    ov->addLayout(nameGrid_);
+    nv->addLayout(nameGrid_);
     auto* namesNote = theme::label("L, R, G, B, IR, ...: the names go into file names, and the Filter box at the top picks by them. "
                                    "Kept for this wheel; a slot left empty has its number.", "dim");
     namesNote->setWordWrap(true);
-    ov->addWidget(namesNote);
-    v->addWidget(online_);
-    v->addStretch(1);
+    nv->addWidget(namesNote);
+    nv->addStretch(1);
+    h->addWidget(namesBox_, 1);
+    h->addStretch(1);
     connect(off, &QPushButton::clicked, this, [this] {
         QSettings().setValue("wheel/autoConnect", false);
         wheel_.close();
@@ -157,6 +175,7 @@ void FilterWheelPane::rename() {
 void FilterWheelPane::refresh() {
     offline_->setVisible(!wheel_.ready());
     online_->setVisible(wheel_.ready());
+    namesBox_->setVisible(wheel_.ready());
     if (!wheel_.ready()) return;
     const int at = wheel_.position(), to = wheel_.target();
     for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {

@@ -402,7 +402,26 @@ bool LiveStack::add(std::span<const std::byte> pixels, int width, int height, in
     double cx = 0, cy = 0;
     int extent = 0;
     if (!locate(pixels, width, height, bitDepth, cx, cy, extent)) {
-        if (box_ == 0) return addFrame(pixels, width, height, bitDepth, bayer, seconds);   // no stack yet: counted there
+        if (box_ == 0) {
+            // No stack yet and nothing to start one with: the frame is counted, and that is all. (It used to go the
+            // whole way first, turned into floats and halved before it was found empty: two full sensors pointed at
+            // a dark sky kept two and a half cores busy doing that.) What a reset or another format leaves goes here.
+            if (resetAsked_.exchange(false, std::memory_order_acq_rel)) {
+                const std::lock_guard pending(pendingMutex_);
+                if (pending_) opt_ = *pending_;
+                pending_.reset();
+            }
+            const std::lock_guard lock(mutex_);
+            if (width_ != 0) {
+                slices_.clear();
+                total_ = Planes();
+                totalDirty_ = false;
+                stats_ = Stats();
+                width_ = height_ = 0;   // the next frame with a planet in it starts the stack
+            }
+            ++stats_.rejected;
+            return false;
+        }
         const std::lock_guard lock(mutex_);   // a stack in its box: kept, and the frame counted
         ++stats_.rejected;
         return false;

@@ -1,5 +1,11 @@
-// Two of the rail's panes (app/device_rail.hpp), where what used to be one settings dialog now lives by subject:
-//   FocuserPane   the INDI server and Connect / Disconnect, connect at start, backlash, final approach, step size
+// Two of the rail's panes (app/device_rail.hpp), where what used to be one settings dialog now lives by subject, each
+// a page the width of the window with a column per subject:
+//   FocuserPane   laid out as one of the Cameras page's areas: which focuser (a box listing the ones plugged into
+//                 this computer, the INDI server's, a simulated one; a name can be typed), refresh, Connect /
+//                 Disconnect, and why one didn't open; its facts; SlopCap's settings for it (the INDI server, connect
+//                 at start, backlash, final approach, step size) and the settings kept in the focuser itself (an
+//                 EAF's); and its temperature probe over the last hour (sampled every few seconds while the focuser
+//                 is connected, the page open or not)
 //   OptionsPane   what belongs to no one device: the optics (focal ratio, focal length) and the site
 // (which mount is the Mount pane's, app/mount_pane.hpp). A pane has no OK or Cancel: a change counts when it is made
 // (a typed field when it's finished, so a half-typed server isn't connected to). The pane says edited(); the window
@@ -17,10 +23,13 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
+class QTimer;
 
 namespace slopcap::app {
 
 class FocusController;
+class FactsGrid;
+class TemperatureGraph;
 
 class FocuserPane : public QWidget {
     Q_OBJECT
@@ -28,20 +37,49 @@ public:
     explicit FocuserPane(FocusController& fc, QWidget* parent = nullptr);
     void setFrom(const Settings& s);
     void writeTo(Settings& s) const;
+    void refreshList();                    ///< look for focusers again: what the box lists
+    QString chosen() const;                ///< the focuser in the box, as --focuser takes it ("" none)
+    QString message() const;               ///< what went wrong, as shown under the box ("" nothing)
+    QString fact(const QString& name) const;   ///< (tests) a fact's value as shown
+    QComboBox* box() const { return box_; }
+    QPushButton* connectButton() const { return connect_; }
+    QPushButton* againButton() const { return again_; }
+    TemperatureGraph* graph() const { return graph_; }
+    void setSampleInterval(int ms);        ///< (tests) how often the probe's temperature goes into the graph
 
 signals:
     void edited();
 
 private:
-    void refresh();   ///< the connection's state and its button
+    void setChoices(bool look);            ///< the box's lines; `look`: ask the SDKs what is plugged in
+    void choose(const QString& spec);
+    void setMessage(const QString& text);
+    void connectOrDisconnect();
+    void refresh();                        ///< the connection, the facts, the button
+    void showOwn();                        ///< the focuser's own settings, as it has them
+    void sample();                         ///< the probe's temperature now, into the graph; a focuser gone or another one: a new graph
     FocusController& fc_;
-    QLabel* state_ = nullptr;
+    QComboBox* box_ = nullptr;
+    QPushButton* again_ = nullptr;
     QPushButton* connect_ = nullptr;
+    QLabel* message_ = nullptr;
+    FactsGrid* facts_ = nullptr;
+    QString picked_;                       ///< the focuser picked from the list or connected: the one kept between runs
+    bool looked_ = false;                  ///< the list has what is plugged in (it was looked for)
     QLineEdit* server_ = nullptr;
     QCheckBox* auto_ = nullptr;
     QSpinBox* backlash_ = nullptr;
     QComboBox* approach_ = nullptr;
     QDoubleSpinBox* umStep_ = nullptr;
+    QWidget* ownBox_ = nullptr;            ///< the focuser's own settings: shown for a focuser that has them
+    QSpinBox* maxStep_ = nullptr;
+    QCheckBox* reverse_ = nullptr;
+    QCheckBox* beep_ = nullptr;
+    QSpinBox* ownBacklash_ = nullptr;
+    TemperatureGraph* graph_ = nullptr;
+    QLabel* temperature_ = nullptr;
+    QTimer* sampleTimer_ = nullptr;
+    QString sampled_;                      ///< the focuser the graph's values are from
 };
 
 class OptionsPane : public QWidget {

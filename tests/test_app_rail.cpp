@@ -1,25 +1,37 @@
-// The device rail down the window's left edge (app/device_rail.hpp): its entries, a pane open at a time in the left
-// column's place, full view, and the Mount pane through the window (which mount, connect at start, the way from the
-// Capture tab's mount panel to the log). What each pane's fields set is with the thing they set: the cameras' in
-// test_app_window.cpp and test_app_binocular.cpp, the focuser's and the optics in test_app_window.cpp and
-// test_app_focus.cpp, the wheel's in test_app_wheel.cpp, the mount's own settings and the panes on their own in
-// test_app_panels.cpp.
+// The device rail down the window's left edge (app/device_rail.hpp): its entries, a pane open at a time as a page in
+// the tab's columns' place, full view; the Cameras page with its two areas (app/cameras_page.hpp: the same cameras in
+// both boxes, connecting each, why one didn't open, the facts, the settings); and the Mount pane through the window
+// (which mount, connect at start, the way from the Capture tab's mount panel to the log). What the other panes' fields
+// set is with the thing they set: the focuser's and the optics in test_app_window.cpp and test_app_focus.cpp, the
+// wheel's in test_app_wheel.cpp, the mount's own settings and the panes on their own in test_app_panels.cpp.
 #include "app/binocular_panel.hpp"
+#include "app/cameras_page.hpp"
 #include "app/device_panes.hpp"
 #include "app/filter_wheel_pane.hpp"
 #include "app/focus_controller.hpp"
 #include "app/mount_pane.hpp"
 #include "app/mount_section.hpp"
 #include "app_harness.hpp"
+#ifdef SLOPCAP_FAKE_ASI
+#include "fakes/fake_sdk.hpp"
+#endif
 #include "preview/preview_widget.hpp"
 
+#include <QButtonGroup>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 
 #include <catch2/catch_test_macros.hpp>
@@ -28,7 +40,51 @@ using namespace slopcap;
 using namespace slopcap::app;
 using namespace slopcap::test;
 
-TEST_CASE("rail: an entry per kind of device, one pane open at a time, hidden in full view", "[app][rail]") {
+namespace {
+
+/// The cameras a box lists (not its "Replay a recording…" line).
+QStringList listed(CameraArea* area) {
+    QStringList out;
+    for (int i = 0; i < area->box()->count(); ++i)
+        if (!area->box()->itemText(i).startsWith("Replay")) out << area->box()->itemText(i);
+    return out;
+}
+
+/// An INDI server with one focuser, as much of one as SlopCap's client asks of it: a position, and (where `probe`)
+/// the temperature probe most focusers have. On a port of its own, so two of these never meet.
+class FakeFocuserServer : public QTcpServer {
+public:
+    explicit FakeFocuserServer(std::optional<double> probe) {
+        listen(QHostAddress::LocalHost, 0);
+        connect(this, &QTcpServer::newConnection, this, [this, probe] {
+            client_ = nextPendingConnection();
+            say(R"(<defNumberVector device="Fake Focuser" name="ABS_FOCUS_POSITION" state="Ok" perm="rw">)"
+                R"(<defNumber name="FOCUS_ABSOLUTE_POSITION" min="0" max="100000" step="1">5000</defNumber></defNumberVector>)");
+            if (probe)
+                say(QString(R"(<defNumberVector device="Fake Focuser" name="FOCUS_TEMPERATURE" state="Ok" perm="ro">)"
+                            R"(<defNumber name="TEMPERATURE" min="-50" max="70" step="0">%1</defNumber></defNumberVector>)")
+                        .arg(*probe));
+        });
+    }
+    QString address() const { return QString("127.0.0.1:%1").arg(serverPort()); }
+    void setTemperature(double t) {
+        say(QString(R"(<setNumberVector device="Fake Focuser" name="FOCUS_TEMPERATURE" state="Ok"><oneNumber name="TEMPERATURE">%1</oneNumber></setNumberVector>)").arg(t));
+    }
+
+private:
+    void say(const QString& xml) {
+        if (!client_) return;
+        client_->write(xml.toUtf8());
+        client_->flush();
+    }
+    QPointer<QTcpSocket> client_;
+};
+
+bool pickable(CameraArea* area, int line) { return static_cast<bool>(area->box()->model()->flags(area->box()->model()->index(line, 0)) & Qt::ItemIsEnabled); }
+
+}  // namespace
+
+TEST_CASE("rail: an entry per kind of device, one pane open at a time as a page, hidden in full view", "[app][rail]") {
     clearSettings();
     auto& m = Modals::get();
     m.clear();
@@ -69,61 +125,46 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time, hidden in
     CHECK_FALSE(button(&w, "⚙"));
     for (auto* b : w.findChildren<QPushButton*>()) CHECK(b->toolTip() != "Settings");
 
-    // nothing open at the start: the tab's own left column
+    // nothing open at the start: the tab's own columns
     CHECK(rail->open().isEmpty());
     CHECK_FALSE(rail->panes()->isVisible());
     CHECK(p.left->isVisible());
 
-    // each entry opens its own pane beside the rail, where the left column was; the others close
-    const std::vector<QWidget*> content{p.camState, p.wheelPane, p.focuserPane, p.mountPane, p.optionsPane};
+    // each entry opens its own pane: a page with everything to the right of the rail, where the tab's three columns
+    // were; the others close
+    const std::vector<QWidget*> content{p.camerasPage, p.wheelPane, p.focuserPane, p.mountPane, p.optionsPane};
     for (int i = 0; i < keys.size(); ++i) {
         CAPTURE(keys[i].toStdString());
         rail->entry(keys[i])->click();
         CHECK(rail->open() == keys[i]);
         CHECK(rail->panes()->isVisible());
         CHECK(rail->panes()->mapTo(&w, QPoint(0, 0)).x() == rail->width() + 1);   // (a 1 px line between them)
+        CHECK(rail->panes()->width() == w.width() - rail->width() - 1);
         CHECK(rail->pane(keys[i])->isAncestorOf(content[static_cast<std::size_t>(i)]));
         CHECK_FALSE(p.left->isVisible());
-        CHECK(p.right->isVisible());
-        CHECK(p.preview->isVisible());
+        CHECK_FALSE(p.right->isVisible());
+        CHECK_FALSE(p.preview->isVisible());
+        CHECK(p.modes->button(MainWindow::Capture)->isVisible());   // the header stays
+        CHECK(p.fState->isVisible());                               // and the bar at the foot
         for (int j = 0; j < keys.size(); ++j) {
             CHECK(rail->entry(keys[j])->isChecked() == (i == j));
             CHECK(content[static_cast<std::size_t>(j)]->isVisible() == (i == j));
         }
-        CHECK(rail->panes()->width() >= 280);
-        CHECK(rail->panes()->width() <= 420);
-        CHECK(w.width() == narrowest);   // a pane has the left column's place: it never widens the window
+        CHECK(w.width() == narrowest);   // a pane never widens the window
     }
-    // Cameras is one pane for up to two cameras: the first camera's block (the one the Capture tab runs), then the
-    // second's (Binocular mode's, optional), each with what it is, its connection and its settings
-    rail->entry("cameras")->click();
-    auto* cameras = rail->pane("cameras");
-    QLabel* first = labelWith(cameras, "CAMERA 1 · CAPTURE");
-    QLabel* second = labelWith(cameras, "CAMERA 2 · BINOCULAR");
-    REQUIRE(first);
-    REQUIRE(second);
-    CHECK(first->isVisible());
-    CHECK(second->isVisible());
-    CHECK(first->mapTo(cameras, QPoint(0, 0)).y() < second->mapTo(cameras, QPoint(0, 0)).y());
-    CHECK(cameras->isAncestorOf(p.bino->secondPane()));
-    CHECK(p.camState->isVisible());
-    CHECK(p.camChoices->isVisible());
-    CHECK(named<QLineEdit>(p.bino->secondPane(), "Second camera")->isVisible());
-    CHECK(button(p.bino->secondPane(), "Connect")->isVisible());
-    CHECK(labelWith(p.bino->secondPane(), "Not connected (optional)"));
-    CHECK(labelWith(p.bino->secondPane(), "Optional: "));
-    rail->entry("wheel")->click();
-    CHECK_FALSE(p.bino->secondPane()->isVisible());
-    rail->entry("options")->click();
-    // the open entry, clicked again, closes its pane
+    // the open entry, clicked again, closes its pane: the tab as it was
     rail->entry("options")->click();
     CHECK(rail->open().isEmpty());
     CHECK_FALSE(rail->panes()->isVisible());
     CHECK_FALSE(p.optionsPane->isVisible());
     CHECK(p.left->isVisible());
+    CHECK(p.right->isVisible());
+    CHECK(p.preview->isVisible());
+    CHECK(w.width() == narrowest);
     for (const auto& key : keys) CHECK_FALSE(rail->entry(key)->isChecked());
 
-    // by name, as --pane does: any case; a name it doesn't have changes nothing; none closes
+    // by name, as --pane does: any case; a name it doesn't have changes nothing; none closes; the names of the panes
+    // and parts there once were open the page that has them now
     w.showPane("Mount");
     CHECK(rail->open() == "mount");
     CHECK(p.mountPane->isVisible());
@@ -133,34 +174,35 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time, hidden in
     w.showPane("telescope");
     CHECK(rail->open() == "cameras");
     w.showPane("focuser");
-    w.showPane("camera2");   // (the names of the two panes this one was: still its)
+    w.showPane("camera2");
     CHECK(rail->open() == "cameras");
     w.showPane("focuser");
     w.showPane("camera");
     CHECK(rail->open() == "cameras");
-    w.showPane("mount:log");   // the Mount pane at one of its parts
+    w.showPane("mount:log");
     CHECK(rail->open() == "mount");
-    CHECK(p.mountPane->part() == MountPane::Log);
-    w.showPane("mount:settings");
-    CHECK(p.mountPane->part() == MountPane::OwnSettings);
-    w.showPane("mount:connection");
-    CHECK(p.mountPane->part() == MountPane::Connection);
     w.showPane("");
     CHECK(rail->open().isEmpty());
     CHECK(p.left->isVisible());
 
-    // the tabs change under an open pane, and their left column is back when it closes
+    // a tab picked at the top goes back to the tabs, at that one; also the tab that was showing
     w.showPane("focuser");
-    w.showTab("binocular");
+    p.modes->button(MainWindow::Binocular)->click();
+    CHECK(rail->open().isEmpty());
+    CHECK_FALSE(p.focuserPane->isVisible());
     CHECK(p.mode == MainWindow::Binocular);
-    CHECK(rail->open() == "focuser");
-    CHECK(p.focuserPane->isVisible());
-    CHECK_FALSE(p.left->isVisible());
-    rail->entry("focuser")->click();
     CHECK(p.left->isVisible());
     CHECK(p.left->currentIndex() == MainWindow::Binocular);
     CHECK(p.bino->left()->isVisible());
+    w.showPane("options");
+    p.modes->button(MainWindow::Binocular)->click();
+    CHECK(rail->open().isEmpty());
+    CHECK(p.bino->left()->isVisible());
+    w.showPane("options");
     w.showTab("capture");
+    CHECK(rail->open().isEmpty());
+    CHECK(p.mode == MainWindow::Capture);
+    CHECK(p.preview->isVisible());
 
     // full view: the picture has the screen, without the rail or a pane; back, they are as they were
     w.showPane("options");
@@ -170,12 +212,14 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time, hidden in
     CHECK_FALSE(p.optionsPane->isVisible());
     CHECK_FALSE(p.left->isVisible());
     CHECK_FALSE(p.right->isVisible());
+    CHECK(p.preview->isVisible());
     w.setFullView(false);
     CHECK(rail->isVisible());
     CHECK(rail->open() == "options");
     CHECK(p.optionsPane->isVisible());
     CHECK_FALSE(p.left->isVisible());
-    CHECK(p.right->isVisible());
+    CHECK_FALSE(p.right->isVisible());
+    CHECK_FALSE(p.preview->isVisible());
     w.showPane("");
     w.setFullView(true);
     CHECK_FALSE(rail->isVisible());
@@ -183,6 +227,7 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time, hidden in
     w.setFullView(false);
     CHECK(rail->isVisible());
     CHECK(p.left->isVisible());
+    CHECK(p.right->isVisible());
     CHECK_FALSE(rail->panes()->isVisible());
 
     // the pane that was open isn't kept for the next start
@@ -192,6 +237,491 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time, hidden in
     MainWindowProbe p2(again);
     CHECK(p2.rail->open().isEmpty());
     CHECK(m.takeUnexpected().isEmpty());   // and none of it opened a dialog
+}
+
+TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a camera didn't open, facts and settings", "[app][rail][cameras]") {
+    clearSettings();
+    auto& m = Modals::get();
+    m.clear();
+    TempDir dir;
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.resize(1500, 950);
+    w.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&w));
+    w.showPane("cameras");
+    auto* one = p.camerasPage->first();
+    auto* two = p.camerasPage->second();
+    auto* page = p.rail->pane("cameras");
+
+    // one above the other, named by what they are for
+    QLabel* first = labelWith(page, "CAMERA 1 · CAPTURE");
+    QLabel* second = labelWith(page, "CAMERA 2 · BINOCULAR (OPTIONAL)");
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(one->isAncestorOf(first));
+    CHECK(two->isAncestorOf(second));
+    CHECK(one->isVisible());
+    CHECK(two->isVisible());
+    CHECK(one->mapTo(page, QPoint(0, 0)).y() + one->height() <= two->mapTo(page, QPoint(0, 0)).y());
+    CHECK(one->width() == two->width());
+    // laid out alike: the box, the refresh button and Connect in a row at the same places, the facts and the settings under them
+    for (auto* area : {one, two}) {
+        CHECK(area->box()->isVisible());
+        CHECK(area->box()->isEditable());
+        CHECK(area->box()->isEnabled());
+        CHECK(area->againButton()->isVisible());
+        CHECK(area->againButton()->text().isEmpty());   // an icon, with its name for a screen reader and in the tooltip
+        CHECK_FALSE(area->againButton()->icon().isNull());
+        CHECK(area->againButton()->accessibleName() == "Refresh");
+        CHECK(area->againButton()->toolTip().startsWith("Refresh"));
+        CHECK(area->connectButton()->isVisible());
+        CHECK(area->connectButton()->text() == "Connect");
+        CHECK(area->box()->x() < area->againButton()->x());
+        CHECK(area->againButton()->x() < area->connectButton()->x());
+        CHECK(labelWith(area, "SETTINGS"));
+        CHECK(area->controls()->boxes().empty());
+        CHECK(area->message().isEmpty());
+    }
+    CHECK(one->box()->x() == two->box()->x());
+    CHECK(one->connectButton()->x() == two->connectButton()->x());
+    // the facts: the same names in both, a dash for everything while there is no camera
+    const QStringList facts{"State", "Name", "Maker", "Serial", "Sensor", "Sensor size", "Pixel size", "ADC", "Binning", "In use",
+                            "Exposure", "Gain", "Offset", "Frame rate", "Dropped", "Temperature", "Cooler", "SDK"};
+    for (auto* area : {one, two})
+        for (const auto& name : facts) {
+            CAPTURE(name.toStdString());
+            CHECK(labelWith(area, name));
+            if (name != "State") CHECK(area->fact(name) == "—");
+        }
+    CHECK(one->fact("State") == "Not connected");
+    CHECK(two->fact("State") == "Not connected (optional)");
+    CHECK(labelWith(two, "Optional: "));
+
+    // both boxes list the same cameras; only the first offers to replay a recording
+    CHECK(listed(one) == listed(two));
+    CHECK(one->box()->findText("Replay a recording", Qt::MatchStartsWith) >= 0);
+    CHECK(two->box()->findText("Replay a recording", Qt::MatchStartsWith) < 0);
+    // Connect with nothing picked says what to do
+    for (auto* area : {one, two}) {
+        area->box()->setCurrentIndex(-1);
+        area->box()->setEditText("");
+        area->connectButton()->click();
+        CHECK(area->message().contains("Pick a camera"));
+        CHECK(labelWith(area, "Pick a camera")->isVisible());
+    }
+    CHECK_FALSE(p.cam);
+    CHECK_FALSE(p.bino->hasSecond());
+
+    // a camera that doesn't open says why beside its box, in both areas, and stays said; no dialog over the page
+    one->box()->setEditText("sim:" + dir.file("missing.ser"));
+    one->connectButton()->click();
+    CHECK_FALSE(p.cam);
+    CHECK(one->message().startsWith("Could not open sim:"));
+    CHECK(labelWith(one, "Could not open sim:")->isVisible());
+    CHECK_FALSE(one->message().contains("Another program"));   // (a recording isn't a camera someone else has)
+    two->box()->setEditText("sim-loop:" + dir.file("missing.ser"));
+    two->connectButton()->click();
+    CHECK_FALSE(p.bino->hasSecond());
+    CHECK(two->message().startsWith("Could not open sim-loop:"));
+    CHECK(labelWith(two, "Could not open sim-loop:")->isVisible());
+    CHECK(p.fMessage->text().startsWith("Second camera:"));
+    CHECK(two->box()->isEnabled());
+    CHECK(two->connectButton()->text() == "Connect");
+    pump(1200);   // (the facts' timer has turned)
+    CHECK(one->message().startsWith("Could not open sim:"));
+    CHECK(two->message().startsWith("Could not open sim-loop:"));
+    CHECK(m.takeUnexpected().isEmpty());
+
+    // typed names connect: a recording as camera 1, another as camera 2 (Enter in the box is Connect)
+    const QString a = makeSer(dir.file("a.ser")), b = makeSer(dir.file("b.ser"), 160, 120);
+    one->box()->setEditText(" sim-loop:" + a + " ");
+    one->connectButton()->click();
+    REQUIRE(p.cam);
+    CHECK(one->message().isEmpty());
+    CHECK_FALSE(p.bino->hasSecond());
+    CHECK(p.rail->connected("cameras"));
+    CHECK(one->connectButton()->text() == "Disconnect");
+    CHECK_FALSE(one->box()->isEnabled());
+    CHECK(one->chosen() == "sim-loop:" + a);
+    two->box()->setEditText("sim-loop:" + b);
+    emit two->box()->lineEdit()->returnPressed();
+    REQUIRE(p.bino->hasSecond());
+    CHECK(two->message().isEmpty());
+    CHECK(p.bino->secondSpec() == "sim-loop:" + b);
+    CHECK(two->connectButton()->text() == "Disconnect");
+    CHECK_FALSE(two->box()->isEnabled());
+    CHECK(QSettings().value("binocular/second").toString() == "sim-loop:" + b);
+
+    // each area has its own camera's facts; what a replayed recording doesn't say is a dash
+    CHECK(one->fact("Name") == "SER replay: a.ser");
+    CHECK(two->fact("Name") == "SER replay: b.ser");
+    for (auto* area : {one, two}) {
+        CHECK(area->fact("Maker") == "Simulated");
+        CHECK(area->fact("Sensor") == "Colour · RGGB");
+        CHECK(area->fact("ADC") == "8-bit");
+        CHECK(area->fact("Binning") == "1×");
+        CHECK(area->fact("Exposure").startsWith("10 ms ("));
+        CHECK(area->fact("Gain") == "200 (0 – 600)");
+        CHECK(area->fact("Offset") == "1 (0 – 200)");
+        for (const char* none : {"Pixel size", "Temperature", "Cooler", "SDK"}) CHECK(area->fact(none) == "—");
+    }
+    CHECK(one->fact("Sensor size") == "320 × 240 px");
+    CHECK(two->fact("Sensor size") == "160 × 120 px");
+    CHECK(one->fact("In use") == "320 × 240 at 0, 0 · 8-bit");
+    CHECK(two->fact("In use") == "160 × 120 at 0, 0 · 8-bit");
+    CHECK(one->fact("State") == "Previewing");
+    CHECK(two->fact("State") == "Connected · stacked on the Binocular tab");
+    // the live ones come with the timer, while the page shows
+    CHECK(waitFor([&] { return one->fact("Frame rate").endsWith(" fps") && two->fact("Frame rate").endsWith(" fps"); }, 5000));
+    CHECK(one->fact("Dropped") == "0");
+    CHECK(two->fact("Dropped") == "0");
+
+    // each has its camera's settings, several to a row; camera 1's are the window's (the Capture tab's sliders follow)
+    REQUIRE(one->controls()->boxes().size() == 3);
+    REQUIRE(two->controls()->boxes().size() == 3);
+    CHECK(one->controls()->boxes().at("Gain") == p.controlBoxes.at("Gain"));
+    CHECK(one->controls()->boxes().at("Gain")->y() == one->controls()->boxes().at("Offset")->y());   // (a row, not a column)
+    CHECK(one->controls()->boxes().at("Gain")->isVisible());
+    CHECK(two->controls()->boxes().at("Gain")->isVisible());
+    one->controls()->boxes().at("Gain")->setValue(111);
+    CHECK(p.gain->value() == 111);
+    CHECK(waitFor([&] { return p.cam->control("Gain") == 111; }, 2000));
+    CHECK(waitFor([&] { return one->fact("Gain") == "111 (0 – 600)"; }, 3000));
+    // camera 2's go to camera 2, and are kept for that camera
+    two->controls()->boxes().at("Gain")->setValue(222);
+    two->controls()->boxes().at("Exposure")->setValue(5000);
+    CHECK(p.bino->secondValue("Gain") == 222);
+    CHECK(p.gain->value() == 111);
+    CHECK(waitFor([&] { return two->fact("Gain") == "222 (0 – 600)" && two->fact("Exposure").startsWith("5 ms"); }, 3000));
+    CHECK(QSettings().value("cameras/Simulated-SER_replay__b_ser-sim_b_ser/controls/Gain").toDouble() == 222);
+
+    // both areas fit in a window of the usual size without scrolling
+    CHECK(w.height() == 950);
+    CHECK(p.camerasPage->scroll()->verticalScrollBar()->maximum() == 0);
+    CHECK(two->mapTo(page, QPoint(0, 0)).y() + two->height() <= page->height());
+
+    // Binocular mode goes on under the page, and camera 2's state says so
+    p.modes->button(MainWindow::Binocular)->click();
+    CHECK(p.rail->open().isEmpty());
+    w.showPane("cameras");
+    CHECK(p.mode == MainWindow::Binocular);
+    CHECK(waitFor([&] { return two->fact("State").startsWith("Stacking · ") || two->fact("State") == "Connected · no planet in view yet"; }, 5000));
+
+    // Disconnect, each its own camera; the camera stays in its box, a Connect away, with its settings as left
+    two->connectButton()->click();
+    CHECK_FALSE(p.bino->hasSecond());
+    CHECK(p.cam);
+    CHECK(two->fact("Name") == "—");
+    CHECK(two->controls()->boxes().empty());
+    CHECK(two->chosen() == "sim-loop:" + b);
+    two->connectButton()->click();
+    REQUIRE(p.bino->hasSecond());
+    CHECK(two->controls()->boxes().at("Gain")->value() == 222);
+    CHECK(two->fact("Gain") == "222 (0 – 600)");
+    one->connectButton()->click();
+    CHECK_FALSE(p.cam);
+    CHECK(p.bino->hasSecond());
+    CHECK_FALSE(p.rail->connected("cameras"));   // (the dot is the first camera's)
+    CHECK(one->fact("State") == "Not connected");
+    CHECK(one->controls()->boxes().empty());
+    CHECK(p.controlBoxes.empty());
+    CHECK(one->box()->isEnabled());
+    two->connectButton()->click();
+
+    // the next start has the cameras of last time in the boxes, and --camera2's fills the second
+    w.close();
+    MainWindow next;
+    MainWindowProbe p2(next);
+    CHECK(p2.camerasPage->first()->chosen() == "sim-loop:" + a);
+    CHECK(p2.camerasPage->second()->chosen() == "sim-loop:" + b);
+    next.connectSecondCamera("sim-loop:" + a);
+    CHECK(p2.camerasPage->second()->chosen() == "sim-loop:" + a);
+    CHECK(p2.camerasPage->second()->connectButton()->text() == "Disconnect");
+    // a camera asked for from elsewhere than the page (--camera) that doesn't open: said in a box of its own, and on the page
+    m.answer(QMessageBox::Ok);
+    next.connectCamera("bogus:1");
+    REQUIRE(m.done());
+    CHECK(m.lastSeen().contains("Could not open bogus:1"));
+    CHECK(p2.camerasPage->first()->message().contains("unknown camera spec"));
+    next.connectSecondCamera("");
+    CHECK(m.takeUnexpected().isEmpty());
+    clearSettings();
+}
+
+#ifdef SLOPCAP_FAKE_ASI
+TEST_CASE("rail: the Cameras page with a ZWO camera (fake SDK): picked from the box, its facts, in use in the other box", "[app][rail][cameras]") {
+    REQUIRE(useFakeAsi());
+    auto& f = fake::asi();
+    clearSettings();
+    auto& m = Modals::get();
+    m.clear();
+    TempDir dir;
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setOutputDir(dir.file("out"));
+    w.resize(1500, 950);
+    w.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&w));
+    w.showPane("cameras");
+    auto* one = p.camerasPage->first();
+    auto* two = p.camerasPage->second();
+    p.tempTimer.setInterval(100);   // (the temperatures' samples: every 5 s outside tests)
+    // each area has its temperature graph, at the right of its settings; with no camera it says there is nothing
+    for (auto* area : {one, two}) {
+        REQUIRE(area->graph());
+        CHECK(area->graph()->isVisible());
+        CHECK(area->graph()->x() > area->controls()->x());
+        CHECK(area->graph()->samples().empty());
+        CHECK(area->graph()->readout() == "No temperature reported");
+    }
+
+    // the camera that is plugged in is in both boxes, and can be picked in both
+    const int line = one->box()->findText("asi:0", Qt::MatchStartsWith);
+    REQUIRE(line >= 0);
+    CHECK(listed(one) == listed(two));
+    CHECK(one->box()->itemText(line).contains("ZWO ASI585MC"));
+    CHECK(pickable(one, line));
+    CHECK(pickable(two, line));
+
+    // it doesn't open (another program has it, say): the area says so in plain words, with the SDK's own, and no dialog
+    f.fail["ASIOpenCamera"] = 2;
+    REQUIRE(pick(one->box(), "asi:0"));
+    CHECK(one->chosen() == "asi:0");
+    one->connectButton()->click();
+    CHECK_FALSE(p.cam);
+    CHECK(one->message().startsWith("Could not open asi:0: "));
+    CHECK(one->message().contains("Another program may be using it"));
+    CHECK(labelWith(one, "Another program may be using it")->isVisible());
+    CHECK(one->box()->isEnabled());
+    CHECK(one->connectButton()->text() == "Connect");
+    REQUIRE(pick(two->box(), "asi:0"));
+    two->connectButton()->click();
+    CHECK_FALSE(p.bino->hasSecond());
+    CHECK(two->message().startsWith("Could not open asi:0: "));
+    CHECK(two->message().contains("Another program may be using it"));
+    CHECK(labelWith(two, "Another program may be using it")->isVisible());
+    CHECK(m.takeUnexpected().isEmpty());
+    f.fail.clear();
+
+    // picked and connected in the first area: camera 1, not camera 2; the message goes
+    one->connectButton()->click();
+    REQUIRE(p.cam);
+    CHECK(p.cam->info().vendor == "ZWO");
+    CHECK_FALSE(p.bino->hasSecond());
+    CHECK(one->message().isEmpty());
+    CHECK(p.rail->connected("cameras"));
+    CHECK(one->connectButton()->text() == "Disconnect");
+
+    // its facts, as the camera gives them
+    CHECK(one->fact("Name") == "ZWO ASI585MC");
+    CHECK(one->fact("Maker") == "ZWO");
+    CHECK(one->fact("Serial") == "a0a1a2a3a4a5a6a7");
+    CHECK(one->fact("Sensor") == "Colour · RGGB");
+    CHECK(one->fact("Sensor size") == "640 × 480 px");
+    CHECK(one->fact("Pixel size") == "2.90 µm");
+    CHECK(one->fact("ADC") == "12-bit");
+    CHECK(one->fact("Binning") == "1×, 2×");
+    CHECK(one->fact("In use") == "640 × 480 at 0, 0 · 8-bit");
+    CHECK(one->fact("SDK") == "ZWO SDK 1, 37, 0, 0");
+    CHECK(one->fact("Gain").contains(" ("));
+    CHECK(one->fact("Exposure").contains(" ms ("));
+    CHECK(one->fact("Cooler") == "—");   // it has none
+    CHECK(one->fact("State") == "Previewing");
+    // what it reports now and then comes with the timer
+    CHECK(waitFor([&] { return one->fact("Temperature") == "21.5 °C" && one->fact("Frame rate").endsWith(" fps"); }, 5000));
+    f.control("Temperature")->value = -100;
+    CHECK(waitFor([&] { return one->fact("Temperature") == "-10.0 °C"; }, 5000));
+    p.bits->button(16)->click();
+    CHECK(waitFor([&] { return one->fact("In use") == "640 × 480 at 0, 0 · 16-bit"; }, 3000));
+    p.record->click();
+    CHECK(waitFor([&] { return one->fact("State") == "Recording"; }, 3000));
+    p.record->click();
+    CHECK(waitFor([&] { return one->fact("State") == "Previewing"; }, 3000));
+    // its settings: every writable control, several to a row
+    CHECK(one->controls()->boxes().size() == 5);
+    CHECK(one->controls()->boxes().count("WB_R") == 1);
+    CHECK(one->controls()->boxes().count("Temperature") == 0);
+    one->controls()->boxes().at("WB_R")->setValue(61);
+    CHECK(waitFor([&] { return f.control("WB_R")->value == 61; }, 3000));
+
+    // its temperature over time is in its graph: what it said first, then the change made above
+    auto* graph = one->graph();
+    REQUIRE(waitFor([&] { return !graph->samples().empty() && graph->samples().back().value == -10.0; }, 5000));
+    CHECK(graph->samples().front().value == 21.5);
+    CHECK(graph->readout() == "-10.0 °C");
+    CHECK_FALSE(graph->samples().back().second);   // (no cooler: one line)
+    CHECK(two->graph()->samples().empty());
+    // sampled with the page closed too: it has its past when the page is opened again
+    w.showPane("");
+    CHECK_FALSE(graph->isVisible());
+    const auto before = graph->samples().size();
+    f.control("Temperature")->value = 55;
+    CHECK(waitFor([&] { return graph->samples().size() > before && graph->samples().back().value == 5.5; }, 5000));
+    w.showPane("cameras");
+    CHECK(graph->isVisible());
+    CHECK(graph->samples().front().value == 21.5);
+    CHECK(graph->samples().size() > before);
+    CHECK(graph->readout() == "5.5 °C");
+    CHECK_FALSE(graph->grab().isNull());
+
+    // the second box still lists it, as camera 1's: shown, not to be picked; typed anyway, it says why not
+    const int there = two->box()->findText("asi:0", Qt::MatchStartsWith);
+    REQUIRE(there >= 0);
+    CHECK(listed(two).size() == listed(one).size());
+    CHECK(two->box()->itemText(there).contains("in use as camera 1"));
+    CHECK_FALSE(pickable(two, there));
+    CHECK_FALSE(pick(two->box(), "asi:0"));
+    CHECK_FALSE(one->box()->itemText(line).contains("in use"));
+    two->box()->setEditText("asi");
+    two->connectButton()->click();
+    CHECK_FALSE(p.bino->hasSecond());
+    CHECK(two->message().contains("is camera 1"));
+    CHECK(p.cam);
+
+    // another camera as the second while the first runs (the list used to go once camera 1 was connected)
+    const QString ser = makeSer(dir.file("second.ser"));
+    two->box()->setEditText("sim-loop:" + ser);
+    two->connectButton()->click();
+    REQUIRE(p.bino->hasSecond());
+    CHECK(two->message().isEmpty());
+    CHECK(two->fact("Name") == "SER replay: second.ser");
+    CHECK(one->fact("Name") == "ZWO ASI585MC");
+    // a camera that reports no temperature: its graph says so, and has no line made up for it
+    pump(600);
+    CHECK(two->graph()->samples().empty());
+    CHECK(two->graph()->readout() == "No temperature reported");
+    CHECK_FALSE(graph->samples().empty());
+    // both areas, one with a real camera's controls, fit without scrolling
+    pump(100);
+    CHECK(p.camerasPage->scroll()->verticalScrollBar()->maximum() == 0);
+
+    // the refresh button lists afresh: a second camera plugged in shows in both boxes, and the second area can pick it
+    two->connectButton()->click();
+    CHECK_FALSE(p.bino->hasSecond());
+    auto extra = f.cam();
+    extra.id = 1;
+    extra.name = "ZWO ASI290MM";
+    f.cams.push_back(extra);
+    CHECK(two->box()->findText("asi:1", Qt::MatchStartsWith) < 0);
+    two->againButton()->click();
+    const int other = two->box()->findText("asi:1", Qt::MatchStartsWith);
+    REQUIRE(other >= 0);
+    CHECK(pickable(two, other));
+    CHECK(one->box()->findText("asi:1", Qt::MatchStartsWith) >= 0);
+    CHECK_FALSE(pickable(two, two->box()->findText("asi:0", Qt::MatchStartsWith)));
+
+    // the first camera disconnected: the second box can pick it again
+    one->connectButton()->click();
+    CHECK_FALSE(p.cam);
+    CHECK(pickable(two, two->box()->findText("asi:0", Qt::MatchStartsWith)));
+    CHECK_FALSE(two->box()->itemText(two->box()->findText("asi:0", Qt::MatchStartsWith)).contains("in use"));
+    // ... and its temperatures went with it
+    CHECK(graph->samples().empty());
+    CHECK(graph->readout() == "No temperature reported");
+    pump(400);
+    CHECK(graph->samples().empty());
+
+    // a cooled camera: the cooler's power is the graph's second series, and in the facts
+    f.cam().controls.push_back({"CoolPowerPerc", 15 /* ASI_COOLER_POWER_PERC */, 0, 100, 0, 40, false, false, false});
+    f.control("Temperature")->value = -150;
+    REQUIRE(pick(one->box(), "asi:0"));
+    one->connectButton()->click();
+    REQUIRE(p.cam);
+    REQUIRE(waitFor([&] { return !graph->samples().empty(); }, 5000));
+    CHECK(graph->samples().front().value == -15.0);
+    CHECK(graph->samples().back().second == 40.0);
+    CHECK(graph->readout() == "-15.0 °C · cooler 40 %");
+    CHECK(waitFor([&] { return one->fact("Cooler") == "40 %"; }, 3000));
+    f.control("CoolPowerPerc")->value = 75;
+    CHECK(waitFor([&] { return graph->samples().back().second == 75.0; }, 5000));
+    CHECK_FALSE(graph->grab().isNull());
+    one->connectButton()->click();
+    CHECK(graph->samples().empty());
+    CHECK(m.takeUnexpected().isEmpty());
+    useFakeAsi();
+    clearSettings();
+}
+#endif
+
+TEST_CASE("rail: the Focuser page: the focuser's temperature probe, as a number and over time", "[app][rail]") {
+    clearSettings();
+    auto& m = Modals::get();
+    m.clear();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.resize(1500, 950);
+    w.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&w));
+    w.showPane("focuser");
+    auto* pane = p.focuserPane;
+    auto* graph = pane->graph();
+    auto* number = named<QLabel>(pane, "Focuser temperature");
+    auto& focuser = p.focus->focuser();
+    pane->setSampleInterval(100);   // (every 5 s outside tests)
+
+    // in the room at the right of the page, saying there is no focuser yet
+    REQUIRE(graph);
+    REQUIRE(number);
+    CHECK(labelWith(pane, "TEMPERATURE"));
+    CHECK(graph->isVisible());
+    CHECK(number->isVisible());
+    CHECK(graph->mapTo(pane, QPoint(0, 0)).x() > named<QSpinBox>(pane, "Backlash")->mapTo(pane, QPoint(0, 0)).x());
+    CHECK(graph->samples().empty());
+    CHECK(graph->readout() == "No focuser connected");
+    CHECK(number->text() == "—");
+    CHECK_FALSE(focuser.temperature());
+
+    // a focuser with a probe: its temperature as a number, and into the graph
+    FakeFocuserServer server(12.5);
+    type(named<QLineEdit>(pane, "INDI server"), server.address());
+    button(pane, "Connect")->click();
+    REQUIRE(waitFor([&] { return focuser.ready(); }, 5000));
+    CHECK(focuser.device() == "Fake Focuser");
+    REQUIRE(waitFor([&] { return !graph->samples().empty(); }, 3000));
+    CHECK(focuser.temperature() == 12.5);
+    CHECK(graph->samples().front().value == 12.5);
+    CHECK(number->text() == "12.5 °C");
+    CHECK(graph->readout() == "12.5 °C");
+    // it changes: the number at once, the graph with its next sample; the past stays
+    server.setTemperature(11.25);
+    CHECK(waitFor([&] { return number->text() == "11.3 °C" || number->text() == "11.2 °C"; }, 3000));
+    CHECK(waitFor([&] { return graph->samples().back().value == 11.25; }, 3000));
+    CHECK(graph->samples().front().value == 12.5);
+    CHECK_FALSE(graph->samples().back().second);
+    // sampled with the page closed too: the graph has its past when the page is opened again
+    p.modes->button(MainWindow::Capture)->click();
+    CHECK_FALSE(graph->isVisible());
+    const auto before = graph->samples().size();
+    server.setTemperature(10.0);
+    CHECK(waitFor([&] { return graph->samples().size() > before && graph->samples().back().value == 10.0; }, 3000));
+    w.showPane("focuser");
+    CHECK(graph->isVisible());
+    CHECK(graph->samples().front().value == 12.5);
+    CHECK(graph->readout() == "10.0 °C");
+    CHECK_FALSE(graph->grab().isNull());
+
+    // disconnected: its temperatures go with it
+    button(pane, "Disconnect")->click();
+    REQUIRE(waitFor([&] { return !focuser.ready(); }, 5000));
+    CHECK(waitFor([&] { return graph->samples().empty(); }, 2000));
+    CHECK(graph->readout() == "No focuser connected");
+    CHECK(number->text() == "—");
+
+    // a focuser without a probe: it says none is reported, and draws no line
+    FakeFocuserServer plain(std::nullopt);
+    type(named<QLineEdit>(pane, "INDI server"), plain.address());
+    button(pane, "Connect")->click();
+    REQUIRE(waitFor([&] { return focuser.ready(); }, 5000));
+    pump(500);
+    CHECK_FALSE(focuser.temperature());
+    CHECK(graph->samples().empty());
+    CHECK(graph->readout() == "No temperature reported");
+    CHECK(number->text() == "—");
+    button(pane, "Disconnect")->click();
+    REQUIRE(waitFor([&] { return !focuser.ready(); }, 5000));
+    CHECK(m.takeUnexpected().isEmpty());
+    clearSettings();
 }
 
 TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the way to its log", "[app][rail]") {
@@ -207,12 +737,23 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
 
     // INDI's mount until one of SlopCap's own is named; a name is taken when it's finished
     w.showPane("mount");
-    CHECK(p.mountPane->part() == MountPane::Connection);
     auto* driver = named<QLineEdit>(p.mountPane, "Mount driver");
     REQUIRE(driver);
     CHECK(driver->isVisible());
     CHECK(driver->text().isEmpty());
     CHECK(labelWith(p.mountPane, "Not connected · INDI at localhost:7624"));
+    // the page has the connection, the mount's own settings and the log side by side
+    QLabel* own = labelWith(p.mountPane, "THE MOUNT'S OWN SETTINGS");
+    QLabel* logTitle = labelWith(p.mountPane, "LOG");
+    REQUIRE(own);
+    REQUIRE(logTitle);
+    CHECK(own->isVisible());
+    CHECK(logTitle->isVisible());
+    CHECK(driver->mapTo(p.mountPane, QPoint(0, 0)).x() + driver->width() < own->mapTo(p.mountPane, QPoint(0, 0)).x());
+    CHECK(own->mapTo(p.mountPane, QPoint(0, 0)).x() < logTitle->mapTo(p.mountPane, QPoint(0, 0)).x());
+    CHECK(own->mapTo(p.mountPane, QPoint(0, 0)).y() == logTitle->mapTo(p.mountPane, QPoint(0, 0)).y());
+    CHECK(checkBox(p.mountPane, "Hide status polls")->isVisible());
+    CHECK(labelWith(p.mountPane, "Connect the mount to see its settings")->isVisible());
     driver->setText("si");
     CHECK(p.settings.mountSpec.isEmpty());
     type(driver, " sim ");
@@ -228,14 +769,11 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     REQUIRE(waitFor(connected, 5000));
     CHECK(waitFor([&] { return p.rail->connected("mount"); }, 2000));
     CHECK(labelWith(p.mountPane, "Connected · "));
-    CHECK(button(p.mountSection, "Stop")->isVisible());   // driving it stays the Capture tab's
-    // (a simulated mount has no settings of its own: the pane's Settings part says so, and the mount panel has no
+    // (a simulated mount has no settings of its own: the page says so in their column, and the mount panel has no
     // button for them)
-    button(p.mountPane, "Settings")->click();
-    CHECK(p.mountPane->part() == MountPane::OwnSettings);
     CHECK(waitFor([&] { return labelWith(p.mountPane, "can't change this mount's own settings") != nullptr; }, 2000));
+    CHECK_FALSE(button(p.mountPane, "Apply changes")->isVisible());
     CHECK_FALSE(button(p.mountSection, "Settings and log"));
-    button(p.mountPane, "Connection")->click();
     button(p.mountPane, "Disconnect")->click();
     CHECK_FALSE(p.mount->builtIn());
     CHECK_FALSE(p.mount->ready());
@@ -256,9 +794,10 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     CHECK_FALSE(p.mount->builtIn());
     w.showPane("");
 
-    // what goes wrong shows in the Capture tab's mount panel with a button, which opens the pane at its log
+    // what goes wrong shows in the Capture tab's mount panel with a button, which opens the page, where the log is
     p.mount->openBuiltIn();
     REQUIRE(waitFor(connected, 5000));
+    CHECK(button(p.mountSection, "Stop")->isVisible());   // driving it stays the Capture tab's
     auto* log = button(p.mountSection, "Log");
     REQUIRE(log);
     CHECK_FALSE(log->isVisible());
@@ -269,20 +808,16 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     log->click();
     CHECK(p.rail->open() == "mount");
     CHECK(p.mountPane->isVisible());
-    CHECK(p.mountPane->part() == MountPane::Log);
-    CHECK_FALSE(wrong->isVisible());
-    CHECK_FALSE(log->isVisible());
-    // ... and so does looking at the log in the pane by oneself
-    button(p.mountPane, "Connection")->click();
-    p.mount->changeSetting("horizon", "5");
-    CHECK(waitFor([&] { return wrong->isVisible(); }, 2000));
-    button(p.mountPane, "Log")->click();
-    CHECK_FALSE(wrong->isVisible());
-    // or opening the pane where the log already shows
+    CHECK(logTitle->isVisible());
     w.showPane("");
+    CHECK_FALSE(wrong->isVisible());   // (the tab is back: it has been seen, and is gone from the panel)
+    CHECK_FALSE(log->isVisible());
+    // ... and so does opening the page by oneself
     p.mount->changeSetting("horizon", "5");
     CHECK(waitFor([&] { return wrong->isVisible(); }, 2000));
     p.rail->entry("mount")->click();
+    p.rail->entry("mount")->click();
+    CHECK(p.rail->open().isEmpty());
     CHECK_FALSE(wrong->isVisible());
     w.close();
 

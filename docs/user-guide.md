@@ -11,12 +11,13 @@ section 9).
 
 - **Top bar:** the mode tabs (**Capture**, **Focus**, **Collimate**, **ADC**, **Binocular**; *Align* and *Sequence* aren't finished yet), the
   **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md), the
-  **camera pill** (which camera is connected; click it for the Cameras pane).
+  **camera pill** (which camera is connected; click it for the Cameras page).
 - **Far left: the rail.** One entry per kind of device, **Cameras**, **Filter wheel**, **Focuser** and **Mount**,
-  each with a dot that is green while it's connected (Cameras: the first camera), and **Options** at the foot. Click one and its pane
-  opens beside the rail, in the left column's place, with that device's connection and all of its settings; click it
-  again and the pane closes. There are no settings windows: what you change in a pane counts at once (a typed field
-  when you press Enter or leave it) and is remembered.
+  each with a dot that is green while it's connected (Cameras: the first camera), and **Options** at the foot. Click
+  one and its page takes the whole window to the right of the rail, with that device's connection and all of its
+  settings; click it again, or pick one of the tabs at the top, and the tab is back as it was. There are no settings
+  windows: what you change on a page counts at once (a typed field when you press Enter or leave it) and is
+  remembered.
 - **Left: the camera.** Gain and exposure, region of interest (ROI), 8 or 16 bit, readout mode, and the capture
   options with the big **Record** button at the bottom.
 - **Middle: the live view.** The toolbar above it sets the zoom (Fit, 100 %, 200 %), the stretch (Linear or Auto),
@@ -33,15 +34,35 @@ again, at that tab's part.
 
 ## 1. Connect the camera
 
-Click **Cameras** in the rail on the left (or the camera pill at the top right). Its first block, **Camera 1 ·
-capture**, lists every camera that's plugged in, by maker (`asi:0 ASI585MC`, `qhy:0 QHY533M …`, `playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`).
-Click yours; **Look again** lists them afresh after you plug one in. SlopCap remembers the camera and its settings
-for next time. Connected, the block says which camera it is and has **Disconnect** and all of its controls. Under it,
-**Camera 2 · binocular** is for an optional second camera (section 6). Click **Cameras** again to close the pane and
-have the Capture tab's column back.
+Click **Cameras** in the rail on the left (or the camera pill at the top right). The page has two areas, laid out
+alike: **Camera 1 · capture**, the camera everything below is about, and under it **Camera 2 · binocular
+(optional)**, a second camera for the Binocular tab (section 6).
 
-No camera to hand? **Replay a recording…** in the same pane plays an existing `.ser` file as if it were a camera,
-in real time. Everything below works on a replay, which is a good way to learn SlopCap indoors.
+In an area's top row, the box lists every camera that's plugged in, by maker (`asi:0 ASI585MC`, `qhy:0 QHY533M …`,
+`playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`). Pick yours and press **Connect**; the refresh button beside the box lists them
+afresh after you plug one in. A name can also be typed into the box the way `--camera` takes it (`asi:1`,
+`sim-loop:FILE.ser`). The camera the other area has connected is listed too, marked *in use*, and can't be picked
+twice. SlopCap remembers the cameras and their settings for next time.
+
+If a camera doesn't open, the reason is written in red under the box and stays there until the next try. The usual
+one with a camera that is listed: another program (N.I.N.A., SharpCap, the maker's own) has it. Disconnect it there
+and press Connect again.
+
+Under the top row are the camera's facts, read-only: its state (previewing, recording; for camera 2, stacking), name,
+maker and serial, the sensor (mono or colour, its size, pixel size, ADC depth, binning), the ROI and bit depth in use,
+exposure, gain and offset with their ranges, the frame rate being delivered, dropped frames, and the temperature,
+cooler and SDK version where the camera reports them. What a camera doesn't say is a dash. Beside the facts,
+**Settings** has every control the camera offers; they are kept for that camera.
+
+At the right of each area, a graph has the sensor's temperature over the last hour (newest at the right, the value
+now in its corner), and on a cooled camera the cooler's power as a second, dashed line in percent. It is kept from
+the moment the camera connects, whether the page is open or not, and starts afresh when the camera is disconnected;
+nothing of it is written to disk. A camera that reports no temperature has no graph, and says so.
+
+Click **Cameras** again, or the **Capture** tab, to go back to the live view.
+
+No camera to hand? **Replay a recording…** at the foot of camera 1's box plays an existing `.ser` file as if it were
+a camera, in real time. Everything below works on a replay, which is a good way to learn SlopCap indoors.
 
 ## 2. Get a good image
 
@@ -55,7 +76,7 @@ in real time. Everything below works on a replay, which is a good way to learn S
   onto it.
 - **8-bit or 16-bit:** 8-bit is faster and is fine for planets; 16-bit keeps the camera's full range (the Moon, the
   Sun, faint moons).
-- **All controls**, in the rail's Cameras pane, has the rest: white balance, USB traffic, offset, and whatever else
+- **Settings**, on the rail's Cameras page, has the rest: white balance, USB traffic, offset, and whatever else
   the camera offers.
 
 Watch the histogram: the **clipped %** figure under it should be zero or close to it on the bright parts of the planet.
@@ -80,12 +101,37 @@ Do this on a bright star, before focusing, whenever the telescope has been moved
 With an electronic focuser, SlopCap finds the best focus for each colour separately: on a colour camera the red,
 green and blue images don't come to focus at exactly the same place, and SlopCap tells you by how much.
 
-1. **Connect the focuser:** **Focuser** in the rail has the INDI server (normally `localhost:7624`), **Connect** and
-   **Connect at start**; the Focuser panel's own **Connect** does the same. In that pane, set the focuser's
-   **backlash** (about 600 steps for a Gemini EAF) and the direction every move should finish in, so that the final
-   approach always takes up the slack the same way. The first move
-   after connecting overshoots even toward that direction, since which way the gears sit isn't known yet. If the
-   focuser's USB drops out, SlopCap reconnects it by itself once it's back.
+1. **Connect the focuser:** click **Focuser** in the rail. Its page is laid out like a camera's area: a box listing
+   the focusers that can be chosen, the refresh button, and **Connect**. Pick yours and press Connect (the tabs'
+   Focuser panels have a **Connect** for the chosen one too); with **Connect at start** ticked, SlopCap connects it by
+   itself next time. SlopCap drives these itself, with nothing else installed, or reaches one through INDI:
+
+   | Focuser | Spec |
+   |---|---|
+   | ZWO EAF, on this computer's USB | `eaf` (`eaf:1` for the second one) |
+   | myFocuserPro2 controllers, which is what the Gemini EAF is, on a serial port | `myfp2:COM6`, `myfp2:/dev/ttyUSB0` (`gemini:PORT` is the same) |
+   | MoonLite, and the many focusers that speak its protocol, on a serial port | `moonlite:COM6` |
+   | QHY Q-Focuser, on its USB serial port | `qfocuser:COM6` |
+   | the focuser on an INDI server | `indi` (the server set on the page), `indi:HOST:PORT` |
+   | a simulated focuser, to try things out | `sim` |
+
+   The EAF is found by itself. A serial focuser can't be: SlopCap doesn't write to a port to see what is on it, so
+   the box offers each kind on each serial port the computer has, and you pick the port yours is on (or type the
+   spec; `PORT@BAUD` for another speed than 9600). A focuser belongs to one program at a time: if N.I.N.A., an ASCOM
+   driver or the maker's own program has it, disconnect it there first. When a focuser doesn't open, the reason is
+   written in red under the box. Under the box are the focuser's facts (state, position, range, temperature,
+   firmware) and its settings. For an EAF these include the ones kept in the focuser itself (maximum step, reverse
+   direction, beep, its own backlash), which are written to it as you change them.
+
+   On that page, set the **backlash** (about 600 steps for a Gemini EAF) and the direction every move should finish
+   in, so that the final approach always takes up the slack the same way; SlopCap does this itself for every
+   focuser, so the EAF's own backlash can stay at 0. The first move
+   after connecting overshoots even toward that direction, since which way the gears sit isn't known yet. An INDI
+   focuser whose USB drops out is reconnected by itself once it's back; one SlopCap drives itself is closed with a
+   message, and Connect opens it again.
+   The same page graphs the focuser's own temperature probe over the last hour, where its driver reports one, with
+   the temperature now as a number: focus shifts as the telescope cools, so a fall of a degree or two since the
+   last sweep is a reason to run another.
 2. **Watch the live sharpness bars** (R, G, B) while you nudge the focuser with the ± step buttons; the tick on each
    bar is the best seen so far. **STOP**, above them, halts the focuser at once (and ends a sweep where it is). The
    focuser's position, STOP and step buttons are on every tab (Capture and Focus in the side column, Collimate and
@@ -153,9 +199,10 @@ With a **binocular telescope** (two telescopes side by side) and a camera on eac
 The usual pair is a colour camera on one side and a mono camera behind a red or near-infrared filter on the other:
 the seeing blurs infrared light less, so the mono side has the finer detail and the colour side has the colours.
 
-1. Connect the first camera as usual (the rail's Cameras pane, or `--camera`).
-2. In the same pane, under **Camera 2 · binocular**, type the second camera the way `--camera` names them (`asi:1`,
-   `qhy`, `sim-loop:FILE.ser`), and press **Connect** (or start SlopCap with `--camera2`). The Binocular tab says how it is
+1. Connect the first camera as usual (the rail's Cameras page, or `--camera`).
+2. On the same page, in **Camera 2 · binocular (optional)**, pick the second camera from the box (or type it the way
+   `--camera` names them: `asi:1`, `qhy`, `sim-loop:FILE.ser`) and press **Connect**, or start SlopCap with
+   `--camera2`. Its exposure, gain and other controls are in that area's Settings. The Binocular tab says how it is
    doing. It is only stacked, never recorded; **Record** still records the first camera.
 3. Wait a few seconds. Each camera's frames go into a stack of their own, since the two telescopes look through
    different air. SlopCap then finds how the two pictures lie against each other (their sizes, a rotation, a shift)
@@ -233,10 +280,10 @@ you hold the button. **Stop** halts every motion. What only some mounts have sho
 first), **Unpark**, **Start tracking**, and **Tracking rate** with the rates that mount has (lunar for the Moon, solar
 for the Sun).
 
-**Mount** in the rail has the rest, in three parts: **Connection** (which mount, Connect at start, Connect and
-Disconnect), **Settings** (the mount's own settings where SlopCap can change them: OnStep) and **Log** (every command
+**Mount** in the rail has the rest, in three columns across its page: the connection (which mount, Connect at start,
+Connect and Disconnect), the mount's own settings where SlopCap can change them (OnStep), and the log (every command
 SlopCap sent the mount and every reply and error). When something goes wrong, the Mount panel says so in red with a
-**Log** button that opens the pane there. Two ways to reach the mount:
+**Log** button that opens the page. Two ways to reach the mount:
 
 - **Through INDI**, with a mount driver running on the same INDI server as the focuser (for a Meade LX200,
   `indi_lx200classic`). Leave the Mount pane's **Driver** empty.
@@ -272,12 +319,12 @@ SlopCap sent the mount and every reply and error). When something goes wrong, th
   computer's and its site with Options → Site, and says so when they differ: a clock an hour out is usually the UTC
   offset after a change to or from daylight saving. Starting tracking is checked: after a soft reset an OnStep can
   say it tracks at a rate of 0, and SlopCap gives it its rate back. On OnStep the rate a move uses is also the rate
-  PHD2's guide pulses go at, so SlopCap puts the mount's own rates back when the move ends. **Settings** in the rail's
-  Mount pane sets what you'd otherwise set in OnStep's web server or app: site, elevation, UTC offset and
+  PHD2's guide pulses go at, so SlopCap puts the mount's own rates back when the move ends. **The mount's own settings**, on the rail's
+  Mount page, set what you'd otherwise set in OnStep's web server or app: site, elevation, UTC offset and
   the clock (from this computer, in one go), tracking rate and refraction compensation, horizon, overhead and
   meridian limits, automatic flips and the preferred pier side, guide-pulse and goto speeds, backlash, the buzzer,
   and the park position. These change the mount itself, so nothing is written until you press **Apply changes**, and
-  then only what you changed. **Log**, beside it, has every command SlopCap sent the mount and every reply and error.
+  then only what you changed. The log, beside them, has every command SlopCap sent the mount and every reply and error.
 
 ## Afterwards
 
@@ -307,13 +354,14 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--camera SPEC` | connect at start: `asi`, `asi:1`, `qhy`, `playerone`, `touptek`, `mallincam`, `sim:FILE.ser` (replay), `sim-loop:FILE.ser` (replay forever) |
 | `--out DIR` | recording folder |
 | `--record` | start recording as soon as the camera is connected |
-| `--focuser HOST:PORT` | connect the focuser through this INDI server |
+| `--focuser SPEC` | connect the focuser: `eaf`, `myfp2:PORT`, `moonlite:PORT`, `qfocuser:PORT`, `sim`, or `HOST:PORT` / `indi:HOST:PORT` for the one on an INDI server ([section 4](#4-focus-focus-tab)) |
+| `--list-focusers` | print the focusers found and the specs for this computer's serial ports, then quit |
 | `--sweep` | with `--focuser`: run a focus sweep once the focuser is ready (`--sweep-range STEPS`, `--sweep-step STEPS`, `--sweep-frames N`) |
 | `--mount SPEC` | drive the mount with SlopCap's own driver ([section 9](#9-the-mount-optional)) |
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
 | `--camera2 SPEC` | the Binocular tab's second camera (the same specs) |
 | `--tab capture` / `focus` / `collimate` / `adc` / `binocular` | open on this tab |
-| `--pane cameras` / `wheel` / `focuser` / `mount` / `options` | open this pane of the rail |
+| `--pane cameras` / `wheel` / `focuser` / `mount` / `options` | open this page of the rail |
 | `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |

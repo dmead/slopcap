@@ -51,10 +51,35 @@ FocusController::~FocusController() {
     settle_.stop();
 }
 
-void FocusController::connectFocuser(const QString& hostPort) {
-    server_ = hostPort;
-    const auto parts = hostPort.split(':');
+void FocusController::setSpec(const QString& spec) {
+    const QString s = spec.trimmed();
+    if (s.startsWith("indi:")) server_ = s.mid(5);
+    // one of SlopCap's own, or INDI's; a name with a colon that is neither is an INDI server's HOST:PORT
+    const bool own = isFocuserDriverSpec(s.toStdString()) || (!s.contains(':') && !s.isEmpty() && s != "indi");
+    if (!own && !s.isEmpty() && !s.startsWith("indi")) server_ = s;
+    spec_ = own ? s : QString("indi");
+}
+
+void FocusController::connectFocuser(const QString& spec) {
+    setSpec(spec);
+    if (spec_ != "indi") {
+        focuser_.open(spec_);   // (a name it doesn't know: its failed() says which it does)
+        emit focuserChanged();
+        return;
+    }
+    focuser_.close();
+    connectServer();
+}
+
+void FocusController::connectServer() {
+    const auto parts = server_.split(':');
     indi_.connectToServer(parts.value(0, "localhost"), static_cast<quint16>(parts.value(1, "7624").toUInt()));
+}
+
+void FocusController::disconnectFocuser() {
+    if (focuser_.builtIn()) focuser_.close();
+    else indi_.disconnectFromServer();
+    emit focuserChanged();
 }
 
 void FocusController::setLiveMetric(analysis::Metric m) {

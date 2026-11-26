@@ -8,11 +8,13 @@
 // The first camera is the one the Capture tab runs (its frames come through tap()); the second is opened here and only
 // stacked, never recorded. Stacking runs on a thread per camera and the fusion on a third, a few times a second; the
 // window's thread only draws. left() holds the cameras' state and the stack, right() the picture's controls, view() the
-// picture, and secondPane() the second camera's block of the rail's Cameras pane (app/device_rail.hpp).
+// picture. Which camera the second one is, its facts and its settings are shown by the rail's Cameras page
+// (app/cameras_page.hpp), which asks here: second...().
 #pragma once
 
 #include "analysis/fusion.hpp"
 #include "analysis/livestack.hpp"
+#include "app/cameras_page.hpp"
 #include "camera/camera.hpp"
 #include "pipeline/capture_session.hpp"
 #include "preview/latest_frame.hpp"
@@ -90,7 +92,6 @@ public:
 
     QWidget* left() const { return left_; }
     QWidget* right() const { return right_; }
-    QWidget* secondPane() const { return secondPane_; }   ///< the Cameras pane's second block: which camera, Connect / Disconnect
     StackedView* view() const { return view_; }
 
     /// Where the first camera's frames go (CaptureOptions::stack). Copies are only asked for while the mode shows.
@@ -103,6 +104,15 @@ public:
     /// Open the second telescope's camera and stack it ("asi:1", "qhy", "sim-loop:FILE.ser", ...); empty: close it.
     void connectSecond(const QString& spec);
     bool hasSecond() const { return static_cast<bool>(secondSession_); }
+    // The second camera, for the Cameras page:
+    QString secondSpec() const { return secondSpec_; }     ///< as it was opened; empty: none
+    QString secondError() const { return secondError_; }   ///< why the last one asked for didn't open; empty: it did
+    const CameraInfo* secondInfo() const;                  ///< nullptr: none
+    const std::vector<ControlInfo>& secondControls() const { return secondControls_; }
+    std::optional<double> secondValue(const std::string& name) const;   ///< a control, as read on connecting or set since
+    /// Set one of its controls (on its capture thread); kept for this camera, as the first camera's are.
+    void setSecondControl(const std::string& name, double value);
+    CameraNow secondNow();                                 ///< what it is doing, for its facts
     void startAgain();                        ///< empty both stacks
     void setView(View v);
     QString summary() const;                  ///< one line: what is stacked and how the cameras are registered
@@ -110,6 +120,7 @@ public:
 signals:
     void message(const QString& text);
     void howRequested();   ///< "How this works": the tips window (app/tips_window.hpp) at this screen's part
+    void secondChanged();  ///< the second camera was connected, is gone, or could not be opened
 
 private:
     class Feeder;
@@ -117,7 +128,6 @@ private:
 
     void buildLeft();
     void buildRight();
-    void buildSecondPane();
     void fusionLoop();
     void settingsChanged();
     void showResult();
@@ -126,11 +136,8 @@ private:
 
     QWidget* left_ = nullptr;
     QWidget* right_ = nullptr;
-    QWidget* secondPane_ = nullptr;
     StackedView* view_ = nullptr;
-    QLabel *firstName_ = nullptr, *firstState_ = nullptr, *secondState_ = nullptr, *secondPaneState_ = nullptr, *registration_ = nullptr;
-    QLineEdit* secondSpec_ = nullptr;
-    QPushButton* secondButton_ = nullptr;
+    QLabel *firstName_ = nullptr, *firstState_ = nullptr, *secondState_ = nullptr, *registration_ = nullptr;
     QButtonGroup *window_ = nullptr, *viewGroup_ = nullptr;
     QSlider *detail_ = nullptr, *sharpen_ = nullptr, *gamma_ = nullptr;
     QLabel *detailValue_ = nullptr, *sharpenValue_ = nullptr, *gammaValue_ = nullptr;
@@ -139,6 +146,12 @@ private:
 
     bool active_ = false;
     QString firstModel_, secondModel_;
+    QString secondSpec_, secondError_;
+    std::vector<ControlInfo> secondControls_;          ///< asked once, on connecting
+    std::map<std::string, double> secondValues_;
+    Roi secondRoi_;
+    int secondBits_ = 0;
+    std::shared_ptr<CameraReadings> secondReadings_;   ///< what it reports now and then, read on its capture thread
     std::unique_ptr<Feeder> first_, second_;
     std::unique_ptr<ICamera> secondCamera_;
     std::unique_ptr<CaptureSession> secondSession_;

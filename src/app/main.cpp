@@ -5,11 +5,13 @@
 //   slopcap --camera A --camera2 B --tab binocular   two cameras on a binocular telescope, one live picture
 //   slopcap --mount lx200:COM3           drive the mount without INDI (--list-mounts for the others)
 //   slopcap --wheel efw                  open the ZWO filter wheel (--list-wheels)
+//   slopcap --focuser eaf                connect the ZWO EAF on this computer's USB (--list-focusers)
 //   slopcap --pane mount                 open one of the rail's panes (a device's connection and settings)
 #include "app/main_window.hpp"
 #include "app/session_log.hpp"
 #include "app/theme.hpp"
 #include "camera/open_camera.hpp"
+#include "devices/serial_focusers.hpp"
 #include "devices/wheel.hpp"
 #include "mounts/open_mount.hpp"
 #include "preview/preview_widget.hpp"
@@ -41,7 +43,7 @@ namespace {
 /// as missing in the camera menu.
 void prepareCameraSdks() {
     const QString exeDir = QCoreApplication::applicationDirPath();
-    for (const char* name : {"ASICamera2.dll", "qhyccd.dll", "PlayerOneCamera.dll", "toupcam.dll", "mallincam.dll", "EFW_filter.dll"}) {
+    for (const char* name : {"ASICamera2.dll", "qhyccd.dll", "PlayerOneCamera.dll", "toupcam.dll", "mallincam.dll", "EFW_filter.dll", "EAF_focuser.dll"}) {
         const QString beside = exeDir + "/" + name;
         if (QFile::exists(beside)) {
             LoadLibraryW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(beside).utf16()));
@@ -97,9 +99,11 @@ int main(int argc, char** argv) {
     args.addOption({"record", "Start recording as soon as the camera is connected."});
     args.addOption({"window", "Window size WIDTHxHEIGHT.", "WxH"});
     args.addOption({"tab", "Open this tab: capture, focus, collimate, adc or binocular.", "NAME"});
-    args.addOption({"pane", "Open this pane of the rail on the left: cameras, wheel, focuser, mount (mount:settings, mount:log: at that "
-                    "part) or options.", "NAME"});
-    args.addOption({"focuser", "Connect to the INDI server at HOST:PORT for the focuser.", "HOST:PORT"});
+    args.addOption({"pane", "Open this pane of the rail on the left: cameras, wheel, focuser, mount or options.", "NAME"});
+    args.addOption({"focuser", "Connect the focuser: HOST:PORT or indi[:HOST:PORT] (an INDI server's), eaf or eaf:N (a ZWO EAF plugged into "
+                    "this computer), myfp2:PORT (myFocuserPro2, Gemini EAF), moonlite:PORT, qfocuser:PORT (QHY Q-Focuser), sim "
+                    "(simulated). See --list-focusers.", "SPEC"});
+    args.addOption({"list-focusers", "List the focusers found on this computer and the serial ports a serial focuser can be on, then quit."});
     args.addOption({"sweep", "Start a focus sweep once the focuser is ready (with --focuser)."});
     args.addOption({"sweep-range", "Sweep +- STEPS around the current position.", "STEPS"});
     args.addOption({"sweep-step", "Sweep step size.", "STEPS"});
@@ -123,6 +127,11 @@ int main(int argc, char** argv) {
     args.process(app);
     if (args.isSet("list-mounts")) {
         std::fputs(slopcap::mounts::mountSpecHelp().c_str(), stdout);
+        return 0;
+    }
+    if (args.isSet("list-focusers")) {
+        for (const auto& l : slopcap::listFocusers()) std::printf("%s\n", l.c_str());
+        std::printf("indi     the focuser on an INDI server (indi:HOST:PORT; the one set on the Focuser page otherwise)\n");
         return 0;
     }
     if (args.isSet("list-wheels")) {

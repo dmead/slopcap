@@ -1,7 +1,7 @@
 // SlopCap's main window, laid out as the "SlopCap UI" design canvas: a header (modes, target, filter, camera), the
 // device rail down the left edge (app/device_rail.hpp: a pane per device with its connection and all its settings,
-// and Options; an open pane takes the left column's place), three columns whose side panels change with the mode, and
-// a status footer.
+// and Options; an open pane is a page that takes the three columns' place), three columns whose side panels change
+// with the mode, and a status footer.
 //   Capture    camera + capture settings | live preview with toolbar and histogram | target, focuser, mount, raw histogram
 //   Focus      sweep settings | per-channel focus curves | best focus per channel, strategy, go to
 //   Collimate  method | live preview with ring/shadow overlay | offset readouts
@@ -30,12 +30,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
-class QFormLayout;
 class QFrame;
 class QLabel;
 class QPushButton;
@@ -63,6 +63,8 @@ namespace slopcap::app {
 
 class AdcPanel;
 class BinocularPanel;
+class CamerasPage;
+struct CameraReadings;
 class TipsWindow;
 class CollimationPanel;
 class DeviceRail;
@@ -102,7 +104,8 @@ public:
     void showTipsAtStart();                      ///< the same, unless "Don't show again" was ticked
     void connectSecondCamera(const QString& spec);   ///< Binocular mode's other camera (app/binocular_panel.hpp)
     void setMode(Mode m);
-    /// Connect the focuser; optionally start a sweep around its position once it's ready (0 = default).
+    /// Connect the focuser (an INDI server's HOST:PORT, or a focuser's name: indi, eaf, eaf:1, sim); optionally start a
+    /// sweep around its position once it's ready (0 = default).
     void startFocuser(const QString& hostPort, bool sweep, int range, int step, int frames);
     /// Drive the mount with one of SlopCap's own drivers (src/mounts/open_mount.hpp), connecting now; empty: INDI's.
     void openMount(const QString& spec);
@@ -134,9 +137,11 @@ private:
     QWidget* withFocuser(QWidget* column);       ///< a side column with the focuser controls under it
     void updateCurveInset();                     ///< the sweep's curves over the preview: when, and where
     QWidget* buildPreviewPage();
-    QWidget* buildCameraPane();                  ///< the rail's Cameras pane: the first camera's block, then the second's
+    void buildCamerasPage();                     ///< the rail's Cameras page: an area for each of the two cameras
+    void updateCameraFacts();                    ///< what each camera is and is doing, into its area's grid
+    void sampleTemperatures();                   ///< each camera's sensor temperature (and cooler) into its area's graph
     void buildRail();                            ///< the rail and its panes
-    void refreshCameraList();                    ///< the Cameras pane's list of what is plugged in
+    void refreshCameraList();                    ///< look for cameras again: what the page's two boxes list
     void updateCameraPane();
     void updateRail();                           ///< the rail's dots: what is connected
     void updateColumns();                        ///< which of the rail, a pane and the side columns show
@@ -260,11 +265,13 @@ private:
     MountPane* mountPane_ = nullptr;
     FilterWheelPane* wheelPane_ = nullptr;
     OptionsPane* optionsPane_ = nullptr;
-    QLabel* camState_ = nullptr;
-    QPushButton* camDisconnect_ = nullptr;
-    QWidget* camChoices_ = nullptr;         ///< without a camera: the ones plugged in, and replaying a recording
-    QVBoxLayout* camList_ = nullptr;
-    QWidget* allControlsBox_ = nullptr;
+    CamerasPage* camerasPage_ = nullptr;
+    std::vector<std::string> camLines_;     ///< the cameras plugged in, as last looked for (camera/open_camera.hpp)
+    QString camError_;                      ///< why the camera last asked for didn't open; empty: it did
+    std::vector<ControlInfo> camControls_;  ///< the camera's controls, asked once on connecting
+    std::shared_ptr<CameraReadings> camReadings_;   ///< what it reports now and then, read on its capture thread
+    QTimer camTimer_;                       ///< the page's live facts, while it shows
+    QTimer tempTimer_;                      ///< the cameras' temperatures into their graphs, the page open or not
 
     // columns
     QStackedWidget* left_ = nullptr;
@@ -301,9 +308,7 @@ private:
     QButtonGroup* bits_ = nullptr;
     QCheckBox* highSpeed_ = nullptr;
     QComboBox* readout_ = nullptr;
-    QFrame* allControls_ = nullptr;         ///< (in the Cameras pane)
-    QFormLayout* controlsForm_ = nullptr;
-    std::map<std::string, QDoubleSpinBox*> controlBoxes_;
+    std::map<std::string, QDoubleSpinBox*> controlBoxes_;   ///< every control's box (on the Cameras page)
     QComboBox* limit_ = nullptr;
     QPushButton* folder_ = nullptr;
     QLabel* nextFile_ = nullptr;

@@ -8,6 +8,8 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPixmap>
+#include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -150,6 +152,25 @@ QSplitter::handle { background: %6; }
              hex(kAccentLine))
         .arg(hex(kMuted), hex(kDim), mono, hex(kRecText), hex(kGood), hex(kRec), hex(kRecBg)));
     // clang-format on
+}
+
+/// The refresh sign, drawn: most of a circle with an arrowhead at its end (no font is sure to have the glyph).
+QIcon refreshIcon() {
+    QPixmap pm(72, 72);   // drawn large, shown at 18 px: sharp on any screen scaling
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPen pen(kText, 7);
+    pen.setCapStyle(Qt::RoundCap);
+    p.setPen(pen);
+    const QRectF ring(14, 14, 44, 44);
+    p.drawArc(ring, 60 * 16, 290 * 16);   // from 60 degrees round to 350, anticlockwise
+    // the arrowhead at the arc's start (60 degrees: upper right), pointing the way a clockwise turn goes
+    const QPointF tip(ring.center().x() + 22 * 0.5 + 9, ring.center().y() - 22 * 0.866 + 5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(kText);
+    p.drawPolygon(QPolygonF({tip, tip + QPointF(-19, -3), tip + QPointF(-4, -19)}));
+    return QIcon(pm);
 }
 
 void restyle(QWidget* w) {
