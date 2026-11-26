@@ -1,10 +1,14 @@
 // Shared by the application tests (tests/test_app*.cpp): waiting on the event loop, answering the dialogs and menus
 // the code opens (they're modal: exec() doesn't return until something closes them), INDI's simulators on a private
-// server, test recordings, and MainWindowProbe, which reaches the window's widgets the way a user would.
+// server, test recordings, and MainWindowProbe, which reaches the window's widgets the way a user would (the rail's
+// panes among them: a pane's fields are found by their captions with named(), and typed into with type()).
 #pragma once
 
+#include "app/device_panes.hpp"
+#include "app/device_rail.hpp"
+#include "app/filter_wheel_pane.hpp"
 #include "app/main_window.hpp"
-#include "app/settings_dialog.hpp"
+#include "app/mount_pane.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -26,6 +30,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QShortcut;
 class QSlider;
@@ -58,7 +63,6 @@ public:
     void chooseFile(const QString& path);
     /// Input dialog: enter `text` ("" = cancel).
     void enterText(const QString& text);
-    void settings(std::function<void(app::SettingsDialog&)> edit, bool accept = true);
 
     bool done(int ms = 10000);   ///< wait until every expectation was used
     int pending() const { return static_cast<int>(steps_.size()); }
@@ -124,6 +128,15 @@ void drawDispersed(const Dispersed* d);
 QPushButton* button(QWidget* root, const QString& text);
 QCheckBox* checkBox(QWidget* root, const QString& text);
 QLabel* labelWith(QWidget* root, const QString& text);
+/// The child of `root` of this type under the caption `name` (a pane's fields carry their captions as accessible names).
+template <typename T>
+T* named(QWidget* root, const QString& name) {
+    for (auto* c : root->findChildren<T*>())
+        if (c->accessibleName() == name) return c;
+    return nullptr;
+}
+/// Text into a field as typed and finished (Enter, or leaving the field): a pane takes it then, not letter by letter.
+void type(QLineEdit* field, const QString& text);
 
 }  // namespace slopcap::test
 
@@ -171,7 +184,15 @@ struct MainWindowProbe {
     TipsWindow*& tips{w.tips_};
     MountSection*& mountSection{w.mountSection_};
     devices::FilterWheel*& wheel{w.wheel_};
-    FilterWheelSection*& wheelSection{w.wheelSection_};
+    DeviceRail*& rail{w.rail_};
+    FocuserPane*& focuserPane{w.focuserPane_};
+    MountPane*& mountPane{w.mountPane_};
+    FilterWheelPane*& wheelPane{w.wheelPane_};
+    OptionsPane*& optionsPane{w.optionsPane_};
+    QLabel*& camState{w.camState_};
+    QPushButton*& camDisconnect{w.camDisconnect_};
+    QWidget*& camChoices{w.camChoices_};
+    QWidget*& allControlsBox{w.allControlsBox_};
     QStackedWidget*& left{w.left_};
     QStackedWidget*& right{w.right_};
     preview::HistogramWidget*& histogram{w.histogram_};
@@ -190,7 +211,6 @@ struct MainWindowProbe {
     QButtonGroup*& bits{w.bits_};
     QCheckBox*& highSpeed{w.highSpeed_};
     QComboBox*& readout{w.readout_};
-    QPushButton*& allControlsBtn{w.allControlsBtn_};
     std::map<std::string, QDoubleSpinBox*>& controlBoxes{w.controlBoxes_};
     QComboBox*& limit{w.limit_};
     QPushButton*& folder{w.folder_};
@@ -220,6 +240,9 @@ struct MainWindowProbe {
 
     void updateStats() { w.updateStats(); }
     QString targetName() const { return w.targetName(); }
+    /// The Cameras pane as a user gets to it (the header's pill), and its button with this text pressed (false: it has
+    /// none that shows). The pane is closed again afterwards: the tab's own left column is back.
+    bool cameraPane(const QString& text);
     /// Wait until the preview has shown a frame from the current session.
     bool waitForFrames(int frames = 3, int ms = 15000);
 };

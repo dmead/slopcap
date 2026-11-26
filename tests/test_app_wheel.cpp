@@ -1,6 +1,7 @@
-// The filter wheel: the simulated wheel through the window (the Capture tab's slot buttons, the header's Filter box,
-// names kept per wheel), bad specs, and ZWO's EFW backend against a fake of its SDK (tests/fakes/fake_efw.cpp).
-#include "app/filter_wheel_section.hpp"
+// The filter wheel: the simulated wheel through the window (the rail's Filter wheel pane with its slot buttons and
+// names, the header's Filter box, names kept per wheel), bad specs, and ZWO's EFW backend against a fake of its SDK
+// (tests/fakes/fake_efw.cpp).
+#include "app/filter_wheel_pane.hpp"
 #include "app_harness.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/wheel.hpp"
@@ -9,9 +10,12 @@
 #endif
 
 #include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStackedWidget>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
@@ -37,6 +41,12 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     w.show();
     CHECK_FALSE(p.wheel->ready());
     CHECK(items(p.filter).contains("UV"));   // no wheel: the usual filter list
+    // the wheel is the rail's pane's now, not a section of the Capture tab
+    CHECK_FALSE(labelWith(p.right, "FILTER WHEEL"));
+    w.showPane("wheel");
+    CHECK(p.wheelPane->isVisible());
+    CHECK(button(p.wheelPane, "Connect")->isVisible());
+    CHECK_FALSE(p.rail->connected("wheel"));
 
     w.openWheel("sim:5");
     REQUIRE(p.wheel->ready());
@@ -45,26 +55,48 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     REQUIRE(waitFor([&] { return p.wheel->position() == 0; }, 2000));
     CHECK(items(p.filter) == QStringList{"", "1", "2", "3", "4", "5"});
     CHECK(p.filter->currentText() == "1");
-    REQUIRE(p.wheelSection->slotButton(0));
-    CHECK(p.wheelSection->slotButton(0)->isChecked());
-    CHECK_FALSE(p.wheelSection->slotButton(5));
+    REQUIRE(p.wheelPane->slotButton(0));
+    CHECK(waitFor([&] { return p.wheelPane->slotButton(0)->isVisible(); }, 1000));   // (shown with the next pass of the event loop)
+    CHECK(p.wheelPane->slotButton(0)->isChecked());
+    CHECK_FALSE(p.wheelPane->slotButton(5));
+    CHECK(p.rail->connected("wheel"));
+    CHECK(labelWith(p.wheelPane, "Simulated wheel (5 slots) · 1 in place"));
+    CHECK(named<QLineEdit>(p.wheelPane, "Filter wheel")->text() == "sim:5");   // which wheel, as --wheel named it
 
-    // names, from the dialog; blanks stay numbers
+    // names, typed into the pane's fields, each taken when it's finished; blanks stay numbers
     auto& m = Modals::get();
-    m.enterText("L, R,  , B, Ha");
-    p.wheelSection->editNames();
-    REQUIRE(m.done());
+    m.clear();
+    REQUIRE(p.wheelPane->nameEdit(4));
+    CHECK_FALSE(p.wheelPane->nameEdit(5));
+    CHECK(p.wheelPane->nameEdit(0)->isVisible());
+    CHECK(p.wheelPane->nameEdit(1)->text() == "2");
+    const QStringList typed{"L", "R", "  ", "B", "Ha"};
+    for (int i = 0; i < 5; ++i) type(p.wheelPane->nameEdit(i), typed[i]);
     CHECK(p.wheel->names() == QStringList{"L", "R", "3", "B", "Ha"});
+    CHECK(p.wheelPane->nameEdit(2)->text() == "3");
     CHECK(items(p.filter) == QStringList{"", "L", "R", "3", "B", "Ha"});
     CHECK(p.filter->currentText() == "L");
-    CHECK(p.wheelSection->slotButton(4)->text() == "Ha");
+    CHECK(p.wheelPane->slotButton(4)->text() == "Ha");
     CHECK(p.wheel->slotNamed("ha") == 4);
     CHECK(p.wheel->slotNamed("") == -1);
     CHECK(p.wheel->slotNamed("UV") == -1);
-    m.enterText("");   // cancelled: unchanged
-    p.wheelSection->editNames();
-    REQUIRE(m.done());
-    CHECK(p.wheel->names().size() == 5);
+    // a name left as it was changes nothing; a new one doesn't take the other fields away (the next one may have
+    // just been clicked); one being typed isn't a name yet
+    QSignalSpy renamed(p.wheel, &devices::FilterWheel::namesChanged);
+    auto* second = p.wheelPane->nameEdit(1);
+    type(p.wheelPane->nameEdit(0), "L");
+    CHECK(renamed.count() == 0);
+    p.wheelPane->nameEdit(0)->setText("Lu");
+    CHECK(renamed.count() == 0);
+    CHECK(p.wheel->name(0) == "L");
+    type(p.wheelPane->nameEdit(0), "Lum");
+    CHECK(renamed.count() == 1);
+    CHECK(p.wheelPane->nameEdit(1) == second);
+    CHECK(p.wheelPane->slotButton(0)->text() == "Lum");
+    CHECK(p.filter->currentText() == "Lum");
+    type(p.wheelPane->nameEdit(0), "L");
+    CHECK(p.wheel->names() == QStringList{"L", "R", "3", "B", "Ha"});
+    CHECK(m.takeUnexpected().isEmpty());   // no dialog asked for the names
 
     // the Filter box turns the wheel
     QSignalSpy arrived(p.wheel, &devices::FilterWheel::arrived);
@@ -72,14 +104,14 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     emit p.filter->activated(p.filter->currentIndex());
     CHECK(p.wheel->moving());
     CHECK(p.wheel->target() == 3);
-    CHECK_FALSE(p.wheelSection->slotButton(1)->isEnabled());   // no new moves while it turns
+    CHECK_FALSE(p.wheelPane->slotButton(1)->isEnabled());   // no new moves while it turns
     REQUIRE(waitFor([&] { return arrived.count() == 1; }, 5000));
     CHECK(arrived.at(0).at(0).toInt() == 3);
     CHECK(p.filter->currentText() == "B");
-    CHECK(p.wheelSection->slotButton(3)->isChecked());
-    CHECK(p.wheelSection->slotButton(1)->isEnabled());
+    CHECK(p.wheelPane->slotButton(3)->isChecked());
+    CHECK(p.wheelPane->slotButton(1)->isEnabled());
     // ... and so does a slot button, the long way round
-    p.wheelSection->slotButton(0)->click();
+    p.wheelPane->slotButton(0)->click();
     REQUIRE(waitFor([&] { return arrived.count() == 2; }, 5000));
     CHECK(p.wheel->position() == 0);
     CHECK(p.filter->currentText() == "L");
@@ -90,7 +122,7 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     // Disconnect: the usual list again, and no connecting at the next start
     QSettings().setValue("wheel/autoConnect", true);
     QPushButton* off = nullptr;
-    for (auto* b : p.wheelSection->findChildren<QPushButton*>())
+    for (auto* b : p.wheelPane->findChildren<QPushButton*>())
         if (b->text() == "Disconnect") off = b;
     REQUIRE(off);
     off->click();
@@ -99,13 +131,33 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     CHECK_FALSE(QSettings().value("wheel/autoConnect").toBool());
     // Connect: the remembered spec, and the names kept for that wheel
     QPushButton* on = nullptr;
-    for (auto* b : p.wheelSection->findChildren<QPushButton*>())
+    for (auto* b : p.wheelPane->findChildren<QPushButton*>())
         if (b->text() == "Connect") on = b;
     REQUIRE(on);
     on->click();
     REQUIRE(p.wheel->ready());
     CHECK(p.wheel->names() == QStringList{"L", "R", "3", "B", "Ha"});
+    CHECK(p.wheelPane->nameEdit(4)->text() == "Ha");
     CHECK(QSettings().value("wheel/autoConnect").toBool());
+    // which wheel Connect opens is the pane's field: another one named there
+    off = nullptr;
+    for (auto* b : p.wheelPane->findChildren<QPushButton*>())
+        if (b->text() == "Disconnect") off = b;
+    REQUIRE(off);
+    off->click();
+    type(named<QLineEdit>(p.wheelPane, "Filter wheel"), "sim:3");
+    CHECK(QSettings().value("wheel/spec").toString() == "sim:3");
+    on->click();
+    REQUIRE(p.wheel->ready());
+    CHECK(p.wheel->slotCount() == 3);
+    CHECK(p.wheelPane->slotButton(2));
+    CHECK_FALSE(p.wheelPane->slotButton(3));
+    CHECK_FALSE(p.wheelPane->nameEdit(3));
+    off->click();
+    type(named<QLineEdit>(p.wheelPane, "Filter wheel"), "sim:5");
+    on->click();
+    REQUIRE(p.wheel->ready());
+    CHECK(p.wheel->names() == QStringList{"L", "R", "3", "B", "Ha"});
 
     // the next start connects it by itself
     MainWindow w2;

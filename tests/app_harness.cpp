@@ -135,16 +135,6 @@ void Modals::enterText(const QString& text) {
     });
 }
 
-void Modals::settings(std::function<void(app::SettingsDialog&)> edit, bool accept) {
-    expect("settings", [edit = std::move(edit), accept](QWidget* w) {
-        auto* d = qobject_cast<app::SettingsDialog*>(w);
-        if (!d) return closeIt(w);
-        if (edit) edit(*d);
-        if (accept) d->accept();
-        else d->reject();
-    });
-}
-
 bool Modals::done(int ms) {
     const bool ok = waitFor([this] { return steps_.empty(); }, ms);
     pump(50);
@@ -357,9 +347,25 @@ QLabel* labelWith(QWidget* root, const QString& text) {
     return nullptr;
 }
 
+void type(QLineEdit* field, const QString& text) {
+    field->setText(text);
+    emit field->editingFinished();
+}
+
 }  // namespace slopcap::test
 
 namespace slopcap::app {
+
+bool MainWindowProbe::cameraPane(const QString& text) {
+    cameraPill->click();
+    QCoreApplication::processEvents();   // (what the pane has just listed shows with the next pass of the event loop)
+    auto* pane = rail->pane("cameras");
+    auto* b = rail->open() == "cameras" ? test::button(pane, text) : nullptr;
+    const bool there = b && b->isVisibleTo(pane) && b->isEnabled();
+    if (there) b->click();
+    w.showPane({});
+    return there;
+}
 
 bool MainWindowProbe::waitForFrames(int frames, int ms) {
     int n = 0;

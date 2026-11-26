@@ -37,7 +37,7 @@ struct Site {
 };
 
 /// One of a mount's own settings (OnStep's site, limits, backlash, ...), as the driver reads it from the mount, for
-/// Settings and log... in the mount panel. Values travel as text; a driver writes one with changeSetting().
+/// the rail's Mount pane. Values travel as text; a driver writes one with changeSetting().
 struct MountSetting {
     enum class Kind { Number, Choice, Toggle, Text, Info, Action };
     std::string key;     ///< the driver's name for it ("horizon")

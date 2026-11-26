@@ -1,5 +1,5 @@
 // The slopcap program itself (src/app/main.cpp), run with its command-line options: a recording session with
-// snapshots, one copy sharing while others watch, a focus sweep at start, --help.
+// snapshots, one of the rail's panes open at start, one copy sharing while others watch, a focus sweep at start, --help.
 #include "app_harness.hpp"
 
 #include <QCoreApplication>
@@ -57,6 +57,22 @@ TEST_CASE("program: a camera, recording, a tab, settings changes and snapshots f
     CHECK(r.err.contains("record: start"));
     CHECK(QDir(dir.file("out")).entryList({"*.ser"}).size() == 1);
     CHECK(QDir(dir.file("settings")).exists());
+    CHECK_FALSE(r.out.contains("pane:"));   // no pane of the rail's is open unless asked for
+}
+
+TEST_CASE("program: --pane opens one of the rail's panes at start", "[app][program]") {
+    TempDir dir;
+    const auto r = runProgram({"--settings", dir.file("settings"), "--window", "1300x800", "--mount", "sim", "--pane", "mount", "--screenshot",
+                            dir.file("pane.png"), "--quit-after", "2"});
+    CHECK(r.code == 0);
+    CHECK(r.out.contains("pane: mount"));
+    CHECK(QFile::exists(dir.file("pane.png")));
+    const auto other = runProgram({"--settings", dir.file("settings"), "--tab", "binocular", "--pane", "camera2", "--quit-after", "1"});
+    CHECK(other.code == 0);
+    CHECK(other.out.contains("pane: cameras"));   // (camera and camera2 still name the one pane with both)
+    const auto unknown = runProgram({"--settings", dir.file("settings"), "--pane", "telescope", "--quit-after", "1"});
+    CHECK(unknown.code == 0);
+    CHECK_FALSE(unknown.out.contains("pane:"));
 }
 
 TEST_CASE("program: one copy shares, others watch (--listen, --connect HOST:PORT, HOST and auto)", "[app][program]") {
@@ -99,6 +115,7 @@ TEST_CASE("program: a focus sweep at start, and --help", "[app][program]") {
     const auto help = runProgram({"--help"});
     CHECK(help.code == 0);
     CHECK(help.out.contains("Planetary capture"));
+    CHECK(help.out.contains("--pane"));
     SimServer indi({"indi_simulator_focus"});
     if (!indi.ok) SKIP("indiserver / indi_simulator_focus not installed");
     const QString ser = makeSer(dir.file("venus.ser"));

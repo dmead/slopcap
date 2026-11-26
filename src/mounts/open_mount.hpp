@@ -1,4 +1,4 @@
-// Built-in mount specs (docs/design/mounts.md §3.3), as for cameras: one string names a mount, in Settings and on the
+// Built-in mount specs (docs/design/mounts.md §3.3), as for cameras: one string names a mount, in the Mount pane and on the
 // command line (--mount SPEC).
 //   sim                         a simulated mount
 //   lx200:PORT                  Meade LX200 / Autostar / LX200GPS or OnStep, told apart by asking (lx200-classic:,

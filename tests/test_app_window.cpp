@@ -1,5 +1,5 @@
-// The main window driven as a user would: dialogs and menus, a replayed recording and the fake ZWO / QHY cameras as
-// cameras, the preview, recording, saved settings, full view.
+// The main window driven as a user would: the rail's panes, dialogs and menus, a replayed recording and the fake ZWO /
+// QHY cameras as cameras, the preview, recording, saved settings, full view.
 #include "app/focus_controller.hpp"
 #include "app/focus_views.hpp"
 #include "app/full_view_bar.hpp"
@@ -128,34 +128,49 @@ TEST_CASE("window: settings, modes and dialogs without a camera", "[app]") {
     w.setNamedControl("Record", 1);
     CHECK_FALSE(p.recording);
 
-    // the camera menu lists what there is
-    m.pickMenu("");
+    // the camera pill opens the rail's Cameras pane, whose first block lists what there is
+    auto* camPane = p.rail->pane("cameras");
     p.cameraPill->click();
-    REQUIRE(m.done());
-    CHECK(m.lastSeen().contains("Replay a recording"));
+    CHECK(p.rail->open() == "cameras");
+    CHECK(camPane->isVisible());
+    CHECK(p.camState->text() == "No camera connected");
+    pump(50);   // (the list shows with the next pass of the event loop)
+    CHECK(button(camPane, "Replay a recording")->isVisible());
+    CHECK(button(camPane, "Look again")->isVisible());
 #ifdef SLOPCAP_FAKE_ASI
-    CHECK(m.lastSeen().contains("asi:0"));
+    CHECK(button(camPane, "asi:0")->isVisible());
 #endif
+    CHECK_FALSE(p.camDisconnect->isVisible());
+    CHECK_FALSE(p.allControlsBox->isVisible());
+    CHECK_FALSE(p.rail->connected("cameras"));
+    p.cameraPill->click();   // the pill opens it; it's the rail's entry that closes it
+    CHECK(p.rail->open() == "cameras");
+    w.showPane("");
     // replay a recording: cancelled, then one
     const QString ser = makeSer(dir.file("replay.ser"));
-    m.pickMenu("Replay");
     m.chooseFile("");
-    p.cameraPill->click();
+    REQUIRE(p.cameraPane("Replay"));
     REQUIRE(m.done());
     CHECK_FALSE(p.cam);
-    m.pickMenu("Replay");
     m.chooseFile(ser);
-    p.cameraPill->click();
+    REQUIRE(p.cameraPane("Replay"));
     REQUIRE(m.done());
     REQUIRE(p.cam);
     CHECK(p.cam->info().vendor == "Simulated");
     CHECK(p.cameraPill->text().startsWith("SER replay"));
     CHECK(p.record->isEnabled());
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    CHECK(p.rail->connected("cameras"));
+    // connected: the pane says which, and has Disconnect and every control instead of the list
+    w.showPane("cameras");
+    CHECK(p.camState->text().contains("SER replay"));
+    CHECK(p.camDisconnect->isVisible());
+    CHECK(p.allControlsBox->isVisible());
+    CHECK_FALSE(p.camChoices->isVisible());
+    CHECK_FALSE(p.cameraPane("Replay"));
+    REQUIRE(p.cameraPane("Disconnect"));
     CHECK_FALSE(p.cam);
     CHECK(p.noCamera->isVisible());
+    CHECK_FALSE(p.rail->connected("cameras"));
 
     // cameras that can't be opened
     m.answer(QMessageBox::Ok);
@@ -179,43 +194,61 @@ TEST_CASE("window: settings, modes and dialogs without a camera", "[app]") {
     REQUIRE(m.done());
     CHECK(QDir(p.outDir) == QDir(dir.q()));
 
-    // settings from the header: everything changed
-    m.settings([](SettingsDialog& d) {
-        d.findChild<QLineEdit*>()->setText(" localhost:2 ");
-        d.findChild<QCheckBox*>()->setChecked(false);
-        d.findChild<QSpinBox*>()->setValue(100);
-        d.findChild<QComboBox*>()->setCurrentIndex(1);
-        const auto boxes = d.findChildren<QDoubleSpinBox*>();
-        REQUIRE(boxes.size() == 5);
-        boxes[0]->setValue(8);      // f/8
-        boxes[1]->setValue(1.5);    // µm per step
-        boxes[2]->setValue(4000);   // focal length
-        boxes[3]->setValue(-91);    // latitude unknown: no site
-    });
-    byTip(&w, "Settings")->click();
-    REQUIRE(m.done());
+    // the settings, in the rail's panes instead of the header's and the focuser's dialog: everything changed, each
+    // as it is made
+    CHECK_FALSE(byTip(&w, "Settings"));
+    CHECK_FALSE(byTip(&w, "Focuser settings"));
+    CHECK_FALSE(button(&w, "⚙"));
+    w.showPane("focuser");
+    CHECK(p.focuserPane->isVisible());
+    auto* serverBox = named<QLineEdit>(p.focuserPane, "INDI server");
+    REQUIRE(serverBox);
+    CHECK(serverBox->text() == "localhost:1");   // the panes show what is in force
+    CHECK(named<QSpinBox>(p.focuserPane, "Backlash")->value() == 600);
+    serverBox->setText("localhos");   // a name half typed isn't taken
+    CHECK(p.settings.indiServer == "localhost:1");
+    type(serverBox, " localhost:2 ");
     CHECK(p.settings.indiServer == "localhost:2");
+    CHECK(p.focus->server() == "localhost:2");
+    CHECK(QSettings().value("focuser/server").toString() == "localhost:2");
+    checkBox(p.focuserPane, "Connect at start")->setChecked(false);
     CHECK_FALSE(p.settings.focuserAutoConnect);
+    CHECK_FALSE(QSettings().value("focuser/autoConnect").toBool());
+    named<QSpinBox>(p.focuserPane, "Backlash")->setValue(100);
     CHECK(p.settings.backlash == 100);
-    CHECK_FALSE(p.settings.approachOutward);
-    CHECK(p.settings.focalRatio == 8);
-    CHECK_FALSE(p.settings.latitude);
+    CHECK(p.focus->focuser().backlash() == 100);
     CHECK(QSettings().value("focuser/backlash").toInt() == 100);
+    named<QComboBox>(p.focuserPane, "Final approach")->setCurrentIndex(1);
+    CHECK_FALSE(p.settings.approachOutward);
+    CHECK_FALSE(p.focus->focuser().approachOutward());
+    named<QDoubleSpinBox>(p.focuserPane, "Focuser step")->setValue(1.5);   // µm per step
+    CHECK(p.settings.micronsPerStep == 1.5);
+    CHECK(QSettings().value("optics/micronsPerStep").toDouble() == 1.5);
+    w.showPane("options");
+    CHECK(p.optionsPane->isVisible());
+    CHECK_FALSE(p.focuserPane->isVisible());
+    CHECK(named<QDoubleSpinBox>(p.optionsPane, "Focal ratio")->value() == 10);
+    CHECK(named<QDoubleSpinBox>(p.optionsPane, "Latitude")->value() == 51.5);
+    named<QDoubleSpinBox>(p.optionsPane, "Focal ratio")->setValue(8);   // f/8
+    CHECK(p.settings.focalRatio == 8);
+    CHECK(p.focus->focalRatio() == 8);
+    named<QDoubleSpinBox>(p.optionsPane, "Focal length")->setValue(4000);
+    CHECK(p.settings.focalLengthMm == 4000);
+    CHECK(QSettings().value("optics/focalLengthMm").toDouble() == 4000);
+    named<QDoubleSpinBox>(p.optionsPane, "Latitude")->setValue(-91);   // latitude unknown: no site
+    CHECK_FALSE(p.settings.latitude);
     CHECK_FALSE(QSettings().contains("site/latitude"));
-    // the focuser section's settings: cancelled, nothing changes
-    m.settings(nullptr, false);
-    byTip(&w, "Focuser settings")->click();
-    REQUIRE(m.done());
-    CHECK(p.settings.backlash == 100);
-    // and with a site again
-    m.settings([](SettingsDialog& d) {
-        const auto boxes = d.findChildren<QDoubleSpinBox*>();
-        boxes[3]->setValue(51.5);
-        boxes[4]->setValue(-0.1);
-    });
-    byTip(&w, "Focuser settings")->click();
-    REQUIRE(m.done());
+    // and with a site again: it counts once both are given, and the one given first stays in its box meanwhile
+    named<QDoubleSpinBox>(p.optionsPane, "Longitude")->setValue(-181);
+    named<QDoubleSpinBox>(p.optionsPane, "Latitude")->setValue(51.5);
+    CHECK_FALSE(p.settings.latitude);
+    CHECK(named<QDoubleSpinBox>(p.optionsPane, "Latitude")->value() == 51.5);
+    named<QDoubleSpinBox>(p.optionsPane, "Longitude")->setValue(-0.1);
+    CHECK(p.settings.latitude == 51.5);
     CHECK(p.settings.longitude == -0.1);
+    CHECK(QSettings().value("site/longitude").toDouble() == -0.1);
+    CHECK(p.settings.backlash == 100);   // (the other panes' settings as they were)
+    w.showPane("");
 
     // the focuser's and the mount's Connect try the (absent) server
     for (auto* b : w.findChildren<QPushButton*>())
@@ -336,12 +369,15 @@ TEST_CASE("window: a replayed recording as the camera: preview, controls, record
     CHECK(waitFor([&] { return p.cam->control("Gain") == 300; }, 2000));
     p.exposure->setValue(500);
     CHECK(waitFor([&] { return p.cam->control("Exposure") != 10000; }, 2000));
-    p.allControlsBtn->click();
+    w.showPane("cameras");   // every control the camera has: the rail's Cameras pane
+    CHECK(p.controlBoxes.at("Gain")->isVisible());
+    CHECK(p.controlBoxes.at("Exposure")->isVisible());
     p.controlBoxes.at("Gain")->setValue(123);
     CHECK(p.gain->value() == 123);
     CHECK(waitFor([&] { return p.cam->control("Gain") == 123; }, 2000));
     p.controlBoxes.at("Exposure")->setValue(20000);
     CHECK(p.expValue->text() == "20.0 ms");
+    w.showPane("");
 
     // a recording: start, the badge, stop (Ctrl+R) → the file, renamed to mid-capture, and its sidecar
     p.target->setCurrentText("Saturn");
@@ -406,9 +442,8 @@ TEST_CASE("window: a replayed recording as the camera: preview, controls, record
     // disconnecting or closing while recording asks first
     p.record->click();
     REQUIRE(p.recording);
-    m.pickMenu("Disconnect");
     m.answer(QMessageBox::No);
-    p.cameraPill->click();
+    REQUIRE(p.cameraPane("Disconnect"));
     REQUIRE(m.done());
     CHECK(p.cam);
     CHECK(p.recording);
@@ -416,9 +451,8 @@ TEST_CASE("window: a replayed recording as the camera: preview, controls, record
     w.close();
     REQUIRE(m.done());
     CHECK(w.isVisible());
-    m.pickMenu("Disconnect");
     m.answer(QMessageBox::Yes);
-    p.cameraPill->click();
+    REQUIRE(p.cameraPane("Disconnect"));
     REQUIRE(m.done());
     CHECK_FALSE(p.cam);
     w.connectCamera("sim-loop:" + ser);
@@ -663,6 +697,7 @@ TEST_CASE("window: full view", "[app]") {
     REQUIRE(p.fullView);
     CHECK(p.mode == MainWindow::Capture);
     CHECK_FALSE(p.cameraPill->isVisible());
+    CHECK_FALSE(p.rail->isVisible());
     CHECK(p.fullBar->isVisible());
     // the bar's controls work like the sidebar's
     p.fullBar->gain->setValue(250);
@@ -689,6 +724,7 @@ TEST_CASE("window: full view", "[app]") {
     p.fullBar->exit->click();
     CHECK_FALSE(p.fullView);
     CHECK(p.cameraPill->isVisible());
+    CHECK(p.rail->isVisible());
     // the keys: F11 toggles, Esc leaves; the toolbar button leaves too
     press(w, Qt::Key_F11, Qt::NoModifier, [&] { w.setFullView(true); });
     CHECK(p.fullView);
@@ -765,17 +801,13 @@ TEST_CASE("window: a ZWO camera (fake SDK): gain presets, controls, formats, sav
     REQUIRE(p.waitForFrames(2));
 
     // disconnecting keeps the camera's format and controls; connecting again restores them
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("Disconnect"));
     const QString key = "cameras/ZWO-ZWO_ASI585MC-a0a1a2a3a4a5a6a7/";
     CHECK(QSettings().value(key + "bits").toInt() == 16);
     CHECK(QSettings().value(key + "readout").toInt() == 1);
     CHECK(QSettings().value(key + "controls/WB_R").toInt() == 60);
     f.control("WB_R")->value = 52;
-    m.pickMenu("asi:0");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("asi:0"));
     REQUIRE(p.cam);
     CHECK(p.cam->bitDepth() == 16);
     CHECK(p.cam->roi().width == 320);
@@ -785,18 +817,14 @@ TEST_CASE("window: a ZWO camera (fake SDK): gain presets, controls, formats, sav
     CHECK(f.width == 640);
 
     // a saved format the camera refuses, and a control it doesn't have
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("Disconnect"));
     QSettings().setValue(key + "roi", QRect(0, 0, 100, 100));
     QSettings().setValue(key + "controls/Bogus", 1);
     w.connectCamera("asi");
     CHECK(p.fMessage->text().contains("Saved format not accepted"));
 
     // the camera won't start: no session, so controls go to it directly (and its errors show)
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("Disconnect"));
     f.fail["ASIStartVideoCapture"] = 1;
     m.answer(QMessageBox::Ok);
     w.connectCamera("asi");
@@ -808,9 +836,7 @@ TEST_CASE("window: a ZWO camera (fake SDK): gain presets, controls, formats, sav
     w.setNamedControl("Gain", 100000);
     CHECK(p.fMessage->text().contains("out of range"));
     f.fail.clear();
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("Disconnect"));
 
     // the camera won't open
     f.fail["ASIOpenCamera"] = 2;
@@ -826,9 +852,7 @@ TEST_CASE("window: a ZWO camera (fake SDK): gain presets, controls, formats, sav
     CHECK_FALSE(p.exposure->isEnabled());
     w.printSummary();
     w.stopCapture();
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("Disconnect"));
 
 #ifdef SLOPCAP_FAKE_QHY
     // a QHY camera with three read modes: a list instead of the switch

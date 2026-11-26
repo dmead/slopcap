@@ -1,15 +1,15 @@
 // The application's panels on their own: charts and histograms painted with and without data, the focus and mount
-// panels with nothing connected, the settings dialog's round trip, the theme's building blocks, the session log.
+// panels with nothing connected, the settings panes' round trip, the theme's building blocks, the session log.
 #include "app/adc_panel.hpp"
 #include "app/binocular_panel.hpp"
 #include "app/collimation_panel.hpp"
+#include "app/device_panes.hpp"
 #include "app/focus_controller.hpp"
 #include "app/focus_views.hpp"
+#include "app/mount_pane.hpp"
 #include "app/mount_section.hpp"
-#include "app/mount_settings_dialog.hpp"
 #include "app/raw_histogram.hpp"
 #include "app/session_log.hpp"
-#include "app/settings_dialog.hpp"
 #include "app/theme.hpp"
 #include "app/tips_window.hpp"
 #include "app_harness.hpp"
@@ -23,8 +23,12 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QDoubleSpinBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QSignalSpy>
+#include <QSpinBox>
 #include <QStandardPaths>
 
 #include <catch2/catch_test_macros.hpp>
@@ -193,8 +197,12 @@ TEST_CASE("panels: an OnStep's own settings and the mount's log", "[app][panels]
         return std::make_unique<mounts::OnStepDriver>(std::vector<mounts::TransportFactory>{fakeLink(fake.device(), std::make_shared<LinkState>())});
     });
     REQUIRE(waitFor([&] { return mount.ready() && mount.hasSettings(); }, 5000));
-    REQUIRE(button(&ms, "Settings and log…"));
-    auto* d = ms.openSettings();
+    // its own settings and the log aren't a window of the mount panel's any more: the rail's Mount pane has them
+    CHECK_FALSE(button(&ms, "Settings and log"));
+    MountPane pane(mount, fc);
+    pane.resize(380, 800);
+    pane.show();
+    auto* d = &pane;
     REQUIRE(waitFor([&] { return !d->valueOf("horizon").isEmpty(); }, 5000));
     CHECK(d->valueOf("horizon") == "-10");
     CHECK(d->valueOf("pierSide") == "E");
@@ -204,7 +212,7 @@ TEST_CASE("panels: an OnStep's own settings and the mount's log", "[app][panels]
     // only what was changed is written, and it's read back
     d->edit("horizon", "5");
     d->edit("buzzer", "0");
-    d->apply();
+    d->applyOwn();
     auto fakeSays = [&](auto f) {
         std::lock_guard lock(fake.m);
         return f();
@@ -213,17 +221,28 @@ TEST_CASE("panels: an OnStep's own settings and the mount's log", "[app][panels]
     CHECK(waitFor([&] { return d->valueOf("horizon") == "5" && d->valueOf("buzzer") == "0"; }, 5000));
     CHECK(fakeSays([&] { return fake.overhead == 80 && fake.autoFlip && fake.pierSide == 'E' && fake.backlashDec == 70; }));
 
-    // the log has the commands; an error goes to the log and shows in red in the panel until the log is opened
+    // the log has the commands; an error goes to the log and shows in red in the panel, with a button to the log,
+    // until the log is looked at
+    QSignalSpy seen(d, &MountPane::logShown);
     d->showLog();
+    CHECK(d->part() == MountPane::Log);
+    CHECK(seen.count() == 1);
     CHECK(waitFor([&] { return d->logText().contains(":Sh+05#  < 1"); }, 3000));
     CHECK(d->logText().contains(":GU#"));         // read for the settings: shown
     CHECK_FALSE(d->logText().contains(":GDH#"));  // only the worker's polls read Dec: hidden
-    d->close();
+    d->showPart(MountPane::OwnSettings);
+    CHECK_FALSE(button(&ms, "Log")->isVisibleTo(&ms));   // nothing went wrong yet
     mount.changeSetting("utcOffset", "+5:20");
     CHECK(waitFor([&] { return labelWith(&ms, "like +05:00") != nullptr; }, 3000));
     CHECK(waitFor([&] { return d->logText().contains("!! a UTC offset is like +05:00"); }, 3000));
-    ms.openSettings(true);
-    CHECK_FALSE(labelWith(&ms, "like +05:00")->isVisible());
+    CHECK(labelWith(&ms, "like +05:00")->isVisibleTo(&ms));
+    QSignalSpy toLog(&ms, &MountSection::logRequested);
+    REQUIRE(button(&ms, "Log")->isVisibleTo(&ms));
+    button(&ms, "Log")->click();
+    CHECK(toLog.count() == 1);
+    CHECK_FALSE(labelWith(&ms, "like +05:00")->isVisibleTo(&ms));
+    CHECK_FALSE(button(&ms, "Log")->isVisibleTo(&ms));
+    d->showLog();
 
     // the log's filters and Clear
     auto box = [&](const QString& text) -> QCheckBox* {
@@ -287,14 +306,15 @@ TEST_CASE("panels: the same mount panel for every mount, and what only some have
                 for (int i = 0; i < c->count(); ++i) out << c->itemText(i);
         return out;
     };
-    // the core: where it points, the pad, its speeds and pulses, Settings and log...
+    // the core: where it points, the pad, its speeds and pulses (its settings and log: the rail's Mount pane)
     auto core = [&](MountSection& ms) {
         CHECK(labelWith(&ms, "RA ") != nullptr);
-        for (const char* b : {"N", "E", "W", "S", "Stop", "Settings and log…"}) {
+        for (const char* b : {"N", "E", "W", "S", "Stop"}) {
             CAPTURE(b);
             CHECK(shown(button(&ms, b), &ms));
             CHECK(button(&ms, b)->isEnabled());
         }
+        CHECK_FALSE(button(&ms, "Settings and log"));
         int combos = 0;
         for (auto* c : ms.findChildren<QComboBox*>())
             if (c->accessibleName() == "Mount speed") {
@@ -379,7 +399,7 @@ TEST_CASE("panels: the same mount panel for every mount, and what only some have
     }
 }
 
-TEST_CASE("panels: settings dialog round trip", "[app][panels]") {
+TEST_CASE("panels: the settings panes' round trip", "[app][panels]") {
     Settings s;
     s.indiServer = "mount.lan:7624";
     s.focuserAutoConnect = false;
@@ -390,8 +410,25 @@ TEST_CASE("panels: settings dialog round trip", "[app][panels]") {
     s.focalLengthMm = 2800;
     s.latitude = -33.9;
     s.longitude = 151.2;
-    SettingsDialog d(s);
-    const Settings back = d.settings();
+    s.mountSpec = "lx200:/dev/ttyUSB7";
+    s.mountAutoConnect = true;
+    FocusController fc;
+    devices::Mount mount(fc.indi());
+    FocuserPane focuserPane(fc);
+    MountPane mountPane(mount, fc);
+    OptionsPane optionsPane;
+    QSignalSpy e1(&focuserPane, &FocuserPane::edited), e2(&mountPane, &MountPane::edited), e3(&optionsPane, &OptionsPane::edited);
+    focuserPane.setFrom(s);
+    mountPane.setFrom(s);
+    optionsPane.setFrom(s);
+    CHECK(e1.count() + e2.count() + e3.count() == 0);   // showing what is in force isn't a change
+    Settings back;   // each pane writes its own fields, and between them all of them
+    focuserPane.writeTo(back);
+    mountPane.writeTo(back);
+    optionsPane.writeTo(back);
+    CHECK(back == s);
+    CHECK(back.mountSpec == "lx200:/dev/ttyUSB7");
+    CHECK(back.mountAutoConnect);
     CHECK(back.indiServer == s.indiServer);
     CHECK(back.focuserAutoConnect == s.focuserAutoConnect);
     CHECK(back.backlash == 250);
@@ -401,8 +438,47 @@ TEST_CASE("panels: settings dialog round trip", "[app][panels]") {
     CHECK(back.focalLengthMm == 2800);
     CHECK(back.latitude == -33.9);
     CHECK(back.longitude == 151.2);
-    SettingsDialog unset(Settings{});
-    CHECK_FALSE(unset.settings().latitude);
+    OptionsPane unset;
+    unset.setFrom(Settings{});
+    Settings none = s;
+    unset.writeTo(none);
+    CHECK_FALSE(none.latitude);
+    CHECK_FALSE(none.longitude);
+    CHECK(none.focalRatio == 0);
+    // a field changed says so, once it's finished; a name being typed doesn't
+    named<QSpinBox>(&focuserPane, "Backlash")->setValue(300);
+    CHECK(e1.count() == 1);
+    named<QLineEdit>(&focuserPane, "INDI server")->setText("mount.la");
+    CHECK(e1.count() == 1);
+    type(named<QLineEdit>(&focuserPane, "INDI server"), " scope.lan:7624 ");
+    CHECK(e1.count() == 2);
+    focuserPane.writeTo(back);
+    CHECK(back.indiServer == "scope.lan:7624");
+    CHECK(back.backlash == 300);
+    named<QLineEdit>(&mountPane, "Mount driver")->setText("si");
+    CHECK(e2.count() == 0);
+    type(named<QLineEdit>(&mountPane, "Mount driver"), "sim");
+    CHECK(e2.count() == 1);
+    named<QDoubleSpinBox>(&optionsPane, "Focal length")->setValue(3000);
+    CHECK(e3.count() == 1);
+    // a value kept more exactly than its box shows isn't changed by another field's change
+    Settings exact = s;
+    exact.latitude = -33.912345678;
+    optionsPane.setFrom(exact);
+    Settings again = exact;
+    optionsPane.writeTo(again);
+    CHECK(again == exact);
+    // one coordinate isn't a site yet, and stays in its box while the other is given
+    unset.setFrom(Settings{});
+    named<QDoubleSpinBox>(&unset, "Latitude")->setValue(40);
+    unset.writeTo(none);
+    CHECK_FALSE(none.latitude);
+    unset.setFrom(none);
+    CHECK(named<QDoubleSpinBox>(&unset, "Latitude")->value() == 40);
+    named<QDoubleSpinBox>(&unset, "Longitude")->setValue(-3.5);
+    unset.writeTo(none);
+    CHECK(none.latitude == 40);
+    CHECK(none.longitude == -3.5);
 }
 
 TEST_CASE("panels: the theme's building blocks and the session log", "[app][panels]") {

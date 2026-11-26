@@ -1,4 +1,4 @@
-// What the built-in mount drivers said and heard, kept in memory for Settings and log... in the mount panel, whatever
+// What the built-in mount drivers said and heard, kept in memory for the log in the rail's Mount pane, whatever
 // the log level: every command and its reply (CommandChannel), and every error, fault and note (MountWorker). The
 // last kMax entries; thread-safe.
 #pragma once

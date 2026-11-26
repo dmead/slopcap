@@ -26,7 +26,7 @@ asks the first time you share; choose *Private networks*. See [Remote viewing](r
 does it by hand.
 
 **The focuser** goes through INDI, which is Linux and macOS software. On Windows, SlopCap can use an INDI server
-running on another computer (Settings → INDI server). **The mount** can too, or SlopCap drives it itself over its COM
+running on another computer (the rail's Focuser pane → INDI server). **The mount** can too, or SlopCap drives it itself over its COM
 port or the network (see [the mount](user-guide.md#9-the-mount-optional) in the user guide).
 
 ## Linux (Ubuntu)
@@ -81,7 +81,7 @@ camera list.
 
 **The focuser** goes through INDI. There's no ready-made INDI package for macOS, so INDI is built from source once
 with `tools/macos-indi.sh` from the SlopCap source (it installs into `~/indi`), or SlopCap uses an INDI server on
-another computer (Settings → INDI server). For a Gemini EAF on this Mac:
+another computer (the rail's Focuser pane → INDI server). For a Gemini EAF on this Mac:
 
 ```bash
 PATH=~/indi/bin:$PATH indiserver indi_myfocuserpro2_focus

@@ -1,5 +1,7 @@
-// SlopCap's main window, laid out as the "SlopCap UI" design canvas: a header (modes, target, filter, camera,
-// settings), three columns whose side panels change with the mode, and a status footer.
+// SlopCap's main window, laid out as the "SlopCap UI" design canvas: a header (modes, target, filter, camera), the
+// device rail down the left edge (app/device_rail.hpp: a pane per device with its connection and all its settings,
+// and Options; an open pane takes the left column's place), three columns whose side panels change with the mode, and
+// a status footer.
 //   Capture    camera + capture settings | live preview with toolbar and histogram | target, focuser, mount, raw histogram
 //   Focus      sweep settings | per-channel focus curves | best focus per channel, strategy, go to
 //   Collimate  method | live preview with ring/shadow overlay | offset readouts
@@ -8,7 +10,7 @@
 //   Align, Sequence: in the design, not built yet (shown disabled)
 #pragma once
 
-#include "app/settings_dialog.hpp"
+#include "app/settings.hpp"
 #include "camera/camera.hpp"
 #include "pipeline/capture_session.hpp"
 #include "preview/latest_frame.hpp"
@@ -63,14 +65,18 @@ class AdcPanel;
 class BinocularPanel;
 class TipsWindow;
 class CollimationPanel;
+class DeviceRail;
+class FilterWheelPane;
 class FocusChartPanel;
 class FocusController;
 class FocusCurveInset;
 class FocusResultsPanel;
-class FilterWheelSection;
+class FocuserPane;
 class FullViewBar;
 class LiveInset;
+class MountPane;
 class MountSection;
+class OptionsPane;
 class RawHistogramSection;
 class SweepPanel;
 
@@ -88,6 +94,9 @@ public:
     void stopCapture() { stopSession(); }
     void printSummary() const;                   ///< status to stdout (smoke tests)
     void showTab(const QString& name);           ///< capture / focus / collimate / adc / binocular
+    /// Open one of the rail's panes: cameras, wheel, focuser, mount or options; empty: close the open one.
+    /// mount:settings and mount:log open the Mount pane at that part.
+    void showPane(const QString& name);
     /// What each screen is for (app/tips_window.hpp), at `screen`'s part (showTab's names; empty: the screen showing).
     void showTips(const QString& screen = {});
     void showTipsAtStart();                      ///< the same, unless "Don't show again" was ticked
@@ -125,7 +134,13 @@ private:
     QWidget* withFocuser(QWidget* column);       ///< a side column with the focuser controls under it
     void updateCurveInset();                     ///< the sweep's curves over the preview: when, and where
     QWidget* buildPreviewPage();
-    void showCameraMenu();
+    QWidget* buildCameraPane();                  ///< the rail's Cameras pane: the first camera's block, then the second's
+    void buildRail();                            ///< the rail and its panes
+    void refreshCameraList();                    ///< the Cameras pane's list of what is plugged in
+    void updateCameraPane();
+    void updateRail();                           ///< the rail's dots: what is connected
+    void updateColumns();                        ///< which of the rail, a pane and the side columns show
+    void changeSettings(const Settings& s);      ///< a pane's field was changed: apply and save, if it differs
     void populateCameraUi();
     void populateControls();
     void disconnectCamera();
@@ -154,6 +169,7 @@ private:
     QString cameraKey() const;
     void message(const QString& text);
     void applySettings(const Settings& s);
+    void showSettings();                         ///< settings_ into the panes' fields
     // remote
     void showRemoteMenu();
     void ensureDiscovery();
@@ -183,7 +199,6 @@ private:
     devices::Mount* mount_ = nullptr;
     MountSection* mountSection_ = nullptr;
     devices::FilterWheel* wheel_ = nullptr;
-    FilterWheelSection* wheelSection_ = nullptr;
     RawHistogramSection* rawHist_ = nullptr;
     // Updates that follow the frames run on shown ones (one window composite per frame), at most this often:
     // the readout histogram 10 a second; the live focus score off the Focus tab and outside sweeps (the readouts, the
@@ -239,6 +254,18 @@ private:
     QPushButton* remotePill_ = nullptr;
     QLabel* headerInfo_ = nullptr;
 
+    // the rail and its panes
+    DeviceRail* rail_ = nullptr;
+    FocuserPane* focuserPane_ = nullptr;
+    MountPane* mountPane_ = nullptr;
+    FilterWheelPane* wheelPane_ = nullptr;
+    OptionsPane* optionsPane_ = nullptr;
+    QLabel* camState_ = nullptr;
+    QPushButton* camDisconnect_ = nullptr;
+    QWidget* camChoices_ = nullptr;         ///< without a camera: the ones plugged in, and replaying a recording
+    QVBoxLayout* camList_ = nullptr;
+    QWidget* allControlsBox_ = nullptr;
+
     // columns
     QStackedWidget* left_ = nullptr;
     QStackedWidget* centre_ = nullptr;
@@ -274,8 +301,7 @@ private:
     QButtonGroup* bits_ = nullptr;
     QCheckBox* highSpeed_ = nullptr;
     QComboBox* readout_ = nullptr;
-    QPushButton* allControlsBtn_ = nullptr;
-    QFrame* allControls_ = nullptr;
+    QFrame* allControls_ = nullptr;         ///< (in the Cameras pane)
     QFormLayout* controlsForm_ = nullptr;
     std::map<std::string, QDoubleSpinBox*> controlBoxes_;
     QComboBox* limit_ = nullptr;

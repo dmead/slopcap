@@ -162,18 +162,15 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
     CHECK(waitFor([&] { return !focuser.moving() && std::abs(focuser.position() - 5000) < 40; }, 30000));
     // with no optics set, the verdict asks for them; with them, it judges
     CHECK(labelWith(rp, "Set the focal ratio"));
-    m.settings([](SettingsDialog& d) {
-        const auto boxes = d.findChildren<QDoubleSpinBox*>();
-        boxes[0]->setValue(10);   // f/10
-        boxes[1]->setValue(4);    // 4 µm per step: the zone is ±34 steps
-    });
-    button(section, "⚙")->click();
-    REQUIRE(m.done());
+    CHECK_FALSE(button(section, "⚙"));   // no settings button here: the rail's panes have them
+    w.showPane("options");
+    named<QDoubleSpinBox>(p.optionsPane, "Focal ratio")->setValue(10);   // f/10
+    CHECK_FALSE(p.focus->criticalZoneSteps());
+    w.showPane("focuser");
+    named<QDoubleSpinBox>(p.focuserPane, "Focuser step")->setValue(4);   // 4 µm per step: the zone is ±34 steps
     CHECK(p.focus->criticalZoneSteps());
     CHECK((labelWith(rp, "can't all be sharp") || labelWith(rp, "All three can be sharp")));
-    m.settings([](SettingsDialog& d) { d.findChildren<QDoubleSpinBox*>()[1]->setValue(0.5); });   // a wide zone
-    button(section, "⚙")->click();
-    REQUIRE(m.done());
+    named<QDoubleSpinBox>(p.focuserPane, "Focuser step")->setValue(0.5);   // a wide zone
     CHECK(labelWith(rp, "All three can be sharp"));
     p.chartPanel->grab();
 
@@ -193,13 +190,15 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
     CHECK(labelWith(sp, "Range too small"));
 
     // inward approach, a server named differently (reconnects), and a sweep asked for at start (--sweep)
-    m.settings([&](SettingsDialog& d) {
-        d.findChild<QLineEdit*>()->setText(QString("127.0.0.1:%1").arg(server.port));
-        d.findChild<QComboBox*>()->setCurrentIndex(1);
-    });
-    button(section, "⚙")->click();
-    REQUIRE(m.done());
+    named<QComboBox>(p.focuserPane, "Final approach")->setCurrentIndex(1);
+    CHECK_FALSE(focuser.approachOutward());
+    CHECK(labelWith(p.focuserPane, "Connected · "));
+    CHECK(p.rail->connected("focuser"));
+    CHECK(p.rail->connected("mount"));
+    type(named<QLineEdit>(p.focuserPane, "INDI server"), QString("127.0.0.1:%1").arg(server.port));
+    CHECK(p.focus->server() == QString("127.0.0.1:%1").arg(server.port));
     REQUIRE(waitFor([&] { return focuser.ready(); }, 15000));
+    w.showPane("");
     checkBox(sp, "Fourier")->setChecked(false);
     w.startFocuser(QString("127.0.0.1:%1").arg(server.port), true, 60, 30, 5);
     REQUIRE(waitFor([&] { return p.focus->sweeping(); }, 20000));

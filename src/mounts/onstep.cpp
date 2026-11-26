@@ -303,7 +303,7 @@ void OnStepDriver::checkClock(MountInfo& info) {
     const std::string way = diff > 0 ? "ahead of" : "behind";
     if (std::abs(std::abs(diff) - 3600) < 300)
         info.notes.push_back("The mount's clock is an hour " + way + " this computer's. Its UTC offset is " + trim(*off) +
-                             ": daylight saving? Gotos land about 15 degrees off until it's put right (Mount > Settings and log: Set date, time and UTC offset from this computer)");
+                             ": daylight saving? Gotos land about 15 degrees off until it's put right (the Mount pane's Settings: Set date, time and UTC offset from this computer)");
     else {
         const long s = std::lround(std::abs(diff));
         char buf[64];
@@ -322,7 +322,7 @@ void OnStepDriver::checkSite(MountInfo& info) {
     const double east = -*lo;   // OnStep's longitude is west positive
     const double dLon = std::remainder(east - site_->longitude, 360.0) * std::cos(*la * 3.14159265358979 / 180);
     if (std::abs(*la - site_->latitude) < 0.1 && std::abs(dLon) < 0.1) return;
-    info.notes.push_back("The mount's site (" + dms(*la, 'N', 'S') + " " + dms(east, 'E', 'W') + ") isn't the one in Settings (" +
+    info.notes.push_back("The mount's site (" + dms(*la, 'N', 'S') + " " + dms(east, 'E', 'W') + ") isn't the one in Options (" +
                          dms(site_->latitude, 'N', 'S') + " " + dms(site_->longitude, 'E', 'W') +
                          "): the mount's own is what its gotos and limits use");
 }

@@ -115,7 +115,7 @@ MountInfo SkyWatcherDriver::connect() {
 
     MountInfo info;
     info.backend = "skywatcher";
-    info.model = "Sky-Watcher motor controller " + version + (site_ ? "" : " (no site in Settings: no coordinates or gotos)");
+    info.model = "Sky-Watcher motor controller " + version + (site_ ? "" : " (no site in Options: no coordinates or gotos)");
     info.rates = {"0.5\xC3\x97", "1\xC3\x97", "8\xC3\x97", "32\xC3\x97", "128\xC3\x97", "400\xC3\x97", "800\xC3\x97"};   // kRates
 
     info.caps.park = info.caps.unpark = info.caps.tracking = true;
@@ -246,7 +246,7 @@ void SkyWatcherDriver::slewTo(double ra, double dec) {
     if (parked_) throw MountError("the mount is parked: unpark it first");
     double a1 = 0, a2 = 0;
     if (!haDecToAxes(ra, dec, a1, a2))
-        throw MountError("set the site in Settings first: on its own motors the mount can't know where anything is without it");
+        throw MountError("set the site in Options first: on its own motors the mount can't know where anything is without it");
     targetRa_ = ra, targetDec_ = dec;
     gotoPasses_ = 2;
     parking_ = false;
@@ -312,7 +312,7 @@ void SkyWatcherDriver::unpark() {
 }
 
 void SkyWatcherDriver::sync(double ra, double dec) {
-    if (!site_) throw MountError("set the site in Settings first");
+    if (!site_) throw MountError("set the site in Options first");
     const bool south = site_->latitude < 0;
     double ha = 0, d = 0;
     axesToHaDec(south ? -angle(1) : angle(1), angle(2), ha, d);

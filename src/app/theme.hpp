@@ -1,7 +1,7 @@
 // SlopCap's look, from the "SlopCap UI" design canvas: a dark ground, one amber accent, IBM Plex Sans / Mono, and
 // colour-blind-safe channel markers (R circle + dashed, G square + solid, B triangle + dotted).
 // Widgets opt into variants with dynamic properties that the style sheet matches:
-//   QPushButton[variant="accent" | "record" | "stop" | "ghost" | "segment"]
+//   QPushButton[variant="accent" | "record" | "stop" | "ghost" | "segment" | "rail"]
 //   QLabel[role="section" | "muted" | "dim" | "mono" | "monoLarge" | "value"]
 //   QFrame[role="card" | "panel" | "header" | "footer" | "note" | "good" | "warn"]
 #pragma once

@@ -88,7 +88,7 @@ TEST_CASE("ADC panel: readings, guidance and what the air does", "[app][adc]") {
 
     // the image scale and the altitude
     panel.setContext(std::nullopt, std::nullopt);
-    CHECK(labelWith(panel.right(), "Settings → Site"));
+    CHECK(labelWith(panel.right(), "Options → Site"));
     CHECK(labelWith(panel.right(), "gives arcseconds"));
     panel.setContext(0.25, AdcPanel::Altitude{30, "Jupiter"});
     CHECK(labelWith(panel.right(), "Jupiter is 30° up: the air lifts blue 1.30″ above red."));
@@ -157,11 +157,9 @@ TEST_CASE("ADC mode in the window: the fake camera's red and blue moved by the t
     // a target that isn't a planet, no mount: no altitude
     p.target->setCurrentText("Star");
     p.updateStats();
-    CHECK(labelWith(p.adc->right(), "Settings → Site"));
+    CHECK(labelWith(p.adc->right(), "Options → Site"));
     // disconnecting forgets the readings
-    m.pickMenu("Disconnect");
-    p.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(p.cameraPane("Disconnect"));
     CHECK_FALSE(p.adc->residual());
     w.close();
     CHECK(m.takeUnexpected().join("; ").toStdString() == "");

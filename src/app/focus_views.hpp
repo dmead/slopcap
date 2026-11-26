@@ -74,7 +74,6 @@ public:
 
 signals:
     void openFocusMode();
-    void openSettings();
     void presetClicked(int id);   ///< 0 coarse, 1 fine
     void runClicked();            ///< Run sweep, or Stop sweep while one runs
 

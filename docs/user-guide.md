@@ -11,7 +11,12 @@ section 9).
 
 - **Top bar:** the mode tabs (**Capture**, **Focus**, **Collimate**, **ADC**, **Binocular**; *Align* and *Sequence* aren't finished yet), the
   **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md), the
-  **camera pill** (which camera is connected; click it to connect or disconnect), and the gear for Settings.
+  **camera pill** (which camera is connected; click it for the Cameras pane).
+- **Far left: the rail.** One entry per kind of device, **Cameras**, **Filter wheel**, **Focuser** and **Mount**,
+  each with a dot that is green while it's connected (Cameras: the first camera), and **Options** at the foot. Click one and its pane
+  opens beside the rail, in the left column's place, with that device's connection and all of its settings; click it
+  again and the pane closes. There are no settings windows: what you change in a pane counts at once (a typed field
+  when you press Enter or leave it) and is remembered.
 - **Left: the camera.** Gain and exposure, region of interest (ROI), 8 or 16 bit, readout mode, and the capture
   options with the big **Record** button at the bottom.
 - **Middle: the live view.** The toolbar above it sets the zoom (Fit, 100 %, 200 %), the stretch (Linear or Auto),
@@ -28,11 +33,14 @@ again, at that tab's part.
 
 ## 1. Connect the camera
 
-Click the camera pill at the top right. The list shows every camera that's plugged in, by maker (`asi:0 ASI585MC`,
-`qhy:0 QHY533M …`, `playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`). Pick yours. SlopCap remembers the camera
-and its settings for next time.
+Click **Cameras** in the rail on the left (or the camera pill at the top right). Its first block, **Camera 1 ·
+capture**, lists every camera that's plugged in, by maker (`asi:0 ASI585MC`, `qhy:0 QHY533M …`, `playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`).
+Click yours; **Look again** lists them afresh after you plug one in. SlopCap remembers the camera and its settings
+for next time. Connected, the block says which camera it is and has **Disconnect** and all of its controls. Under it,
+**Camera 2 · binocular** is for an optional second camera (section 6). Click **Cameras** again to close the pane and
+have the Capture tab's column back.
 
-No camera to hand? **Replay a recording…** in the same menu plays an existing `.ser` file as if it were a camera,
+No camera to hand? **Replay a recording…** in the same pane plays an existing `.ser` file as if it were a camera,
 in real time. Everything below works on a replay, which is a good way to learn SlopCap indoors.
 
 ## 2. Get a good image
@@ -47,7 +55,8 @@ in real time. Everything below works on a replay, which is a good way to learn S
   onto it.
 - **8-bit or 16-bit:** 8-bit is faster and is fine for planets; 16-bit keeps the camera's full range (the Moon, the
   Sun, faint moons).
-- **All controls…** has the rest: white balance, USB traffic, offset, and whatever else the camera offers.
+- **All controls**, in the rail's Cameras pane, has the rest: white balance, USB traffic, offset, and whatever else
+  the camera offers.
 
 Watch the histogram: the **clipped %** figure under it should be zero or close to it on the bright parts of the planet.
 The live view's stretch doesn't change the recording; it's only for your eyes.
@@ -71,9 +80,10 @@ Do this on a bright star, before focusing, whenever the telescope has been moved
 With an electronic focuser, SlopCap finds the best focus for each colour separately: on a colour camera the red,
 green and blue images don't come to focus at exactly the same place, and SlopCap tells you by how much.
 
-1. **Connect the focuser:** the Focuser panel's **Connect** uses the INDI server in Settings (normally
-   `localhost:7624`). In Settings, set the focuser's **backlash** (about 600 steps for a Gemini EAF) and the direction
-   every move should finish in, so that the final approach always takes up the slack the same way. The first move
+1. **Connect the focuser:** **Focuser** in the rail has the INDI server (normally `localhost:7624`), **Connect** and
+   **Connect at start**; the Focuser panel's own **Connect** does the same. In that pane, set the focuser's
+   **backlash** (about 600 steps for a Gemini EAF) and the direction every move should finish in, so that the final
+   approach always takes up the slack the same way. The first move
    after connecting overshoots even toward that direction, since which way the gears sit isn't known yet. If the
    focuser's USB drops out, SlopCap reconnects it by itself once it's back.
 2. **Watch the live sharpness bars** (R, G, B) while you nudge the focuser with the ± step buttons; the tick on each
@@ -100,7 +110,8 @@ with the box focus is scored in (**Target** / **Frame**); double-click it for th
 while a sweep runs (and after it), its curves show small in a corner of the preview on the other tabs: click them for
 the Focus tab, or × to hide them until the next sweep.
 
-With the focal ratio and the focuser's microns per step entered in Settings → Optics, the chart also shows the
+With the focal ratio (the rail's **Options → Optics**) and the focuser's microns per step (**Focuser → Step size**)
+entered, the chart also shows the
 critical focus zone: how far you can be from perfect focus before it shows. Each sweep's numbers are saved as a CSV
 file in the recording folder.
 
@@ -123,10 +134,10 @@ The status line says what to do next. **Under-corrected** means spread the lever
 red and blue have crossed, so close them a little. **The ADC is turned** means what's left points across the dashed
 line, so rotate the ADC itself, not the levers. Correct again every half hour or so as the planet climbs or sinks.
 
-With **Settings → Site** and a planet in **Target** (or a connected mount), the tab also shows how much dispersion the
-air causes at the planet's altitude right now. With **Settings → Optics → Focal length**, it shows the readings in
+With **Options → Site** and a planet in **Target** (or a connected mount), the tab also shows how much dispersion the
+air causes at the planet's altitude right now. With **Options → Optics → Focal length**, it shows the readings in
 arcseconds as well as pixels. Uncorrected, the measured dispersion should come close to that figure; well over it
-usually means the focal length in Settings is wrong.
+usually means the focal length in Options is wrong.
 
 ## 6. A live stack, and two cameras on a binocular (Binocular tab)
 
@@ -142,10 +153,10 @@ With a **binocular telescope** (two telescopes side by side) and a camera on eac
 The usual pair is a colour camera on one side and a mono camera behind a red or near-infrared filter on the other:
 the seeing blurs infrared light less, so the mono side has the finer detail and the colour side has the colours.
 
-1. Connect the first camera as usual (the camera pill, or `--camera`).
-2. In the Binocular tab, type the second camera under **Second camera**, the way `--camera` names them (`asi:1`,
-   `qhy`, `sim-loop:FILE.ser`), and press **Connect** (or start SlopCap with `--camera2`). It is only stacked, never
-   recorded; **Record** still records the first camera.
+1. Connect the first camera as usual (the rail's Cameras pane, or `--camera`).
+2. In the same pane, under **Camera 2 · binocular**, type the second camera the way `--camera` names them (`asi:1`,
+   `qhy`, `sim-loop:FILE.ser`), and press **Connect** (or start SlopCap with `--camera2`). The Binocular tab says how it is
+   doing. It is only stacked, never recorded; **Record** still records the first camera.
 3. Wait a few seconds. Each camera's frames go into a stack of their own, since the two telescopes look through
    different air. SlopCap then finds how the two pictures lie against each other (their sizes, a rotation, a shift)
    from the planet's edge and markings, and says so under the stack's controls.
@@ -190,12 +201,16 @@ image and the clock: Saturn by its rings, the Moon by its shape at tonight's pha
 by size, colour and how dark the edge of the disc is. It never asks the mount. The Target panel says what it decided
 and why; when it can't decide, it says what's left ("Moon or Jupiter") and recordings are named "Target" until it can.
 
-Two settings help it a lot: **Settings → Optics → Focal length** (with the camera's pixel size this gives the image
-scale, so a planet's size in pixels means something) and **Settings → Site** (latitude and longitude, so it knows
-what's above the horizon). South and west are negative.
+Two settings help it a lot, both in the rail's **Options**: **Optics → Focal length** (with the camera's pixel size
+this gives the image scale, so a planet's size in pixels means something) and **Site** (latitude and longitude, so it
+knows what's above the horizon). South and west are negative.
 
 Pick the target yourself when you know better; the name can't change during a recording either way. **Filter** adds
 the filter to the file name (L, R, G, B, IR, CH4, UV): `2026-10-17-0315_4-L-Saturn.ser`.
+
+With a **filter wheel** (a ZWO EFW), click **Filter wheel** in the rail and **Connect**. The pane has a button per
+slot, which turns the wheel there, and the slots' names, typed in place and kept for that wheel. The **Filter** box
+then lists those names and turns the wheel too.
 
 ## 8. Record
 
@@ -214,15 +229,19 @@ traffic, or a smaller ROI); frames dropped by the disk mean the disk can't keep 
 The **Mount** panel on the right shows where the telescope points and what it's doing, and looks the same whatever
 the mount. **N**, **E**, **W** and **S** nudge it: with **Speed** on *Guide pulse*, each tap sends a guide pulse of
 the chosen length to bring the planet back into the ROI; with one of the mount's own speeds picked, it moves while
-you hold the button. **Stop** halts every motion. **Settings and log…** has every command SlopCap sent the mount and
-every reply and error, and the mount's own settings where SlopCap can change them (OnStep). What only some mounts
-have shows only on those: **Park** (it asks first), **Unpark**, **Start tracking**, and **Tracking rate** with the
-rates that mount has (lunar for the Moon, solar for the Sun). Two ways to reach the mount:
+you hold the button. **Stop** halts every motion. What only some mounts have shows only on those: **Park** (it asks
+first), **Unpark**, **Start tracking**, and **Tracking rate** with the rates that mount has (lunar for the Moon, solar
+for the Sun).
+
+**Mount** in the rail has the rest, in three parts: **Connection** (which mount, Connect at start, Connect and
+Disconnect), **Settings** (the mount's own settings where SlopCap can change them: OnStep) and **Log** (every command
+SlopCap sent the mount and every reply and error). When something goes wrong, the Mount panel says so in red with a
+**Log** button that opens the pane there. Two ways to reach the mount:
 
 - **Through INDI**, with a mount driver running on the same INDI server as the focuser (for a Meade LX200,
-  `indi_lx200classic`). Leave Settings → Mount empty.
+  `indi_lx200classic`). Leave the Mount pane's **Driver** empty.
 - **Directly**, with nothing else installed: SlopCap has its own drivers for the common protocols. Put the mount in
-  Settings → Mount (and tick Connect at start), or start SlopCap with `--mount SPEC`:
+  the Mount pane's **Driver** (and tick Connect at start), or start SlopCap with `--mount SPEC`:
 
   | Mount | Spec |
   |---|---|
@@ -240,7 +259,7 @@ rates that mount has (lunar for the Moon, solar for the Sun). Two ways to reach 
   `lx200-onstep` skip the question. `slopcap --list-mounts` prints the specs and the computer's serial ports. The port
   belongs to SlopCap while it's connected, so close any other program using it (an INDI server, by contrast, can be
   shared). Mounts without guide pulses of their own (the LX200 Classic, the
-  hand controllers) get timed slow moves instead. A Sky-Watcher on its own motors needs Settings → Site to know where
+  hand controllers) get timed slow moves instead. A Sky-Watcher on its own motors needs Options → Site to know where
   it points, starts from its home position (pointing at the pole, counterweights down), and a sync on a known object
   puts it right. These drivers are written from the makers' published protocols and tested against simulations of
   them. The OnStep driver has been tried on an OnStepX 10.25a (a JTW Trident P75); the others not yet on a real mount
@@ -250,15 +269,15 @@ rates that mount has (lunar for the Moon, solar for the Sun). Two ways to reach 
   115200, 57600, 38400 and 19200 baud until the mount answers (or give it one: `onstep:COM6@230400`). The panel shows
   the pier side, *at home*, and the mount's own faults in words ("at the meridian limit", "a motor fault"). The pad
   offers OnStep's ten speeds, 0.25× to its maximum. On connecting, SlopCap compares the mount's clock with the
-  computer's and its site with Settings → Site, and says so when they differ: a clock an hour out is usually the UTC
+  computer's and its site with Options → Site, and says so when they differ: a clock an hour out is usually the UTC
   offset after a change to or from daylight saving. Starting tracking is checked: after a soft reset an OnStep can
   say it tracks at a rate of 0, and SlopCap gives it its rate back. On OnStep the rate a move uses is also the rate
-  PHD2's guide pulses go at, so SlopCap puts the mount's own rates back when the move ends. **Settings and log…** in
-  the mount panel sets what you'd otherwise set in OnStep's web server or app: site, elevation, UTC offset and
+  PHD2's guide pulses go at, so SlopCap puts the mount's own rates back when the move ends. **Settings** in the rail's
+  Mount pane sets what you'd otherwise set in OnStep's web server or app: site, elevation, UTC offset and
   the clock (from this computer, in one go), tracking rate and refraction compensation, horizon, overhead and
   meridian limits, automatic flips and the preferred pier side, guide-pulse and goto speeds, backlash, the buzzer,
-  and the park position. Nothing is written until you press Apply, and then only what you changed. Its Log tab
-  has every command SlopCap sent the mount and every reply and error.
+  and the park position. These change the mount itself, so nothing is written until you press **Apply changes**, and
+  then only what you changed. **Log**, beside it, has every command SlopCap sent the mount and every reply and error.
 
 ## Afterwards
 
@@ -294,6 +313,8 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
 | `--camera2 SPEC` | the Binocular tab's second camera (the same specs) |
 | `--tab capture` / `focus` / `collimate` / `adc` / `binocular` | open on this tab |
+| `--pane cameras` / `wheel` / `focuser` / `mount` / `options` | open this pane of the rail |
+| `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |
 | `--window WxH` | window size |

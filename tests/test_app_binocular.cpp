@@ -111,7 +111,9 @@ TEST_CASE("Binocular mode: two cameras, one picture", "[app][binocular]") {
     // the second camera: stacked on its own, lined up with the first, fused
     w.connectSecondCamera("sim-loop:" + mono);
     REQUIRE(bino.hasSecond());
-    CHECK(button(bino.left(), "Disconnect"));
+    CHECK(button(bino.secondPane(), "Disconnect"));
+    CHECK_FALSE(button(bino.left(), "Disconnect"));   // connecting is the rail's Cameras pane's; the tab says how it's doing
+    CHECK(p.rail->connected("cameras"));   // (the entry's dot is the first camera's)
     REQUIRE(waitFor([&] { return bino.summary().contains("registered"); }, 30000));
     CHECK(waitFor([&] { return stateOf(bino).contains("lined up"); }, 3000));
     CHECK(bino.summary().contains("second"));
@@ -196,15 +198,27 @@ TEST_CASE("Binocular mode: two cameras, one picture", "[app][binocular]") {
     w.printSummary();
 
     // without the second camera: the first one's stack again; and without the first, nothing
-    button(bino.left(), "Disconnect")->click();
+    // the Cameras pane has both: the first camera's block, and under it the second's
+    w.showPane("cameras");
+    CHECK(p.rail->pane("cameras")->isAncestorOf(bino.secondPane()));
+    CHECK(bino.secondPane()->isVisible());
+    CHECK(p.camDisconnect->isVisible());
+    CHECK(labelWith(bino.secondPane(), "CAMERA 2 · BINOCULAR"));
+    CHECK(labelWith(bino.secondPane(), "Connected · Simulated"));
+    button(bino.secondPane(), "Disconnect")->click();
     CHECK_FALSE(bino.hasSecond());
+    CHECK(p.cam);                          // the second camera's Disconnect leaves the first alone
+    CHECK(p.rail->connected("cameras"));
+    CHECK(labelWith(bino.secondPane(), "Not connected (optional)"));
+    CHECK(stateOf(bino).contains("not connected"));
     CHECK(waitFor([&] { return !bino.summary().contains("registered"); }, 5000));
     w.showTab("capture");
     CHECK_FALSE(bino.active());
     w.showTab("binocular");
     CHECK(bino.active());
-    button(bino.left(), "Connect")->click();   // the camera typed in before is still in the field
+    button(bino.secondPane(), "Connect")->click();   // the camera typed in before is still in the field
     CHECK(bino.hasSecond());
+    w.showPane("");
     w.stopCapture();
     CHECK(m.takeUnexpected().isEmpty());
 }

@@ -70,7 +70,7 @@ std::function<std::unique_ptr<IMountDriver>()> mountFactory(const std::string& s
 
 std::string mountSpecHelp() {
     std::string s =
-        "Mounts SlopCap drives itself (--mount SPEC, or Settings > Mount):\n"
+        "Mounts SlopCap drives itself (--mount SPEC, or the Mount pane's Driver):\n"
         "  sim                        a simulated mount\n"
         "  lx200:PORT                 Meade LX200, Autostar, LX200GPS or OnStep (asks which)\n"
         "  onstep:PORT                OnStep / OnStepX: finds the speed itself (or COM6@230400);\n"

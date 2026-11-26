@@ -109,16 +109,19 @@ TEST_CASE("remote: one window shares its camera, another watches and steers it",
     CHECK(waitFor([&] { return !v.recBadge->isVisible(); }, 5000));
     CHECK(QDir(dir.file("server")).entryList({"*.ser"}).size() == 1);
 
-    // the menus: the server's lists its viewer, the viewer's camera pill offers to disconnect
+    // the server's menu lists its viewer; the viewer's camera pill opens the Cameras pane, which offers to disconnect
     m.pickMenu("");
     s.remotePill->click();
     REQUIRE(m.done());
     CHECK(m.lastSeen().contains("Stop sharing this camera"));
     CHECK(m.lastSeen().contains("Mbps"));
-    m.pickMenu("");
     v.cameraPill->click();
-    REQUIRE(m.done());
-    CHECK(m.lastSeen().contains("Disconnect from"));
+    CHECK(v.rail->open() == "cameras");
+    CHECK(v.camDisconnect->isVisibleTo(v.rail->pane("cameras")));
+    CHECK(v.camDisconnect->text().startsWith("Disconnect from"));
+    CHECK_FALSE(v.camChoices->isVisibleTo(v.rail->pane("cameras")));   // no cameras of its own to pick while it watches
+    CHECK(v.camState->text().startsWith("On "));
+    v.w.showPane("");
 
     // the link drops and comes back
     server.stopSharing();
@@ -131,9 +134,7 @@ TEST_CASE("remote: one window shares its camera, another watches and steers it",
     CHECK(waitFor([&] { return v.remoteBadge->text().startsWith("⇄ LIVE FROM") && v.cam; }, 20000));
 
     // the server's camera goes away, and comes back
-    m.pickMenu("Disconnect");
-    s.cameraPill->click();
-    REQUIRE(m.done());
+    REQUIRE(s.cameraPane("Disconnect"));
     CHECK(waitFor([&] { return !v.cam; }, 5000));
     CHECK(v.noCamera->text().contains("has no camera connected"));
     CHECK(v.cameraPill->text().contains("no camera"));

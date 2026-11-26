@@ -114,6 +114,9 @@ QPushButton[variant="segment"] { background: transparent; color: %10; border: no
 QPushButton[variant="segment"]:checked { background: %6; color: %1; font-weight: 400; }
 QPushButton[variant="mono"] { font-family: "%12"; }
 QPushButton[variant="option"] { text-align: left; padding: 6px 10px; }
+QPushButton[variant="rail"] { background: transparent; color: %10; border: none; border-radius: 6px; padding: 9px 4px 9px 24px; text-align: left; }
+QPushButton[variant="rail"]:hover { background: %4; }
+QPushButton[variant="rail"]:checked { background: %8; color: %7; font-weight: 600; }
 
 QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox { background: %4; color: %1; border: 1px solid %5; border-radius: 6px; padding: 5px 8px; selection-background-color: %7; selection-color: #1a1205; }
 QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: %9; }
@@ -136,7 +139,9 @@ QSlider::handle:horizontal { background: %7; width: 14px; height: 14px; margin: 
 QScrollArea { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: %5; border-radius: 4px; min-height: 30px; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 8px; }
+QScrollBar::handle:horizontal { background: %5; border-radius: 4px; min-width: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QTableWidget { background: transparent; border: none; gridline-color: %6; }
 QHeaderView::section { background: transparent; color: %11; border: none; border-bottom: 1px solid %6; padding: 4px 2px; font-weight: 500; }
 QSplitter::handle { background: %6; }

@@ -408,9 +408,9 @@ void AdcPanel::refresh() {
     } else if (altitude_) {
         note << QString("%1 is below the horizon.").arg(altitude_->of);
     } else {
-        note << "Settings → Site, and a target (or the mount), give the dispersion the air causes now.";
+        note << "Options → Site, and a target (or the mount), give the dispersion the air causes now.";
     }
-    if (!scale_) note << "Settings → Focal length, with a camera that reports its pixel size, gives arcseconds.";
+    if (!scale_) note << "Options → Focal length, with a camera that reports its pixel size, gives arcseconds.";
     note_->setText(note.join(" "));
     best_->setText(bestPx_ ? QString("Best so far %1 px · dotted line").arg(px(*bestPx_)) : "");
 }

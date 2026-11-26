@@ -82,7 +82,7 @@ maintained; the MinGW static build above is the one that's used.
 - **remote:** remote viewing: protocol, lossless and JPEG frame coding, discovery, rate control, a server and a
   client on loopback.
 - **app:** the application, driven the way a user drives it (`tests/test_app_*.cpp`, needs a screen or Xvfb): the
-  window's dialogs and menus (answered by `tests/app_harness.cpp`), a replayed recording as the camera, recording and
+  window's rail and panes, its dialogs and menus (answered by `tests/app_harness.cpp`), a replayed recording as the camera, recording and
   its file names, saved settings, full view, focus sweeps and the mount against INDI's simulators, collimation, two
   windows in one process sharing and watching a camera, and the `slopcap` program itself with its command-line
   options. The same executable tests the camera backends against fakes of their SDKs (`tests/fakes/`: the fakes' C
@@ -186,12 +186,12 @@ Built next to `slopcap` (`build/<preset>/`):
 | `slopcap-camprobe [--json]` | what every connected ZWO and QHY camera reports (its controls, readout modes, gain landmarks); the fixtures from real cameras are in `tools/camprobe/fixtures` |
 | `slopcap-diag [--png OUT/] FILE.ser…` | optical diagnostics from planetary recordings: stacks the best frames and reports dispersion, limb sharpness per colour and side, halo and jitter |
 | `slopcap-focusbench FILE.ser [frames] [metric]` | times the focus scorer on a recording |
-| `slopcap-mountprobe SPEC [--settings] [--set KEY=VALUE] [--move] [--log]` | one of SlopCap's own mount drivers without the app: what the mount is, what the driver found on connecting and its state; `--settings` the mount's own settings (OnStep) with their keys, `--set` writes one as the mount panel's Settings and log… does and reads them back, `--move` pulses, moves and a short goto each way (OnStep: then home), `--send CMD` a raw command, `--log` every command and reply |
+| `slopcap-mountprobe SPEC [--settings] [--set KEY=VALUE] [--move] [--log]` | one of SlopCap's own mount drivers without the app: what the mount is, what the driver found on connecting and its state; `--settings` the mount's own settings (OnStep) with their keys, `--set` writes one as the Mount pane's Settings does and reads them back, `--move` pulses, moves and a short goto each way (OnStep: then home), `--send CMD` a raw command, `--log` every command and reply |
 
 `slopcap` itself takes the options in [the user guide](user-guide.md#starting-slopcap-from-a-command-line), and for
 scripted screenshots and smoke tests also `--listen ADDRESS`, `--set NAME=VALUE[@SECONDS]`,
 `--snapshot SECONDS:FILE`, `--screenshot FILE --quit-after SECONDS` and `--settings DIR` (an INI file instead of the
-user's settings). `slopcap --help` lists them all.
+user's settings); `--pane NAME` with them takes a picture of one of the rail's panes. `slopcap --help` lists them all.
 
 ## Platform notes
 
@@ -243,7 +243,7 @@ viewer in full view.
 | `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, low-precision ephemerides (the Moon, Mars to Neptune), target identification |
 | `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser and the mount (guide pulses, moves, goto, park, tracking) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
-| `src/app/` | the GUI: main window, focus, collimation and ADC panels, mount, settings, full view, session log |
+| `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log |
 | `tools/` | the command-line tools above, packaging (`package.sh`), coverage, macOS and remote-test scripts; `tools/perf/` compares SlopCap with SharpCap and FireCapture (its README has the procedure) |
 | `tests/` | Catch2 tests; `tests/fakes/` the camera SDK fakes; `tests/app_harness.*` the application tests' helpers |
 

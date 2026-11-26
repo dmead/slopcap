@@ -7,7 +7,8 @@
 //
 // The first camera is the one the Capture tab runs (its frames come through tap()); the second is opened here and only
 // stacked, never recorded. Stacking runs on a thread per camera and the fusion on a third, a few times a second; the
-// window's thread only draws. left() holds the cameras and the stack, right() the picture's controls, view() the picture.
+// window's thread only draws. left() holds the cameras' state and the stack, right() the picture's controls, view() the
+// picture, and secondPane() the second camera's block of the rail's Cameras pane (app/device_rail.hpp).
 #pragma once
 
 #include "analysis/fusion.hpp"
@@ -89,6 +90,7 @@ public:
 
     QWidget* left() const { return left_; }
     QWidget* right() const { return right_; }
+    QWidget* secondPane() const { return secondPane_; }   ///< the Cameras pane's second block: which camera, Connect / Disconnect
     StackedView* view() const { return view_; }
 
     /// Where the first camera's frames go (CaptureOptions::stack). Copies are only asked for while the mode shows.
@@ -115,6 +117,7 @@ private:
 
     void buildLeft();
     void buildRight();
+    void buildSecondPane();
     void fusionLoop();
     void settingsChanged();
     void showResult();
@@ -123,8 +126,9 @@ private:
 
     QWidget* left_ = nullptr;
     QWidget* right_ = nullptr;
+    QWidget* secondPane_ = nullptr;
     StackedView* view_ = nullptr;
-    QLabel *firstName_ = nullptr, *firstState_ = nullptr, *secondState_ = nullptr, *registration_ = nullptr;
+    QLabel *firstName_ = nullptr, *firstState_ = nullptr, *secondState_ = nullptr, *secondPaneState_ = nullptr, *registration_ = nullptr;
     QLineEdit* secondSpec_ = nullptr;
     QPushButton* secondButton_ = nullptr;
     QButtonGroup *window_ = nullptr, *viewGroup_ = nullptr;

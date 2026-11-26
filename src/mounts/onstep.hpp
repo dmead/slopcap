@@ -21,7 +21,7 @@
 //                (:SXTR / :SXTD, arcseconds per sidereal second) for a planet's own motion where the firmware has them.
 //   errors       a refused goto, sync, park or tracking change says why (:MS# / :CM# codes, :GE#).
 //   on connect   the mount's clock against this computer's (an hour off: the UTC offset and daylight saving), its
-//                site against Settings', and its limits and guide rate for the log. Nothing is written to the mount
+//                site against Options', and its limits and guide rate for the log. Nothing is written to the mount
 //                that the user didn't ask for.
 #pragma once
 

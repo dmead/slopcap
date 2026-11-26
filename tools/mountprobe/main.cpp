@@ -3,7 +3,7 @@
 //   slopcap-mountprobe SPEC [--site LAT,LON] [--settings] [--set KEY=VALUE ...] [--move] [--log]
 // Without --set or --move it only reads: what the mount is, what the driver found on connecting (limits, guide rate, a
 // clock or site that's off) and its state; --settings adds the mount's own settings (OnStep). --set writes one of them
-// the way Mount > Settings and log... does (KEY as the driver names it: horizon=-10, buzzer=1, goHome) and reads them
+// the way the Mount pane's Settings does (KEY as the driver names it: horizon=-10, buzzer=1, goHome) and reads them
 // back. --move then, with tracking on, sends 1 s guide pulses each way, short moves at 8x
 // and a visible one at half the maximum speed east and back west, a goto 10 degrees south of where it starts, and
 // (OnStep) back home, printing where the mount says it is after each, and how far that is from before. Stop it with
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
         for (const auto& n : info.notes) std::printf("NOTE       %s\n", n.c_str());
         const auto s0 = d->poll();
         show("now", s0);
-        for (const auto& [key, value] : sets) {   // written as Settings and log... writes them, then read back below
+        for (const auto& [key, value] : sets) {   // written as the Mount pane's Settings writes them, then read back below
             try {
                 d->changeSetting(key, value);
                 std::printf("set        %s%s%s\n", key.c_str(), value.empty() ? "" : " = ", value.c_str());
@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
             }
             std::fflush(stdout);
         }
-        if (doSettings) {   // what Mount > Settings and log would show
+        if (doSettings) {   // what the Mount pane's Settings would show
             std::string group;
             for (const auto& s : d->settings()) {
                 if (s.group != group) std::printf("\n[%s]\n", (group = s.group).c_str());

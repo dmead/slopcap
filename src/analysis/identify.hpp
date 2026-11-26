@@ -6,7 +6,7 @@
 //              image scale is known (or pixels too many for a small body at any scale), and its raw colour (only
 //              Uranus / Neptune stand out, blue-green; Mars is no redder than Jupiter in raw IMX585 data)
 //   the clock  the Moon's phase tonight (a whole round disc isn't a half Moon; nothing is the new Moon), Saturn's ring
-//              tilt, and, with the site from Settings, what is above the horizon
+//              tilt, and, with the site from Options, what is above the horizon
 // Each piece of evidence rules candidates out; one that would rule out every candidate is reported as a conflict and
 // ignored. One candidate left is the answer; several are reported as such ("Uranus or Neptune"), never guessed.
 // Thresholds are calibrated on recordings of Jupiter, Saturn and the Moon (tests/test_identify.cpp).
@@ -54,7 +54,7 @@ struct IdentifyInput {
     TargetFeatures image;
     std::optional<double> arcsecPerPixel;   ///< image scale, if the focal length and pixel size are known
     double jdUtc = 0;                       ///< when the frame was taken
-    std::optional<Site> site;               ///< where, if known (Settings → Site)
+    std::optional<Site> site;               ///< where, if known (Options → Site)
 };
 
 struct Identification {

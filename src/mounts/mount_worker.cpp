@@ -242,7 +242,7 @@ void MountWorker::lost(const std::string& why) {
 void MountWorker::pollNow() {
     try {
         auto st = [this] {
-            const MountLog::PollScope polling;   // (Settings and log... hides these unless asked)
+            const MountLog::PollScope polling;   // (the Mount pane's log hides these unless asked)
             return driver_->poll();
         }();
         if (info_.j2000 && st.haveCoords) analysis::j2000ToDate(st.ra, st.dec, jdNow());

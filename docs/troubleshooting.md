@@ -31,7 +31,7 @@ When something goes wrong, the [session log](files-and-logs.md#session-logs) usu
 
 There are two kinds, and the session log's stats lines (`dropped camera … disk …`) tell them apart:
 
-- **Dropped by the camera:** the USB link couldn't deliver. Lower the camera's USB traffic setting (All controls),
+- **Dropped by the camera:** the USB link couldn't deliver. Lower the camera's USB traffic setting (the rail's Cameras pane, All controls),
   use a smaller ROI or 8-bit, plug the camera straight into the computer (not a hub), use a USB 3 port and cable.
 - **Dropped by the disk:** the disk didn't keep up. Record to a faster disk (an internal SSD), use a smaller ROI or
   8-bit, or close other programs that use the disk. The session log's stats lines show the disk speed. SlopCap holds
@@ -52,7 +52,7 @@ There are two kinds, and the session log's stats lines (`dropped camera … disk
 Through INDI:
 
 - The Focuser panel needs an **INDI server** running with the focuser's driver (for a Gemini EAF,
-  `indi_myfocuserpro2_focus`). Check Settings → INDI server (normally `localhost:7624`).
+  `indi_myfocuserpro2_focus`). Check the rail's Focuser pane → INDI server (normally `localhost:7624`).
 - After a failed attempt SlopCap tries again every 10 seconds, so plugging the focuser in late is fine.
 - The session log has what the driver said, e.g. *Failed to connect to port /dev/ttyUSB0*: the driver is using the
   wrong serial port. Set it once with `indi_setprop 'MyFocuserPro2.DEVICE_PORT.PORT=…'` and save the configuration
@@ -60,7 +60,7 @@ Through INDI:
   `/dev/ttyUSB0`.
 - **Linux:** permission denied on the port means you're not in the `dialout` group.
 
-A mount on SlopCap's own driver (Settings → Mount, or `--mount`):
+A mount on SlopCap's own driver (the rail's Mount pane → Driver, or `--mount`):
 
 - The session log says why, on a `mount: failed:` line. *Access is denied* (Windows) or *Device or resource busy*
   means another program has the port: close NINA, PHD2, an INDI driver or anything else using it. With an OnStep that
@@ -76,8 +76,8 @@ A mount on SlopCap's own driver (Settings → Mount, or `--mount`):
 
 ## The automatic target says "undecided"
 
-It needs the image scale and your location to rule things out: set **Settings → Optics → Focal length** and
-**Settings → Site**. Uranus and Neptune are hard to tell apart from the image alone. When in doubt, pick the target
+It needs the image scale and your location to rule things out: set **Options → Optics → Focal length** and
+**Options → Site** (Options is at the foot of the rail on the left). Uranus and Neptune are hard to tell apart from the image alone. When in doubt, pick the target
 from the list yourself.
 
 ## Remote viewing: the server doesn't show up

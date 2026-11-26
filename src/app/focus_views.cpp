@@ -234,18 +234,10 @@ FocuserSection::FocuserSection(FocusController& fc, QWidget* parent) : QWidget(p
     v->addWidget(run_);
     connect(run_, &QPushButton::clicked, this, &FocuserSection::runClicked);
 
-    auto* links = new QHBoxLayout;
-    links->setSpacing(6);
     auto* sweep = theme::button("Sweep settings, curves →");
     sweep->setToolTip("The Focus tab: step, frames, settle, scoring, and the sweep's curves");
-    auto* settings = theme::button("⚙");
-    settings->setToolTip("Focuser settings: server, backlash, approach direction, optics");
-    settings->setFixedWidth(36);
-    links->addWidget(sweep, 1);
-    links->addWidget(settings);
-    v->addLayout(links);
+    v->addWidget(sweep);
     connect(sweep, &QPushButton::clicked, this, &FocuserSection::openFocusMode);
-    connect(settings, &QPushButton::clicked, this, &FocuserSection::openSettings);
 
     connect(&fc_, &FocusController::focuserChanged, this, &FocuserSection::refresh);
     connect(&fc_, &FocusController::sweepStateChanged, this, &FocuserSection::refresh);
@@ -716,9 +708,9 @@ void FocusChartPanel::update(Metric m, std::array<bool, 3> shown, std::optional<
                            .arg(fc_.sweepSettings().frames));
     spread_->setText(r.spread ? QString("%1 steps").arg(thousands(*r.spread)) : "—");
     zoneCaption_->setText(fc_.focalRatio() > 0 ? QString("Critical focus zone (f/%1)").arg(fc_.focalRatio(), 0, 'f', 0) : "Critical focus zone");
-    zone_->setText(zone ? QString("±%1 steps").arg(std::lround(*zone)) : "set optics in Settings");
-    footnote_->setText(zone ? QString("±2.44 λN² at 550 nm, converted with the focuser step size from Settings.")
-                            : QString("The zone needs the focal ratio and the focuser's µm per step (Settings)."));
+    zone_->setText(zone ? QString("±%1 steps").arg(std::lround(*zone)) : "set optics in Options");
+    footnote_->setText(zone ? QString("±2.44 λN² at 550 nm, converted with the focuser step size (Focuser, in the rail).")
+                            : QString("The zone needs the focal ratio (Options) and the focuser's µm per step (Focuser), in the rail."));
     if (chosen && r.channels == 3) {
         int worstC = 0;
         double worstOff = -1;
@@ -866,7 +858,7 @@ void FocusResultsPanel::update(Metric m) {
         verdictText_->setText(r.channels ? "Not enough of a peak yet: widen the range or add frames." : "Run a sweep to see each channel's best focus.");
     } else if (!zone) {
         verdict_->setProperty("role", "note");
-        verdictText_->setText(QString("Channels are spread over <b>%1 steps</b>. Set the focal ratio and µm/step in Settings to see whether that's "
+        verdictText_->setText(QString("Channels are spread over <b>%1 steps</b>. Set the focal ratio (Options) and µm/step (Focuser) to see whether that's "
                                       "inside the critical focus zone.")
                                   .arg(std::lround(*r.spread)));
     } else {

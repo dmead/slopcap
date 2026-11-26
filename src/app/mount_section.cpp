@@ -1,7 +1,6 @@
 #include "app/mount_section.hpp"
 
 #include "app/focus_controller.hpp"
-#include "app/mount_settings_dialog.hpp"
 #include "app/theme.hpp"
 
 #include <QComboBox>
@@ -60,7 +59,7 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
     ol->addWidget(connect_);
     v->addWidget(offline_);
     connect(connect_, &QPushButton::clicked, this, [this] {
-        if (mount_.builtInSpec()) mount_.openBuiltIn();   // SlopCap's own driver (Settings > Mount)
+        if (mount_.builtInSpec()) mount_.openBuiltIn();   // SlopCap's own driver (the Mount pane's)
         else fc_.connectFocuser(fc_.server());            // INDI's, on the focuser's server
     });
 
@@ -180,25 +179,30 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
     connect(&mount_, &devices::Mount::readyChanged, this, &MountSection::refresh);
     connect(&mount_, &devices::Mount::coordsChanged, this, &MountSection::refresh);
     connect(&mount_, &devices::Mount::stateChanged, this, &MountSection::refresh);
-    // what went wrong last, in red until the log is opened; and the mount's own settings and the log, connected or not
-    auto* moreRow = new QHBoxLayout;
-    moreRow->setSpacing(6);
+    // what went wrong last, in red until the log is looked at, and the way to the log (the rail's Mount pane)
+    auto* errorRow = new QHBoxLayout;
+    errorRow->setSpacing(6);
     lastError_ = theme::label("", "muted");
     lastError_->setWordWrap(true);
     lastError_->setStyleSheet("color: #ff6b6b;");
     lastError_->setVisible(false);
-    more_ = theme::button("Settings and log…");
-    more_->setToolTip("The mount's own settings, where SlopCap can change them, and every command, reply and error");
-    moreRow->addWidget(lastError_, 1);
-    moreRow->addWidget(more_, 0, Qt::AlignTop);
-    v->addLayout(moreRow);
-    connect(more_, &QPushButton::clicked, this, [this] { openSettings(lastError_->isVisible()); });
+    log_ = theme::button("Log");
+    log_->setToolTip("The Mount pane's log: every command, reply and error");
+    log_->setVisible(false);
+    errorRow->addWidget(lastError_, 1);
+    errorRow->addWidget(log_, 0, Qt::AlignTop);
+    v->addLayout(errorRow);
+    connect(log_, &QPushButton::clicked, this, [this] {
+        clearError();
+        emit logRequested();
+    });
 
     connect(&mount_, &devices::Mount::failed, this, [this](const QString& why) {
         emit message("Mount: " + why);
         lastError_->setText(QTime::currentTime().toString("HH:mm") + "  " + why);
-        lastError_->setToolTip("Settings and log… has the whole story");
+        lastError_->setToolTip("The Mount pane's log has the whole story");
         lastError_->setVisible(true);
+        log_->setVisible(true);
     });
     // the INDI connection itself (shared with the focuser)
     connect(&fc_, &FocusController::focuserChanged, this, &MountSection::refresh);
@@ -207,15 +211,9 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
 
 int MountSection::pulseMs() const { return pulse_->currentData().toInt(); }
 
-MountSettingsDialog* MountSection::openSettings(bool log) {
-    if (!dialog_) dialog_ = new MountSettingsDialog(mount_, this);
-    else if (mount_.hasSettings()) mount_.readSettings();
-    if (log) dialog_->showLog();
+void MountSection::clearError() {
     lastError_->setVisible(false);
-    dialog_->show();
-    dialog_->raise();
-    dialog_->activateWindow();
-    return dialog_;
+    log_->setVisible(false);
 }
 
 QString MountSection::speed() const { return speed_->currentData().toString(); }

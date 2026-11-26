@@ -5,6 +5,7 @@
 //   slopcap --camera A --camera2 B --tab binocular   two cameras on a binocular telescope, one live picture
 //   slopcap --mount lx200:COM3           drive the mount without INDI (--list-mounts for the others)
 //   slopcap --wheel efw                  open the ZWO filter wheel (--list-wheels)
+//   slopcap --pane mount                 open one of the rail's panes (a device's connection and settings)
 #include "app/main_window.hpp"
 #include "app/session_log.hpp"
 #include "app/theme.hpp"
@@ -96,6 +97,8 @@ int main(int argc, char** argv) {
     args.addOption({"record", "Start recording as soon as the camera is connected."});
     args.addOption({"window", "Window size WIDTHxHEIGHT.", "WxH"});
     args.addOption({"tab", "Open this tab: capture, focus, collimate, adc or binocular.", "NAME"});
+    args.addOption({"pane", "Open this pane of the rail on the left: cameras, wheel, focuser, mount (mount:settings, mount:log: at that "
+                    "part) or options.", "NAME"});
     args.addOption({"focuser", "Connect to the INDI server at HOST:PORT for the focuser.", "HOST:PORT"});
     args.addOption({"sweep", "Start a focus sweep once the focuser is ready (with --focuser)."});
     args.addOption({"sweep-range", "Sweep +- STEPS around the current position.", "STEPS"});
@@ -142,6 +145,7 @@ int main(int argc, char** argv) {
     if (args.isSet("camera2")) w.connectSecondCamera(args.value("camera2"));
     if (args.isSet("record")) w.toggleRecording();
     if (args.isSet("tab")) w.showTab(args.value("tab"));
+    if (args.isSet("pane")) w.showPane(args.value("pane"));
     if (!args.isSet("quit-after")) w.showTipsAtStart();   // not over a smoke test's or a screenshot's window
     if (args.isSet("serve") || args.isSet("listen")) w.startSharing(args.value("listen"));
     if (args.isSet("connect")) {

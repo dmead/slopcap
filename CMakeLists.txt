@@ -313,8 +313,8 @@ if(SLOPCAP_BUILD_GUI)
     target_link_libraries(slopcap-diag PRIVATE slopcap_core Qt6::Gui slopcap_warnings)
     # The application's windows and panels: a library, so the tests drive the same code the program runs.
     add_library(slopcap_app STATIC src/app/main_window.cpp src/app/theme.cpp src/app/focus_controller.cpp
-      src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/settings_dialog.cpp src/app/mount_section.cpp src/app/mount_settings_dialog.cpp
-      src/app/filter_wheel_section.cpp
+      src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
+      src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_panes.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
       src/app/tips_window.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)
@@ -431,7 +431,7 @@ if(SLOPCAP_BUILD_TESTS)
       if(TARGET Qt6::Test)
         add_executable(slopcap-app-tests tests/app_main.cpp tests/app_harness.cpp tests/test_app_window.cpp tests/test_app_focus.cpp
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
-          tests/test_app_binocular.cpp tests/fakes/fake_mounts.cpp)
+          tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/fakes/fake_mounts.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)
