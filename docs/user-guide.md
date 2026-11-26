@@ -115,9 +115,9 @@ green and blue images don't come to focus at exactly the same place, and SlopCap
    | the focuser on an INDI server | `indi` (the server set on the page), `indi:HOST:PORT` |
    | a simulated focuser, to try things out | `sim` |
 
-   The EAF is found by itself. A serial focuser can't be: SlopCap doesn't write to a port to see what is on it, so
-   the box offers each kind on each serial port the computer has, and you pick the port yours is on (or type the
-   spec; `PORT@BAUD` for another speed than 9600). A focuser belongs to one program at a time: if N.I.N.A., an ASCOM
+   The box lists only the focusers that were found: an EAF is, by itself. A serial focuser can't be: SlopCap doesn't
+   write to a port to see what is on it, so you type its kind and port into the box (`myfp2:COM6`; `PORT@BAUD` for
+   another speed than 9600), and likewise `indi` or `sim`. What you chose stays in the box. A focuser belongs to one program at a time: if N.I.N.A., an ASCOM
    driver or the maker's own program has it, disconnect it there first. When a focuser doesn't open, the reason is
    written in red under the box. Under the box are the focuser's facts (state, position, range, temperature,
    firmware) and its settings. For an EAF these include the ones kept in the focuser itself (maximum step, reverse

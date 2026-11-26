@@ -185,10 +185,34 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time as a page,
     CHECK(rail->open().isEmpty());
     CHECK(p.left->isVisible());
 
+    // one thing shows, one thing is lit: no tab while a page of the rail's has the window, the tab again after it
+    auto litTabs = [&] {
+        int n = 0;
+        for (auto* b : p.modes->buttons()) n += b->isChecked();
+        return n;
+    };
+    w.showPane({});
+    CHECK(litTabs() == 1);
+    CHECK(p.modes->checkedId() == static_cast<int>(p.mode));
+    w.showPane("wheel");
+    CHECK(litTabs() == 0);
+    CHECK(rail->entry("wheel")->isChecked());
+    w.showPane("mount");   // from one page to another: still none
+    CHECK(litTabs() == 0);
+    w.setMode(MainWindow::Focus);   // the tab under the page changes (a sweep asked for from elsewhere): still none lit
+    CHECK(litTabs() == 0);
+    rail->entry("mount")->click();   // the page closed from the rail: the tab that is showing lights up
+    CHECK(litTabs() == 1);
+    CHECK(p.modes->checkedId() == MainWindow::Focus);
+    for (const QString& key : rail->keys()) CHECK_FALSE(rail->entry(key)->isChecked());
+    w.setMode(MainWindow::Capture);
+
     // a tab picked at the top goes back to the tabs, at that one; also the tab that was showing
     w.showPane("focuser");
     p.modes->button(MainWindow::Binocular)->click();
     CHECK(rail->open().isEmpty());
+    CHECK(litTabs() == 1);
+    CHECK(p.modes->checkedId() == MainWindow::Binocular);
     CHECK_FALSE(p.focuserPane->isVisible());
     CHECK(p.mode == MainWindow::Binocular);
     CHECK(p.left->isVisible());
@@ -797,7 +821,8 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     // what goes wrong shows in the Capture tab's mount panel with a button, which opens the page, where the log is
     p.mount->openBuiltIn();
     REQUIRE(waitFor(connected, 5000));
-    CHECK(button(p.mountSection, "Stop")->isVisible());   // driving it stays the Capture tab's
+    // driving it stays the Capture tab's (shown once the panel has heard that the mount is ready: a signal, queued)
+    CHECK(waitFor([&] { return button(p.mountSection, "Stop")->isVisible(); }, 3000));
     auto* log = button(p.mountSection, "Log");
     REQUIRE(log);
     CHECK_FALSE(log->isVisible());

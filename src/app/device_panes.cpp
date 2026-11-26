@@ -132,11 +132,11 @@ FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent)
     box_->setMinimumWidth(320);
     box_->setMaximumWidth(620);
     box_->setAccessibleName("Focuser");
-    box_->lineEdit()->setPlaceholderText("Pick a focuser, or type one as --focuser names them (eaf, myfp2:COM6, indi:HOST:PORT, sim)");
-    box_->setToolTip("The focusers found on this computer's USB (a ZWO EAF: eaf, eaf:1), each serial focuser SlopCap knows on each "
-                     "serial port (myfp2:PORT for a myFocuserPro2 or Gemini EAF, moonlite:PORT, qfocuser:PORT: pick the port yours is "
-                     "on; none is written to before that), the INDI server's focuser (indi), and a simulated one (sim). A name can be "
-                     "typed too: indi:HOST:PORT for another INDI server, PORT@BAUD for another speed");
+    box_->lineEdit()->setPlaceholderText("Pick a focuser, or type one: indi, myfp2:COM6, moonlite:COM6, qfocuser:COM6, sim");
+    box_->setToolTip("The list has the focusers found on this computer's USB (a ZWO EAF). The others are typed: indi for the "
+                     "INDI server's focuser (indi:HOST:PORT for another server); a serial focuser by its kind and port, since "
+                     "SlopCap doesn't write to a port to see what is on it (myfp2:PORT for a myFocuserPro2 or Gemini EAF, "
+                     "moonlite:PORT, qfocuser:PORT; PORT@BAUD for another speed); sim for a simulated one");
     top->addWidget(box_, 1);
     again_ = theme::button("");
     again_->setIcon(theme::refreshIcon());
@@ -290,18 +290,19 @@ void FocuserPane::setChoices(bool look) {
     const QSignalBlocker block(box_);
     box_->clear();
     auto* model = qobject_cast<QStandardItemModel*>(box_->model());
-    // what is plugged into this computer (asked of the SDK only when the list is looked at: `look`), INDI's, the simulator
-    QStringList lines;
+    // Only what was found: the focusers an SDK reports as plugged in (asked when the list is looked at: `look`), and
+    // INDI's while its server is connected. What can't be found by looking is typed: a serial focuser (no port is
+    // written to to see what is on it, and a line for every maker on every port said nothing true), another INDI
+    // server, the simulated one. The one chosen before stays in the box as its text.
+    Q_UNUSED(model);
     if (look)
-        for (const auto& l : listFocusers()) lines << QString::fromStdString(l);
-    else lines << "sim      Simulated focuser";
-    lines.insert(std::max(0, static_cast<int>(lines.size()) - 1), QString("indi     INDI server at %1 (its focuser)").arg(fc_.server()));
-    for (const auto& line : lines) {
-        const QString spec = line.section(' ', 0, 0, QString::SectionSkipEmpty);
-        const bool says = spec.startsWith("(");   // "(no ZWO EAF found)"
-        box_->addItem(line.simplified(), says ? QString() : spec);
-        if (model && says) model->item(box_->count() - 1)->setEnabled(false);
-    }
+        for (const auto& l : listSdkFocusers()) {
+            const QString line = QString::fromStdString(l);
+            const QString spec = line.section(' ', 0, 0, QString::SectionSkipEmpty);
+            if (spec.startsWith("(") || spec == "sim") continue;   // "(no ZWO EAF found)"; not a device
+            box_->addItem(line.simplified(), spec);
+        }
+    if (fc_.spec() == "indi" && fc_.linked()) box_->addItem(QString("indi INDI server at %1 (its focuser)").arg(fc_.server()), "indi");
     choose(held);
 }
 

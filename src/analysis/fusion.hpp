@@ -75,6 +75,9 @@ struct FusionSettings {
     /// has all but emptied while the detail camera's has not (far worse seeing on the colour side) goes to the detail
     /// camera further, up to all of it.
     std::array<float, kFusionLayers> detail{1.f, 0.5f, 0.2f, 0.f, 0.f};
+    /// The detail camera's layers are only taken when its stack is clearly the sharper one (detailGate): with the two
+    /// about as blurred, a blend costs more than it gives. Off: the shares as set, whatever the blurs.
+    bool gate = true;
     std::array<float, 3> whiteBalance{1.f, 1.f, 1.f};   ///< R, G, B gains on the colour camera
     /// Sharpening comes in with the stack's depth, as its noise goes: full strength from this many frames on.
     double fullStrengthFrames = 400;
@@ -85,6 +88,13 @@ struct FusionSettings {
 /// scales the blur took from. A blur of 0: not measured (the fixed `sharpen`, the shares as set); `fused` false: the
 /// colour camera alone (no shares). The detail camera's gains are higher than sharpeningFor gives for the same limb:
 /// its layers stand in for the colour camera's, at a lower contrast than those would have had.
+/// How much of its shares the detail camera gets, 0 to 1, from the two stacks' limb widths: nothing while the colour
+/// stack's limb is under 1.2 times as wide as the detail stack's, all from 1.6 times. (Those who blend infrared into
+/// colour by hand report the same: no gain unless the infrared picture is much the better one. On simulated pairs in
+/// the same seeing, about 1.1 times apart, the blend raised the error in good seeing and never lowered it by much;
+/// with the colour side in far worse seeing, 2.8 times, it took a third off.) 1 when either width isn't known.
+double detailGate(double colourBlur, double detailBlur);
+
 struct FusionLayers {
     std::vector<float> colourGains, detailGains, detailShare;
 };

@@ -601,7 +601,8 @@ TEST_CASE("mounts: the worker passes on what the mount says (notes, faults) and 
         return kind;
     };
     CHECK(kindOf(":GDH#") == MountLog::Kind::Poll);
-    CHECK(kindOf(":SXTR,") == MountLog::Kind::Exchange);
+    // (the fake has the command before the worker has its answer, and the log gets the exchange with the answer)
+    CHECK(waitFor([&] { return kindOf(":SXTR,") == MountLog::Kind::Exchange; }, 2000));
     CHECK(kindOf(":GVP#") == MountLog::Kind::Exchange);   // (connecting)
     CHECK_FALSE(MountLog::polling());
 }

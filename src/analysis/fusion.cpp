@@ -404,6 +404,12 @@ std::vector<float> gainsFor(double limbWidthPx, int levels, double scale) {
 
 std::vector<float> sharpeningFor(double limbWidthPx, int levels) { return gainsFor(limbWidthPx, levels, kScale); }
 
+double detailGate(double colourBlur, double detailBlur) {
+    constexpr double kFrom = 1.2, kAll = 1.6;
+    if (!(colourBlur > 0) || !(detailBlur > 0)) return 1;
+    return std::clamp((colourBlur / detailBlur - kFrom) / (kAll - kFrom), 0.0, 1.0);
+}
+
 FusionLayers fusionLayers(double colourBlur, double detailBlur, bool fused, const FusionSettings& settings) {
     // enough layers that the coarsest still holds scales the blur has taken from
     const double beyond = std::max(octavesBeyond(colourBlur, kSharpenedUpTo), fused ? octavesBeyond(detailBlur, kSharpenedUpTo) : 0.0);
@@ -429,6 +435,7 @@ FusionLayers fusionLayers(double colourBlur, double detailBlur, bool fused, cons
         // lost: far worse seeing on that side), goes to the detail camera further, all of it from five e-folds on
         if (share > 0 && colourBlur > 0 && detailBlur > 0)
             share += (1 - share) * static_cast<float>(std::clamp((lostTo(colourBlur, j) - lostTo(detailBlur, j) - 1) / 4, 0.0, 1.0));
+        if (settings.gate) share *= static_cast<float>(detailGate(colourBlur, detailBlur));
         plan.detailShare[j] = share;
     }
     return plan;

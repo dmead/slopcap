@@ -41,6 +41,7 @@ using analysis::Planes;
 constexpr std::array<float, analysis::kFusionLayers> kDetailShare{1.f, 0.5f, 0.2f, 0.f, 0.f};
 constexpr int kWindows[] = {5, 10, 20};   // seconds
 constexpr double kMinFramesToRegister = 100;
+constexpr auto kFusionEvery = std::chrono::seconds(1);   // how often the picture is made afresh
 
 /// The display's levels for a picture: the sky in each channel (what the camera's offset and the sky glow leave: a
 /// planet covers well under nine tenths of the frame, so the 10th percentile is sky), and how far above it the
@@ -825,19 +826,23 @@ void BinocularPanel::fusionLoop() {
         }
     } blurColour, blurDetail;
     auto given = [](double width) { return width > 0 ? width : -1.0; };   // for FusionSettings: measured, or known to have none
+    Clock::time_point next = Clock::now();
     for (;;) {
         analysis::FusionSettings settings;
         double gamma = 1.4;
         View view = Fused;
         {
             std::unique_lock lock(shared_->mutex);
-            shared_->wake.wait_for(lock, std::chrono::milliseconds(150), [&] { return shared_->stop || shared_->dirty; });
+            // A picture a second: the stacks change by a few frames in that time, and a picture every time one could be
+            // made kept a core and more busy and took time from the stacking. A setting changed is shown at once.
+            shared_->wake.wait_until(lock, next, [&] { return shared_->stop || shared_->dirty; });
             if (shared_->stop) return;
             shared_->dirty = false;
             if (!shared_->active) continue;
             settings = shared_->fusion, gamma = shared_->gamma, view = shared_->view;
         }
         const auto t0 = Clock::now();
+        next = t0 + kFusionEvery;
         const Planes a = first_->stack.image(), b = second_->stack.image();
         const double framesA = first_->stack.stats().frames, framesB = second_->stack.stats().frames;
         // which is which: the colour camera gives the colours, a mono one the detail
@@ -885,7 +890,10 @@ void BinocularPanel::fusionLoop() {
                     settings.colourBlur = settings.detailBlur;   // the stack in the first place is the mono camera's
                     result = analysis::fuse(*detail, {}, settings, frames), caption = "Mono camera alone";
                 } else {
-                    result = analysis::fuse(colourThere, *detail, settings, frames), caption = "Both cameras";
+                    result = analysis::fuse(colourThere, *detail, settings, frames);
+                    // (said, since the picture is then the colour camera's: analysis::detailGate)
+                    const double gate = analysis::detailGate(settings.colourBlur, settings.detailBlur);
+                    caption = gate <= 0 ? "Colour camera · the mono camera's stack is no sharper" : gate < 1 ? "Both cameras · the mono camera's in part" : "Both cameras";
                 }
             } else {
                 widthColour = blurColour.of(*colour);

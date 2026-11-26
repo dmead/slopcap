@@ -394,18 +394,18 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK_FALSE(named<QSpinBox>(pane, "Maximum step")->isVisible());   // (no focuser with settings of its own yet)
     CHECK(pane->graph()->isVisible());
 
-    // the box: the EAFs plugged in, each serial maker on each serial port (or that there is no port), the INDI server's
-    // focuser, the simulated one; INDI's is the choice until another is made
-    auto expected = [](const QString& server) {
-        QStringList out;
-        for (const auto& l : listFocusers()) out << QString::fromStdString(l).simplified();
-        out.insert(out.size() - 1, QString("indi INDI server at %1 (its focuser)").arg(server));
-        return out;
-    };
+    // the box lists only what was found: the EAFs plugged in. Not a line per serial maker and port, not an INDI server
+    // nobody has reached, not the simulated one: those are typed. INDI's is the choice (the box's text) until another is made
+    auto expected = [](const QString&) { return QStringList{"eaf ZWO EAF"}; };
     CHECK(lines(pane->box()) == expected("localhost:7624"));
-    CHECK(lines(pane->box()).first() == "eaf ZWO EAF");
-    CHECK(lines(pane->box()).last() == "sim Simulated focuser");
-    CHECK(lines(pane->box())[lines(pane->box()).size() - 2] == "indi INDI server at localhost:7624 (its focuser)");
+    for (const QString& line : lines(pane->box())) {
+        CHECK_FALSE(line.contains("COM"));
+        CHECK_FALSE(line.contains("tty"));
+        CHECK_FALSE(line.contains("INDI"));
+        CHECK_FALSE(line.contains("Simulated"));
+        CHECK_FALSE(line.startsWith("("));
+    }
+    CHECK(pane->box()->currentText() == "indi");
     const auto listedBefore = lines(pane->box()).size();
     CHECK(pane->chosen() == "indi");
     CHECK(p.settings.focuserSpec == "indi");
@@ -414,7 +414,7 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     auto& first = e.dev(0);   // (the vector grew: look it up again)
     CHECK(lines(pane->box()).size() == listedBefore);
     pane->againButton()->click();
-    CHECK(lines(pane->box()) == expected("localhost:7624"));
+    CHECK(lines(pane->box()) == QStringList{"eaf ZWO EAF", "eaf:1 ZWO EAF Pro"});
     CHECK(lines(pane->box()).size() == listedBefore + 1);
     CHECK(lines(pane->box())[1] == "eaf:1 ZWO EAF Pro");
     CHECK(pane->chosen() == "indi");
@@ -572,7 +572,7 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK(p.settings.focuserSpec == "eaf:1");
     pane->connectButton()->click();
     CHECK_FALSE(e.dev(1).open);
-    REQUIRE(pick(pane->box(), "sim Simulated focuser"));
+    pane->box()->setEditText("sim");   // (not in the list: typed)
     pane->connectButton()->click();
     REQUIRE(f.ready());
     CHECK(f.spec() == "sim");
@@ -604,7 +604,8 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK(p.focus->server() == "127.0.0.1:1");
     CHECK(waitFor([&] { return pane->message().startsWith("The INDI server at 127.0.0.1:1: "); }, 5000));
     CHECK(pane->chosen() == "indi");
-    CHECK(lines(pane->box()).contains("indi INDI server at 127.0.0.1:1 (its focuser)"));
+    CHECK(pane->box()->currentText() == "indi");   // an INDI server that didn't answer wasn't found: typed, not listed
+    CHECK_FALSE(lines(pane->box()).join('|').contains("INDI"));
 
     // the choice is kept: with connect at start, the next start opens the EAF by itself
     REQUIRE(pick(pane->box(), "eaf ZWO EAF"));

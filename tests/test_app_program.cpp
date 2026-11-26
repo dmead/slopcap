@@ -122,6 +122,9 @@ TEST_CASE("program: a focus sweep at start, and --help", "[app][program]") {
     CHECK(focusers.code == 0);
     CHECK(focusers.out.contains("sim      Simulated focuser"));
     CHECK(focusers.out.contains("indi     "));
+    CHECK(focusers.out.contains("myfp2:PORT"));        // how a serial one is named,
+    CHECK_FALSE(focusers.out.contains("myfp2:COM"));   // not a line for every kind on every port
+    CHECK_FALSE(focusers.out.contains("myfp2:/dev/"));
     // --focuser with a focuser's name: connected without an INDI server; with HOST:PORT: that INDI server, as before
     const auto sim = runProgram({"--settings", dir.file("f"), "--focuser", "sim", "--pane", "focuser", "--quit-after", "2"});
     CHECK(sim.code == 0);

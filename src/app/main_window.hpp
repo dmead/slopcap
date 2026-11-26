@@ -233,6 +233,7 @@ private:
     // remote viewing
     LatestFrame remoteTap_;                 ///< frames for the stream (server)
     net::RemoteServer* server_ = nullptr;   ///< sharing this camera
+    quint16 sharedPort_ = 0;                    ///< the port it last shared on (0: not yet), tried first the next time
     net::RemoteClient* remote_ = nullptr;   ///< watching another SlopCap's camera (cam_ is then a RemoteCamera)
     net::Discovery* discovery_ = nullptr;
     QJsonObject cameraState_;               ///< server: the camera at its last populateCameraUi

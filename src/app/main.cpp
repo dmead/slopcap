@@ -130,8 +130,10 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (args.isSet("list-focusers")) {
-        for (const auto& l : slopcap::listFocusers()) std::printf("%s\n", l.c_str());
+        // what was found, then how the ones that can't be found by looking are named (no serial port is written to here)
+        for (const auto& l : slopcap::listSdkFocusers()) std::printf("%s\n", l.c_str());
         std::printf("indi     the focuser on an INDI server (indi:HOST:PORT; the one set on the Focuser page otherwise)\n");
+        std::printf("on a serial port, by kind: myfp2:PORT (myFocuserPro2, Gemini EAF), moonlite:PORT, qfocuser:PORT (PORT@BAUD for another speed)\n");
         return 0;
     }
     if (args.isSet("list-wheels")) {

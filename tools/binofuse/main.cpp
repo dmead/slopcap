@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
     }
     if (!arg.count("--colour") || !arg.count("--out")) {
         std::fprintf(stderr, "usage: slopcap-binofuse --colour OSC.ser [--detail MONO.ser] --out PREFIX [--seconds S] [--window W] [--wb R,G,B] [--crop 0]\n"
-                             "                        [--sharpen g0,..,g4] [--strength X] [--share s0,..,s4] [--full-strength FRAMES]\n");
+                             "                        [--sharpen g0,..,g4] [--strength X] [--share s0,..,s4] [--gate 0] [--full-strength FRAMES]\n");
         return 2;
     }
     try {
@@ -150,6 +150,7 @@ int main(int argc, char** argv) {
         fs.adaptive = !arg.count("--sharpen");
         if (arg.count("--strength")) fs.strength = std::stof(arg["--strength"]);
         take("--share", fs.detail);
+        if (arg.count("--gate")) fs.gate = arg["--gate"] != "0";   // 0: the shares whatever the two blurs
         if (arg.count("--full-strength")) fs.fullStrengthFrames = std::stod(arg["--full-strength"]);
         const std::string out = arg["--out"];
 

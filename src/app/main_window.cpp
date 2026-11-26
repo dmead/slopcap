@@ -493,6 +493,11 @@ void MainWindow::buildRail() {
 
     connect(rail_, &DeviceRail::openChanged, this, [this](const QString& key) {
         updateColumns();
+        // One thing shows at a time, so one thing is lit: the rail's entry while its page has the window, the tab
+        // otherwise. (The group is exclusive, which won't let its last button go out: lifted for the moment.)
+        modes_->setExclusive(false);
+        for (auto* b : modes_->buttons()) b->setChecked(key.isEmpty() && modes_->id(b) == mode_);
+        modes_->setExclusive(true);
         if (key == "cameras") {
             refreshCameraList();   // what is plugged in now
             camTimer_.start(1000);
@@ -1217,7 +1222,7 @@ QWidget* MainWindow::buildPreviewPage() {
 void MainWindow::setMode(Mode m) {
     if (m >= Align) return;
     mode_ = m;
-    modes_->button(m)->setChecked(true);
+    if (!rail_ || rail_->open().isEmpty()) modes_->button(m)->setChecked(true);   // (a rail page showing: its entry is the one lit)
     left_->setCurrentIndex(m);
     right_->setCurrentIndex(m);
     // a stacked widget is as wide as its widest page: size the side columns to the page that's showing
@@ -2147,7 +2152,9 @@ void MainWindow::startSharing(const QString& address) {
     if (server_) return;
     if (remote_) disconnectRemote();
     server_ = new net::RemoteServer(remoteTap_, this);
-    if (!server_->start(address.isEmpty() ? QHostAddress(QHostAddress::Any) : QHostAddress(address))) {
+    // Sharing again after stopping: on the port it had, where the viewers that lost it are trying to come back. (From
+    // the usual first port it could land on another: one a second SlopCap on this computer held then and has left since.)
+    if (!server_->start(address.isEmpty() ? QHostAddress(QHostAddress::Any) : QHostAddress(address), sharedPort_)) {
         const QString why = server_->error();
         delete server_;
         server_ = nullptr;
@@ -2155,6 +2162,7 @@ void MainWindow::startSharing(const QString& address) {
         QMessageBox::warning(this, "SlopCap", "Can't share this camera:\n" + why);
         return;
     }
+    sharedPort_ = server_->port();
     connect(server_, &net::RemoteServer::controlRequested, this, [this](int id, const QString& name, double value) {
         if (!cam_) return;
         controlOrigin_ = id;

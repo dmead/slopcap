@@ -467,7 +467,29 @@ TEST_CASE("fusion: the limb tells how blurred a stack is, and the sharpening fol
     for (std::size_t j = 1; j < wide.size(); ++j) CHECK(twice[j + 1] == Approx(wide[j]).epsilon(1e-4));
 
     // the shares as set, for stacks within the defaults; for a detail stack sampled twice as finely, an octave coarser
+    // the gate: the detail camera's shares only when its stack is clearly the sharper one
+    CHECK(detailGate(6.5, 5.9) == 0);                       // the same seeing: about 1.1 times apart
+    CHECK(detailGate(12, 10) == 0);                         // 1.2 times: still nothing
+    CHECK(detailGate(14, 10) == Approx(0.5));               // 1.4: half
+    CHECK(detailGate(16, 10) == Approx(1));                 // 1.6: all
+    CHECK(detailGate(16.45, 5.87) == 1);                    // the colour side in far worse seeing
+    CHECK(detailGate(5, 9) == 0);                           // the detail stack the more blurred one
+    CHECK(detailGate(0, 6) == 1);                           // not measured: the shares as set
+    CHECK(detailGate(6, -1) == 1);
+    {
+        FusionSettings gated;
+        for (float s : fusionLayers(6.5, 5.9, true, gated).detailShare) CHECK(s == 0);
+        const auto half = fusionLayers(8.4, 6, true, gated);   // 1.4 times
+        CHECK(half.detailShare[0] == Approx(0.5).margin(0.01));
+        CHECK(half.detailShare[1] > 0.2);
+        CHECK(half.detailShare[1] < 0.5);
+        CHECK(fusionLayers(16.45, 5.87, true, gated).detailShare[0] == 1);
+        // the gains are each camera's own whatever the gate
+        CHECK(fusionLayers(6.5, 5.9, true, gated).colourGains == sharpeningFor(6.5, 5));
+    }
+
     FusionSettings shares;
+    shares.gate = false;   // (the shares' own rules, below, without it)
     const auto within = fusionLayers(9, 8, true, shares);
     REQUIRE(within.detailShare.size() == static_cast<std::size_t>(kFusionLayers));
     for (std::size_t j = 0; j < within.detailShare.size(); ++j) CHECK(within.detailShare[j] == Approx(shares.detail[j]));
@@ -516,6 +538,7 @@ TEST_CASE("fusion: the limb tells how blurred a stack is, and the sharpening fol
     Planes detail = drawn(128, 128, 1, 0, true);
     for (float& v : detail.px) v += 6;
     FusionSettings both;
+    both.gate = false;   // (these are about the gains and the shares between two cameras, as blurred as each other too)
     both.detail = {1, 1, 1, 0, 0};
     both.colourBlur = w3, both.detailBlur = w0;
     const Planes own = fuse(colour, detail, both, 1000);
