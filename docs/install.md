@@ -25,6 +25,10 @@ in SharpCap, it works in SlopCap.
 asks the first time you share; choose *Private networks*. See [Remote viewing](remote-viewing.md) for the command that
 does it by hand.
 
+**ZWO's filter wheel (EFW) and focuser (EAF)** need ZWO's own library beside `slopcap.exe`: `EFW_filter.dll` for the
+wheel, `EAF_focuser.dll` for the focuser (64-bit). They come with ZWO's EFW and EAF SDKs and drivers; SlopCap doesn't
+include them. Without one, the wheel's or the focuser's page says its SDK wasn't found, and everything else works.
+
 **The focuser:** a ZWO EAF on USB, and serial focusers (myFocuserPro2 / Gemini EAF, MoonLite-compatible, QHY
 Q-Focuser), SlopCap drives itself (see [Focus](user-guide.md#4-focus-focus-tab) in the user guide). Others go through
 INDI, which is Linux and macOS software. On Windows, SlopCap can use an INDI server

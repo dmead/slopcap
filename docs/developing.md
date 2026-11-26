@@ -213,7 +213,10 @@ aligned on Windows, so a spilled 32-byte AVX register written with an aligned mo
 `-Wa,-muse-unaligned-vector-move` has the assembler make those moves unaligned. With `SLOPCAP_WIN_SDK_DLL_DIR`, the
 camera SDK DLLs found there are embedded in the exe; on first use they're written to
 `%LOCALAPPDATA%\SlopCap\SlopCap\sdk\<hash>\` and loaded from there (a DLL placed next to the exe wins, to try a newer
-SDK). The SDKs are delay-loaded, so without them SlopCap still starts and the camera menu says which is missing.
+SDK). Which DLLs go inside is `SLOPCAP_EMBED_SDK_DLLS`: the five camera SDKs, whose license texts are in
+`tools/package/licenses/camera-sdks`. ZWO's `EFW_filter.dll` and `EAF_focuser.dll` are built against (the wheel and
+the focuser work when they sit beside the exe) but are not embedded, so a release doesn't hand them out: nobody has
+yet read the terms they come under and put their text in the package. Do that before adding one to the list. The SDKs are delay-loaded, so without them SlopCap still starts and the camera menu says which is missing.
 Settings live in the registry (`HKCU\Software\SlopCap\SlopCap`). The preview needs OpenGL 3.3; without it (Windows' own
 OpenGL 1.1, some Remote Desktop sessions) capture still works and the preview says why it's blank. The focuser is
 INDI-only for now; the mount has SlopCap's own drivers as well (no ASCOM yet).
