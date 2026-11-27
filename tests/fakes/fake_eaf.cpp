@@ -83,6 +83,10 @@ EAF_ERROR_CODE EAFMove(int id, int step) {
     fake::EafDevice* d = nullptr;
     if (const auto e = usable("EAFMove", id, d); e != EAF_SUCCESS) return e;
     if (step < 0 || step > d->maxStep) return EAF_ERROR_INVALID_VALUE;
+    if (d->refusesWhileMoving && d->moving()) {
+        ++d->refusals;
+        return EAF_ERROR_MOVING;
+    }
     d->position();
     d->target = step;
     d->movedTo.push_back(step);

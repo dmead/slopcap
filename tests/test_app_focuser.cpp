@@ -245,6 +245,25 @@ TEST_CASE("focuser: ZWO EAF through its SDK: listing, moves, limits, the probe, 
     CHECK(d.position() == stopped);
     CHECK(waitFor([&] { return f.position() == stopped; }, 2000));
 
+    // A new target while it runs: a real EAF refuses the move ("the focuser is moving"), which once closed the focuser
+    // when +100 was pressed twice in a row. It is stopped and sent on its way again, and the clicks add up.
+    d.stepsPerSecond = 400;
+    const int startedAt = f.position();
+    const int refusedBefore = d.refusals, stopsBefore = d.stops;
+    const auto failuresBefore = failed.count();
+    f.moveBy(100);
+    REQUIRE(waitFor([&] { return d.moving(); }, 2000));
+    f.moveBy(100);   // while the first is under way
+    f.moveBy(100);
+    CHECK(f.ready());
+    CHECK(d.open);
+    CHECK(d.refusals > refusedBefore);   // the fake refused, as the real one does,
+    CHECK(d.stops > stopsBefore);        // and was stopped before the new move
+    REQUIRE(waitFor([&] { return !f.moving() && f.position() == startedAt + 300; }, 15000));
+    CHECK(failed.count() == failuresBefore);
+    CHECK(f.ready());
+    d.stepsPerSecond = 20000;
+
     // its limits: never asked to go outside 0 to its maximum step
     d.stepsPerSecond = 400000;
     f.goTo(999999);

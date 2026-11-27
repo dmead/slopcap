@@ -27,6 +27,9 @@ struct EafDevice {
     bool removed = false;           ///< unplugged
     bool errorState = false;
     bool byHand = false;            ///< its hand controller is moving it
+    /// As the real one (firmware 3.3.8): EAFMove while it runs is refused with EAF_ERROR_MOVING. `refusals` counts them.
+    bool refusesWhileMoving = true;
+    int refusals = 0;
     int opens = 0, closes = 0, stops = 0;
     std::vector<int> movedTo;       ///< every EAFMove's target, in order
     std::chrono::steady_clock::time_point seen = std::chrono::steady_clock::now();

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <thread>
 
 #ifdef SLOPCAP_HAVE_EAF
 #include <libasi/EAF_focuser.h>
@@ -135,7 +136,18 @@ public:
     }
     void moveTo(int position) override {
         if (position < 0 || position > max_) throw FocuserError(std::format("position {} is outside 0 to {}, the EAF's range", position, max_));
-        check(EAFMove(id_, position), "move");
+        // An EAF takes no new target while it runs ("the focuser is moving": seen on a real one, firmware 3.3.8, when
+        // +100 was pressed twice in a row, which closed the focuser). So it is stopped first, and the move sent once it
+        // has come to rest: a few tens of milliseconds, two seconds at the most.
+        EAF_ERROR_CODE e = EAFMove(id_, position);
+        if (e == EAF_ERROR_MOVING) {
+            check(EAFStop(id_), "stop");
+            for (int tries = 0; tries < 100 && e == EAF_ERROR_MOVING; ++tries) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                e = EAFMove(id_, position);
+            }
+        }
+        check(e, "move");
     }
     void stop() override { check(EAFStop(id_), "stop"); }
     std::optional<double> temperature() override {
