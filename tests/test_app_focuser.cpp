@@ -46,7 +46,7 @@ using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
-QStringList lines(QComboBox* box) {
+[[maybe_unused]] QStringList lines(QComboBox* box) {   // (used by the tests with the fake EAF SDK: not on every build)
     QStringList out;
     for (int i = 0; i < box->count(); ++i) out << box->itemText(i);
     return out;
