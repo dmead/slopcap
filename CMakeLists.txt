@@ -388,13 +388,12 @@ if(SLOPCAP_BUILD_GUI)
       qt_add_resources(slopcap fonts PREFIX /fonts FILES ${font_files})
       message(STATUS "GUI: embedding IBM Plex fonts from ${SLOPCAP_FONT_DIR}")
     endif()
-    # One-file Windows build: the camera SDK DLLs ride inside the exe and are extracted on first use. Only the DLLs
-    # named here go inside, and so into a release: each must be one its maker lets others pass on, with its license
-    # text in tools/package/licenses. ZWO's filter wheel and focuser DLLs (EFW_filter.dll, EAF_focuser.dll) are NOT in
-    # the default: SlopCap is built against them and uses them when they are beside the exe, where the user puts them
-    # from ZWO's own SDK or driver download, but it doesn't hand them out until their terms have been read and a text
-    # for them is in the package. (-DSLOPCAP_EMBED_SDK_DLLS="...;EFW_filter.dll;EAF_focuser.dll" for a private build.)
-    set(SLOPCAP_EMBED_SDK_DLLS "ASICamera2.dll;qhyccd.dll;PlayerOneCamera.dll;toupcam.dll;mallincam.dll" CACHE STRING
+    # One-file Windows build: the SDK DLLs ride inside the exe and are extracted on first use. Only the DLLs named here
+    # go inside, and so into a release: each must be one its maker lets others pass on, with its license text in
+    # tools/package/licenses. ZWO's filter wheel and focuser DLLs are in with its camera's: ZWO's SDK license (the text
+    # INDI ships beside the camera, wheel and focuser headers alike: camera-sdks/zwo-asi.txt) lets them be passed on,
+    # and INDI and N.I.N.A. pass them on the same way. A DLL beside the exe still wins (a newer SDK).
+    set(SLOPCAP_EMBED_SDK_DLLS "ASICamera2.dll;qhyccd.dll;PlayerOneCamera.dll;toupcam.dll;mallincam.dll;EFW_filter.dll;EAF_focuser.dll" CACHE STRING
         "the SDK DLLs from SLOPCAP_WIN_SDK_DLL_DIR that go inside the Windows exe")
     if(WIN32 AND SLOPCAP_SINGLE_EXE AND WIN_SDK_DLL_DIR)
       set(sdk_files "")

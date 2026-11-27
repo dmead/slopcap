@@ -75,17 +75,16 @@ One rail entry per kind of device. Each page has the connection and every settin
 | | Supported | How |
 |---|---|---|
 | **Cameras** | ZWO, QHY, Player One, ToupTek, MallinCam; a `.ser` file replayed | the makers' SDKs, included |
-| **Focusers** | ZWO EAF; myFocuserPro2 (Gemini EAF); MoonLite-compatible; QHY Q-Focuser | USB or a serial port |
+| **Focusers** | ZWO EAF | ZWO's SDK, included |
+| | myFocuserPro2 (Gemini EAF); MoonLite-compatible; QHY Q-Focuser | a serial port |
 | | any focuser on an INDI server | INDI |
-| **Filter wheel** | ZWO EFW | USB |
+| **Filter wheel** | ZWO EFW | ZWO's SDK, included |
 | **Mounts** | Meade LX200 Classic, Autostar, Audiostar, LX200GPS | serial or USB |
 | | OnStep, OnStepX | USB, Bluetooth, Wi-Fi |
 | | Celestron, through the hand controller | serial |
 | | Sky-Watcher: SynScan hand controller, the mount's own motors, the SynScan app | serial, USB, EQDIR, Wi-Fi |
 | | any mount on an INDI server | INDI |
 
-- **Windows:** the EFW and EAF need ZWO's `EFW_filter.dll` and `EAF_focuser.dll` beside `slopcap.exe`; they are not
-  included.
 - The mount panel nudges with guide pulses, parks, unparks and switches tracking. The drivers are written from the
   makers' published protocols and tested against simulations; only OnStep has been tried on a real mount.
 - What each system needs: [Installing SlopCap](docs/install.md). Specs and settings: [the focuser](docs/user-guide.md#4-focus-focus-tab),
