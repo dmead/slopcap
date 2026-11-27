@@ -77,8 +77,11 @@ void FocusController::connectServer() {
 }
 
 void FocusController::disconnectFocuser() {
-    if (focuser_.builtIn()) focuser_.close();
-    else indi_.disconnectFromServer();
+    if (focuser_.builtIn()) {
+        focuser_.close();
+    } else {
+        indi_.disconnectFromServer();   // (in braces: after a bare else, clang takes the emit below for misleading indentation)
+    }
     emit focuserChanged();
 }
 
