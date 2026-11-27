@@ -99,9 +99,11 @@ They are:
 **Screenshots for the docs:** the README's Focus tab picture comes from a hidden test that sweeps INDI's focuser
 simulator with a test camera whose colours focus apart: `SLOPCAP_DOCS_DIR=DIR slopcap-app-tests "[docs]"` (under
 Xvfb in the build image) writes `DIR/focus.png` (the README's `docs/images/focus-sweep.png`), and
-`DIR/capture-sweep.png`, the Capture tab halfway through with the curves over the preview. The Capture, ADC and
+`DIR/capture-sweep.png`, the Capture tab halfway through with the curves over the preview. The ADC and
 full-view pictures are a real 2022 Jupiter recording replayed as the camera (`--camera sim:FILE.ser`); the recording
-isn't in the repository.
+isn't in the repository. The user guide's Capture picture and the README's GIFs are replays too (a simulated Jupiter,
+a real Saturn; `--camera sim-loop:FILE.ser` with `--wheel sim:7 --mount sim --focuser sim`), their frames taken with
+`--snapshot SECONDS:FILE` and put together unedited apart from cropping and scaling.
 
 **Coverage:** `tools/coverage.sh [MIN]` builds the `linux-coverage` preset (gcov) in the Docker image, runs every
 test and prints line coverage of `src/` per file and folder (`build/linux-coverage/coverage.txt`; it exits 1 below

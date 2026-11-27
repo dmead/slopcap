@@ -1,167 +1,136 @@
 # SlopCap
 
-<p align="center"><img src="docs/images/saturn.png" width="600" alt="Saturn, 4 August 2022"></p>
+**Records video of the planets, the Moon and the Sun** from ZWO, QHY, Player One, ToupTek and MallinCam cameras, on
+Windows, Linux and macOS. It also helps with what decides how sharp the result is: collimation, focus per colour,
+atmospheric dispersion. Recordings are SER files, ready for AutoStakkert!, PIPP and WinJUPOS.
 
-**SlopCap records video of the planets, the Moon and the Sun** from ZWO, QHY, Player One, ToupTek and MallinCam
-astronomy cameras, on Windows, Linux and macOS. It gets every frame onto the disk, shows a live picture that keeps up,
-and helps with everything that decides how sharp the result will be: collimation, focus for each colour, atmospheric
-dispersion, and knowing what you're pointed at. Its recordings go straight into AutoStakkert!, PIPP and WinJUPOS. It can
-also send the camera's picture to other computers on the network, point to point, for a projector at an outreach night
-or a warm room indoors.
+![The Capture tab replaying a recording of Saturn: camera controls on the left, the live view with the target box, the histogram under it, focuser and mount on the right; Record is pressed and the frame count runs](docs/images/capture.gif)
 
-<sub>Saturn above: 5,000 frames of 6.7 ms from a ZWO ASI585MC on 4 August 2022 at 07:03 UT, the best 25 % stacked in
-AutoStakkert! and lightly sharpened. It was recorded before SlopCap existed; the Jupiter in the screenshots below is a
-recording from the same summer, replayed through SlopCap as if it were the camera.</sub>
+<sub>A real recording of Saturn replayed as the camera (`--camera sim-loop:FILE.ser`), with a simulated focuser, mount
+and filter wheel.</sub>
 
-![SlopCap replaying a recording of Jupiter: the camera's controls on the left, the live view with the target it identified, the focuser, mount and raw histogram per colour on the right](docs/images/jupiter-capture.png)
+## Capture
 
-## What it does
+- **Every frame reaches the disk.** Camera and disk don't wait on each other. Drops are counted, camera and disk
+  apart. A ZWO camera has been recorded at 168 fps with none.
+- **Live view** on the graphics card: debayer, stretch, histogram, clipping, sharpness and dispersion. Right-click
+  the planet to centre the ROI on it.
+- **Gain landmarks** from the camera itself: Unity, Low noise, Max DR, HCG.
+- **WinJUPOS file names** (`2026-10-17-0315_4-L-Saturn.ser`) and a `.txt` of the settings beside each recording.
+- **Target: Auto** tells the Moon, Mars, Jupiter, Saturn, Uranus and Neptune apart from the image and the clock.
+- **A session log** of every setting, recording, drop and focuser move.
 
-- **Records every frame.** Frames go from the camera into memory set aside in advance and on to the disk without
-  waiting on each other. Should anything fall behind, SlopCap counts what the camera lost and what the disk lost,
-  separately, and shows it. A ZWO camera has been recorded at 168 frames a second with nothing dropped, on Linux
-  and on Windows.
-- **A live picture that keeps up**, colour-corrected and stretched on the graphics card, with a histogram, the
-  camera's raw readout per colour channel, and the sharpness and dispersion of the planet as you watch.
-  Right-click the planet to centre the region of interest on it.
-- **Gain at the camera's sweet spots:** buttons for unity gain, lowest read noise and the high-conversion-gain switch,
-  from what the camera itself reports.
-- **Names recordings the way WinJUPOS expects** (`2022-08-04-0702_8-Saturn.ser`, from the time at the middle of the
-  recording), with a text file of every setting next to each. Leave the target on **Auto** and SlopCap works out
-  whether it's looking at the Moon, Mars, Jupiter, Saturn, Uranus or Neptune from the image and the clock.
-- **Collimation** on a defocused star: it measures how far the secondary's shadow sits from the ring's centre and
-  points the way to turn.
-- **Focus, colour by colour**, with an electronic focuser, below.
-- **ADC:** with an atmospheric dispersion corrector, it measures how far the planet's red and blue images sit apart
-  and says which way to move the levers.
-- **A live stack, and two cameras as one:** the Binocular tab lines the frames up and adds them as they arrive, for a
-  steady, sharpened picture of the planet live; with a camera on each side of a binocular telescope (colour on one,
-  mono behind an infrared filter on the other) it makes one picture of the two.
-- **The mount:** nudge the planet back into the frame with guide pulses, through INDI or with SlopCap's own drivers
-  for the common mounts, below.
-- **Point-to-point video** to other computers, below.
-- **A log of the night:** every setting, recording, drop, focuser move and decision, for working out afterwards what
-  happened.
+## Live stack
+
+The Binocular tab centres each frame on the planet, undoes the seeing's shifts, averages the last 5, 10 or 20 seconds
+and sharpens. With one camera, that is all it does.
+
+![The Binocular tab's picture over 18 seconds: blurred at first, then sharp as the stack fills and the second camera is lined up](docs/images/binocular-stack.gif)
+
+<sub>Simulated data: a synthetic Jupiter through simulated seeing, as two recordings replayed as cameras.</sub>
+
+## Two cameras, one picture
+
+On a binocular telescope, a colour camera on one side and a mono camera behind a red or near-infrared filter on the
+other. Each gets its own stack. SlopCap lines the two up and takes colour and tones from the colour camera, fine
+detail from the mono one, when the mono stack is the sharper. **Compare** shows each camera's newest frame beside
+the result.
+
+![The Compare view: one frame from the colour camera and one from the mono camera, joined by lines to the fused picture](docs/images/binocular-compare.gif)
+
+<sub>Simulated data, as above: the colour camera in 2.5″ seeing, the near-infrared one in 1.0″.</sub>
+
+## ADC
+
+With an atmospheric dispersion corrector, the ADC tab measures how far red sits from blue, live, and says what to do:
+spread the levers, close them, or turn the ADC. With the site and a target set, it shows what the air causes now.
+
+![The ADC tab on a simulated Jupiter: red and blue about 1.8 px apart, an arrow over the planet, the reading plotted](docs/images/adc.gif)
+
+<sub>Simulated data.</sub>
 
 ## Focus, colour by colour
 
-Through a Barlow lens, an ADC or any other glass in the light path, red, green and blue light don't come to focus in
-quite the same place. On a colour camera that means one focuser position can't be perfect for all three, and judging
-focus by eye on the combined picture mostly judges green. SlopCap scores each colour on its own.
+Red, green and blue rarely focus at the same place. With an electronic focuser, a sweep scores every frame per
+colour, fits a curve to each, shows the critical focus zone, and goes to the position you choose: Green,
+Luminance-weighted, Balanced, Red or Blue. A sweep that starts off to one side carries on until the curve comes
+down. Scores are saved as CSV.
 
-![The Focus tab after a sweep: a curve per colour, red sharpest 104 steps inside green and blue 137 outside, the critical focus zone around the chosen position, and the five ways to choose](docs/images/focus-sweep.png)
+![The Focus tab after a sweep: a curve per colour, the critical focus zone, and the five ways to choose](docs/images/focus-sweep.png)
 
-**Live:** three bars (red, green, blue) show each colour's sharpness as you turn the focuser, against the best that
-colour has reached so far, smoothed over the last few frames so the seeing doesn't make them jump.
+<sub>A still from an earlier build, before the device rail: INDI's focuser simulator and a test camera whose colours
+focus apart.</sub>
 
-**The sweep** finds each colour's best position. Pick a range (Coarse ±1500 or Fine ±350 steps around where the
-focuser is, following it as it moves, or your own), a step size and how many frames to take at each step. SlopCap
-moves the focuser through the range, always finishing each move in the same direction so the focuser's slack is taken
-up the same way every time, waits for it to settle, and scores every frame. Started off to one side of focus, it
-doesn't stop at the end of the range with the curve still climbing: it carries on past that end until the curve comes
-down again, then goes to the best focus. The camera stays in view beside the chart, and on the other tabs the curves
-fill in over a corner of the live preview.
+## Collimate
 
-- **Four sharpness measures** on the same frames: edge contrast, fine detail, contrast, and Fourier mid-band
-  frequencies. They react differently to seeing and to the planet's detail; **Which metric is tightest** shows which one
-  agreed with itself best on this sweep, and you can switch the chart to any of them.
-- **The best quarter of the frames** at each position counts, the moments of good seeing, not the average blur.
-- **A curve per colour**, fitted near its peak, gives each colour's best position with an error.
-- **The critical focus zone**, from the telescope's focal ratio and the focuser's step size in Settings: how far from
-  perfect focus you can be before it shows (±2.44 λN²). SlopCap says whether all three colours fit inside it, or that
-  they can't all be sharp and you have to choose.
+On a defocused star, the Collimate tab measures how far the secondary's shadow sits from the ring's centre and draws
+the arrow to turn toward.
 
-**Then choose what to focus on**, and **Go to** moves there with the same final approach as the sweep:
+## Devices
 
-| Focus on | Position | When |
+One rail entry per kind of device. Each page has the connection and every setting; changes count at once.
+
+![The rail's pages in turn: Cameras with two cameras and their facts, Filter wheel with named slots, Focuser with its temperature graph, Options](docs/images/device-pages.gif)
+
+| | Supported | How |
 |---|---|---|
-| **Green** | green's best | most of the luminance detail is in green |
-| **Luminance-weighted** | 0.30 red + 0.59 green + 0.11 blue | the detail your eye and most processing see |
-| **Balanced** | where the worst colour loses least | all three colours as even as they can be |
-| **Red** | red's best | infrared or red-filtered work, Mars |
-| **Blue** | blue's best | blue-channel detail |
+| **Cameras** | ZWO, QHY, Player One, ToupTek, MallinCam; a `.ser` file replayed | the makers' SDKs, included |
+| **Focusers** | ZWO EAF; myFocuserPro2 (Gemini EAF); MoonLite-compatible; QHY Q-Focuser | USB or a serial port |
+| | any focuser on an INDI server | INDI |
+| **Filter wheel** | ZWO EFW | USB |
+| **Mounts** | Meade LX200 Classic, Autostar, Audiostar, LX200GPS | serial or USB |
+| | OnStep, OnStepX | USB, Bluetooth, Wi-Fi |
+| | Celestron, through the hand controller | serial |
+| | Sky-Watcher: SynScan hand controller, the mount's own motors, the SynScan app | serial, USB, EQDIR, Wi-Fi |
+| | any mount on an INDI server | INDI |
 
-Every sweep's scores, frame by frame, are saved as a CSV next to the recordings.
+- **Windows:** the EFW and EAF need ZWO's `EFW_filter.dll` and `EAF_focuser.dll` beside `slopcap.exe`; they are not
+  included.
+- The mount panel nudges with guide pulses, parks, unparks and switches tracking. The drivers are written from the
+  makers' published protocols and tested against simulations; only OnStep has been tried on a real mount.
+- What each system needs: [Installing SlopCap](docs/install.md). Specs and settings: [the focuser](docs/user-guide.md#4-focus-focus-tab),
+  [the mount](docs/user-guide.md#9-the-mount-optional).
 
-<sub>The screenshot shows a sweep against INDI's focuser simulator, with a test camera whose red, green and blue are
-sharpest at different positions.</sub>
+## Remote viewing
 
-## Line up the colours
+One SlopCap shares its camera, others watch it over the local network. No server, no account.
 
-Low in the sky the air acts as a weak prism: it lifts a planet's blue image a little above its red one and smears the
-detail. With an atmospheric dispersion corrector (ADC) between the telescope and the camera, the **ADC** tab measures
-how far red sits from blue, live and to a fraction of a pixel, and says what to do next: spread the levers, close them,
-or turn the ADC itself. Knowing the site and the target, it also shows how much dispersion the air is causing at the
-planet's altitude right now, so you know what to expect.
+- The viewer gets raw frames, lossless while the link carries about 5 fps, JPEG below that.
+- Viewers change settings and press Record; recordings stay at the telescope.
+- Full view (F11) for a projector.
 
-![The ADC tab on Jupiter before correcting: red and blue 2.2 px apart, the arrow over the planet and the plot of the readings](docs/images/jupiter-adc.png)
+[Remote viewing](docs/remote-viewing.md) has the rest.
 
-## Mounts, with or without INDI
+## Get it
 
-The mount panel nudges the planet back into the frame with guide pulses, shows where the telescope points, and parks,
-unparks and switches tracking. SlopCap reaches the mount through an INDI server, or drives it itself, with nothing
-else to install:
-
-| Mount | Connected through |
-|---|---|
-| Meade LX200 Classic, Autostar and Audiostar, LX200GPS | a serial or USB cable |
-| OnStep and OnStepX (its own driver, tried on an OnStepX 10.25a) | USB, Bluetooth, or OnStep's Wi-Fi |
-| Celestron NexStar, CPC, CGE, SLT, Advanced GT | the hand controller |
-| Sky-Watcher with a SynScan hand controller | the hand controller |
-| Sky-Watcher EQ6-R, HEQ5, EQ8, AZ-EQ5 / 6 (equatorial), Star Adventurer GTi | its own motors: the mount's USB port, an EQDIR cable, or its Wi-Fi |
-| Any mount the SynScan app drives | the app, over the network |
-
-Mounts without guide pulses of their own get timed slow moves instead. The drivers are written from each maker's
-published protocol and tested against simulations of them; the OnStep driver has also been tried on a real OnStepX.
-[A night at the telescope](docs/user-guide.md#9-the-mount-optional) says what to put in Settings for each.
-
-## Point-to-point video
-
-The computer at the telescope has the camera; the people are often somewhere else. **One SlopCap shares its camera,
-others watch it**, directly over the local network: no server in between, no cloud, no account. Any SlopCap, Windows,
-Linux or Mac, can be either end.
-
-![Full view: the live picture over a whole screen, with gain, exposure, stretch and Record in a bar that hides itself](docs/images/jupiter-fullview.png)
-
-- **Share** with one click on **⇄ Remote** at the telescope. **Watch** by picking it from the list on the other
-  computer (SlopCaps on the network find each other), or type its address.
-- **The picture is the camera's raw frames, not a video stream.** The viewer's stretch, colour, zoom and full-screen
-  view work exactly as if the camera were plugged into it, and the planet looks the same on both screens.
-- **Detail first.** Frames are sent **lossless**, every bit of 16-bit data included, as long as the link carries at
-  least about 5 frames a second. A slow link costs frames per second, never detail; only below that does SlopCap step
-  down to high-quality JPEG, and then to smaller sizes. A planetary region of interest stays lossless on ordinary home
-  networks: a Saturn frame is about 130 kB. Each viewer gets the quality its own link can carry.
-- **Watchers can steer.** Gain, exposure and every other setting can be changed from either end, and both follow.
-  **Record** on a viewer records **at the telescope**: the raw files never leave it, and the viewer shows the file,
-  time and frame count.
-- **Full view** for projectors: the live picture over a whole screen, with gain, exposure and Record in a bar that
-  gets out of the way when the mouse rests.
-- A dropped link **reconnects by itself**, and both ends show who's watching and the stream's speed.
-
-## Get SlopCap
+Zips on the [Releases](../../releases) page. No installer.
 
 | | |
 |---|---|
-| **Windows** | `slopcap-windows-x64.zip`: the program is one file, `slopcap.exe`, with no installer and the camera drivers inside (a processor with AVX2) |
-| **Linux** | `slopcap-linux-x64.zip`: unzip and run, Qt and the camera drivers included (Ubuntu 26.04 or newer, AVX2) |
-| **macOS** | `slopcap-macos-arm64.zip`: `SlopCap.app` (Apple silicon, macOS 27 or newer), with the camera drivers inside |
+| **Windows** | `slopcap-windows-x64.zip`: one file, `slopcap.exe`. Windows 10 or 11, AVX2. |
+| **Linux** | `slopcap-linux-x64.zip`: unzip and run. Ubuntu 26.04 or newer, AVX2. |
+| **macOS** | `slopcap-macos-arm64.zip`: `SlopCap.app`. Apple silicon, macOS 27 or newer. |
 
-Builds are on the [Releases](../../releases) page, always as zips with a README for that system, the license and the
-third-party licenses. [Installing SlopCap](docs/install.md) covers each system: first launch, camera drivers, the
-focuser and the mount.
+[Installing SlopCap](docs/install.md) covers first launch, camera drivers, the focuser and the mount.
 
 ## Documentation
 
 | | |
 |---|---|
-| [Installing SlopCap](docs/install.md) | Windows, Linux or Mac: getting it running, cameras, focuser and mount |
-| [A night at the telescope](docs/user-guide.md) | the screen, the camera, collimating, focusing, the ADC, recording |
-| [Remote viewing](docs/remote-viewing.md) | sharing a camera, watching one, picture quality, firewalls |
-| [Files, settings and logs](docs/files-and-logs.md) | where recordings, settings and the session logs are |
+| [Installing SlopCap](docs/install.md) | getting it running on each system |
+| [A night at the telescope](docs/user-guide.md) | the user guide: every tab and page, the command line |
+| [Remote viewing](docs/remote-viewing.md) | sharing, watching, picture quality, firewalls |
+| [Files, settings and logs](docs/files-and-logs.md) | where recordings, settings and logs are |
 | [Troubleshooting](docs/troubleshooting.md) | when something doesn't work |
 
-**Build notes** (building from source on each system, the tests, local CI, the packages, how the code is laid out):
-[docs/developing.md](docs/developing.md). The design and what's still to come: [PLAN.md](PLAN.md).
+## Build
+
+```bash
+cmake --preset linux-release && cmake --build --preset linux-release
+```
+
+Dependencies, the other systems, tests and packaging: [docs/developing.md](docs/developing.md). The design and what's
+still to come: [PLAN.md](PLAN.md).
 
 ## License
 
