@@ -513,6 +513,18 @@ M2 status (2026-10-16):
     hold-to-move at a slew rate, `/v1/mount` in the REST API, and the Align mode's drift measurement.
   - ~~Settings → optics: enter the focal ratio and the EAF's µm per step, so the sweep shows the critical focus
     zone.~~ Done.
+  - Settings → Optics: fill in what's empty from the other capture programs on the machine, so the optics needn't be
+    typed in. On the NUC's 2026-11-29 Moon run every SlopCap start logged `f/ 0 · 0 um/step` while NINA's profile
+    had the scope. Try, in order, and say in the log which one the values came from:
+    - **NINA**: the active profile in `%LOCALAPPDATA%\NINA\Profiles\<id>.profile` (XML), `TelescopeSettings` →
+      `FocalLength` and `FocalRatio`, and `CameraSettings` → `PixelSize`. Older profiles hold `NaN` there: skip
+      those. On the NUC the newest profile says 440 mm, f/6, 3.76 µm.
+    - **SharpCap**: find where it keeps the telescope's focal length (not in `%APPDATA%\SharpCap`'s autosave
+      files on the desktop).
+    - **FireCapture**: `FireCapture.ini` has the scope's name and aperture (`scope=`, `scopeAperture=`); its capture
+      logs have an `FL` field. Find where it keeps the focal length itself.
+    Only fill fields that are empty, never overwrite what the user set, and show where each value came from in
+    Settings → Optics.
   - Upload through a PBO if texture upload shows up in profiles.
   - ASCOM focuser on Windows (INDI only today).
   - Align (drift guide outline) and Sequence modes from the design.
