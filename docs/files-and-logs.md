@@ -44,7 +44,7 @@ deletes older ones. It records:
 
 - the SlopCap version, the computer, and the settings at start;
 - the camera and its controls, and every change to them;
-- every recording's start and stop, with frames dropped, how fast the disk kept up, the CPU SlopCap used, and how
+- every recording's start, stop and the name it was saved under (`record: saved`), with frames dropped, how fast the disk kept up, the CPU SlopCap used, and how
   long the disk needed after the camera stopped to write what was still in memory (`drain`);
 - a line of statistics every 10 seconds (frame rate, drops, disk speed, free space, sharpness, target);
 - INDI connections and everything the focuser's and mount's drivers say, including errors such as a serial port that

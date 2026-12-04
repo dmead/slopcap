@@ -368,3 +368,65 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--window WxH` | window size |
 
 `slopcap --help` lists every option, including the ones for scripts and tests.
+
+## Running SlopCap from a script
+
+A script (or another program) can work one running SlopCap through a whole session: no new SlopCap for each step, and
+no clicking in the window.
+
+**`slopcap ctl COMMAND`** does something to the SlopCap that is running and prints its answer as one line of JSON. It
+returns when the thing is done: the wheel in place, the focuser arrived, the sweep over, the recording saved.
+
+```
+slopcap --camera qhy --wheel efw --focuser eaf --out D:\moon --require camera,wheel,focuser
+slopcap ctl wait camera,wheel,focuser
+slopcap ctl set Slots=L,R,G,B Gain=60 Target=Moon Roi=1408x1408
+slopcap ctl filter R
+slopcap ctl sweep range=150 step=15 frames=30
+slopcap ctl set Exposure=16400
+slopcap ctl record frames=3334
+slopcap ctl quit
+```
+
+| Command | Does | The answer has |
+|---|---|---|
+| `status` | nothing | the camera with its controls and ROI, the recording, the wheel, the focuser, the mount, free disk |
+| `set NAME=VALUE ...` | each in order, as below; stops at the first that can't be done | `at`: the one that failed |
+| `filter NAME` or a slot's number | turns the wheel | `filter`, `slot` |
+| `focus POSITION`, `+N`, `-N` | moves the focuser | `position` |
+| `sweep [range=N] [step=N] [frames=N]` | a focus sweep around where the focuser is, ending at best focus | `position`, `message` |
+| `roi WxH`, `WxH+X+Y`, `full` · `bits 8` | the format | `roi`, `bits` |
+| `record frames=N` and / or `seconds=S` | records that much | `recording`: `file` and `path` as saved, `frames`, `seconds`, `fps`, `droppedCamera`, `droppedDisk` |
+| `record start` · `record stop` | | `stop`: the same |
+| `limit SECONDS` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit (0: none), the names, the folder | |
+| `wait camera,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s) | |
+| `snapshot FILE` | a picture of the window | |
+| `quit` | saves, stops a sweep and puts the focuser back, closes | |
+
+- `set` takes camera controls by their names on the Cameras page (`Gain`, `Exposure` in microseconds, ...) and
+  `Record`, `RecordFrames`, `Limit`, `Filter`, `Roi`, `Bits`, `Focus`, `Target`, `Slots`, `Out`. `--set
+  NAME=VALUE@SECONDS` takes the same names when SlopCap is started.
+- A recording asked for by its frame count ends at that count; the Capture tab's limit does not cut it short.
+- A recording is renamed to its mid-time when it ends. The answer and the log's `record: saved` line have the name
+  it kept.
+- The exit code is 0 when done, 1 when refused or failed (`"ok": false` and `"error"` say why), 2 when no SlopCap is
+  running.
+- `ctl` works from another session of the same user on the same computer (over ssh, say). Nothing listens on the
+  network: it is a local socket only this user's programs can open.
+- A SlopCap started with `--settings DIR` is reached with `slopcap ctl --settings DIR ...`.
+- On Windows, in PowerShell, pipe the answer to see it: `slopcap ctl status | Out-String`.
+
+**One SlopCap at a time.** Starting SlopCap while one is running does not open a second window that finds the camera
+taken: the running one comes to the front and is given the new launch's options (`--camera`, `--set`, `--pane`, ...).
+`--new-instance` opens another anyway; give it its own `--settings DIR`.
+
+**For a run nobody watches:**
+
+| Option | Does |
+|---|---|
+| `--require camera,wheel,focuser,mount` | quit with exit code 3 unless each of these connects within 20 s, or as soon as one fails (a serial port another program holds, say) |
+| `--quit-after SECONDS` | quit then; the exit code is 1 if the camera did not open, a `--set` could not be done or a recording failed |
+
+With either, nothing waits for a click: what would be a box goes to the footer and the log. Quitting in the middle of
+a focus sweep, from `ctl quit`, `--quit-after` or the window's close button, first stops the sweep and waits for the
+focuser to be back where it was.

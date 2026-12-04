@@ -7,10 +7,18 @@
 //   slopcap --wheel efw                  open the ZWO filter wheel (--list-wheels)
 //   slopcap --focuser eaf                connect the ZWO EAF on this computer's USB (--list-focusers)
 //   slopcap --pane mount                 open one of the rail's panes (a device's connection and settings)
+//   slopcap ctl COMMAND ...              do something to the SlopCap that is running (app/control_port.hpp)
+// A second launch hands its options to the SlopCap already running, unless --new-instance.
+#include "app/arguments.hpp"
+#include "app/control_port.hpp"
+#include "app/focus_controller.hpp"
 #include "app/main_window.hpp"
 #include "app/session_log.hpp"
 #include "app/theme.hpp"
 #include "camera/open_camera.hpp"
+#include "devices/filter_wheel.hpp"
+#include "devices/focuser.hpp"
+#include "devices/mount.hpp"
 #include "devices/serial_focusers.hpp"
 #include "devices/wheel.hpp"
 #include "mounts/open_mount.hpp"
@@ -18,12 +26,16 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSettings>
 #include <QSurfaceFormat>
 #include <QSysInfo>
 #include <QTimer>
 
 #include <cstdio>
+#include <cstring>
 #include <thread>
 
 #ifdef _WIN32
@@ -70,12 +82,47 @@ void prepareCameraSdks() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::strcmp(argv[1], "ctl") == 0) {   // a word to the SlopCap that is running: no window, no log
+        QCoreApplication app(argc, argv);
+        return slopcap::app::ControlPort::runClient(QCoreApplication::arguments().mid(2));
+    }
     QSurfaceFormat::setDefaultFormat(slopcap::preview::surfaceFormat());
 
     QApplication app(argc, argv);
     QApplication::setOrganizationName("SlopCap");
     QApplication::setApplicationName("SlopCap");
     QApplication::setApplicationVersion(SLOPCAP_GIT);
+    QCommandLineParser args;
+    args.setApplicationDescription("Planetary capture");
+    args.addHelpOption();
+    slopcap::app::addOptions(args);
+    args.process(app);
+    QStringList required;
+    for (const QString& d : args.value("require").split(',', Qt::SkipEmptyParts)) {
+        required << d.trimmed().toLower();
+        if (required.back() != "camera" && required.back() != "wheel" && required.back() != "focuser" && required.back() != "mount") {
+            std::fprintf(stderr, "slopcap: --require: no device '%s' (camera, wheel, focuser, mount)\n", qPrintable(d));
+            return 2;
+        }
+    }
+    const bool lists = args.isSet("list-mounts") || args.isSet("list-focusers") || args.isSet("list-wheels");
+    // One SlopCap per user and settings folder: a second launch would find the camera and the devices taken, so its
+    // options go to the one that is running, which also comes to the front.
+    const QString portName = slopcap::app::ControlPort::nameFor(args.value("settings"));
+    bool portTaken = false;
+    if (!lists) {
+        if (args.isSet("new-instance")) {
+            portTaken = slopcap::app::ControlPort::ask(portName, {{"cmd", "status"}}, 300, 3000).has_value();
+        } else if (const auto reply = slopcap::app::ControlPort::ask(
+                       portName, {{"cmd", "args"}, {"args", QJsonArray::fromStringList(QCoreApplication::arguments().mid(1))}}, 300, 30000)) {
+            const QStringList notDone = (*reply)["notDone"].toVariant().toStringList();
+            std::fprintf(stderr, "slopcap: already running: it was given these options%s%s\n",
+                         notDone.isEmpty() ? "" : ", except ", qPrintable(notDone.join(", ")));
+            if (!(*reply)["ok"].toBool()) std::fprintf(stderr, "slopcap: %s\n", qPrintable((*reply)["error"].toString()));
+            return (*reply)["ok"].toBool() ? 0 : 1;
+        }
+    }
+
     const QString logFile = slopcap::app::sessionlog::start();
     qInfo().noquote() << "SlopCap" << SLOPCAP_GIT << "· Qt" << qVersion() << "·" << QSysInfo::prettyProductName() << "·"
                       << QSysInfo::machineHostName() << "· args:" << QCoreApplication::arguments().mid(1).join(' ');
@@ -90,41 +137,6 @@ int main(int argc, char** argv) {
     } cameraPrep{std::thread([] { slopcap::prepareCameras(); })};
     slopcap::app::theme::apply(app);
 
-    QCommandLineParser args;
-    args.setApplicationDescription("Planetary capture");
-    args.addHelpOption();
-    args.addOption({"camera", "Connect to SPEC at start (asi, qhy:1, sim:FILE.ser, ...).", "SPEC"});
-    args.addOption({"camera2", "Binocular mode: the second telescope's camera (the same SPECs).", "SPEC"});
-    args.addOption({"out", "Recording folder.", "DIR"});
-    args.addOption({"record", "Start recording as soon as the camera is connected."});
-    args.addOption({"window", "Window size WIDTHxHEIGHT.", "WxH"});
-    args.addOption({"tab", "Open this tab: capture, focus, collimate, adc or binocular.", "NAME"});
-    args.addOption({"pane", "Open this pane of the rail on the left: cameras, wheel, focuser, mount or options.", "NAME"});
-    args.addOption({"focuser", "Connect the focuser: HOST:PORT or indi[:HOST:PORT] (an INDI server's), eaf or eaf:N (a ZWO EAF plugged into "
-                    "this computer), myfp2:PORT (myFocuserPro2, Gemini EAF), moonlite:PORT, qfocuser:PORT (QHY Q-Focuser), sim "
-                    "(simulated). See --list-focusers.", "SPEC"});
-    args.addOption({"list-focusers", "List the focusers found on this computer and the serial ports a serial focuser can be on, then quit."});
-    args.addOption({"sweep", "Start a focus sweep once the focuser is ready (with --focuser)."});
-    args.addOption({"sweep-range", "Sweep +- STEPS around the current position.", "STEPS"});
-    args.addOption({"sweep-step", "Sweep step size.", "STEPS"});
-    args.addOption({"sweep-frames", "Frames per sweep position.", "N"});
-    args.addOption({"mount", "Drive the mount with SlopCap's own driver: lx200:COM3, onstep:tcp://HOST, nexstar:PORT, synscan:PORT, "
-                    "skywatcher:PORT or skywatcher:udp://HOST, synscan-app, sim (see --list-mounts).", "SPEC"});
-    args.addOption({"list-mounts", "List the mount specs and this computer's serial ports, then quit."});
-    args.addOption({"wheel", "Open the filter wheel: efw, efw:N (ZWO EFW N) or sim:N (simulated, N slots).", "SPEC"});
-    args.addOption({"list-wheels", "List the connected filter wheels, then quit."});
-    args.addOption({"serve", "Share the camera with other SlopCaps on the network (remote viewing)."});
-    args.addOption({"listen", "Share on this address only (implies --serve), e.g. 127.0.0.1.", "ADDRESS"});
-    args.addOption({"connect", "Watch another SlopCap's camera: HOST[:PORT], or auto for the first one found on the network.", "HOST"});
-    args.addOption({"set", "Set a camera control SECONDS after start (default 3): NAME=VALUE[@SECONDS]; Record=1 / Record=0 "
-                    "starts / stops recording. Repeatable.", "SPEC"});
-    args.addOption({"fullscreen", "Start in full view: the preview over the whole screen."});
-    args.addOption({"screenshot", "Save a picture of the window to FILE just before quitting (with --quit-after).", "FILE"});
-    args.addOption({"snapshot", "At SECONDS, save a picture of the window to FILE and print the status line (keeps running). Repeatable.",
-                    "SECONDS:FILE"});
-    args.addOption({"quit-after", "Quit after SECONDS (for smoke tests and screenshots).", "SECONDS"});
-    args.addOption({"settings", "Keep settings in an INI file under DIR instead of the user's (tests; a second instance on one machine).", "DIR"});
-    args.process(app);
     if (args.isSet("list-mounts")) {
         std::fputs(slopcap::mounts::mountSpecHelp().c_str(), stdout);
         return 0;
@@ -146,54 +158,68 @@ int main(int argc, char** argv) {
     }
 
     slopcap::app::MainWindow w;
-    if (args.isSet("out")) w.setOutputDir(args.value("out"));
+    // run by a script: nothing waits for a click, and what could not be done is in the exit code
+    const bool unattended = args.isSet("quit-after") || !required.isEmpty();
+    w.setUnattended(unattended);
     if (args.isSet("window")) {
         const auto wh = args.value("window").split('x');
         w.resize(wh.value(0).toInt(), wh.value(1).toInt());
     }
     w.show();
-    if (args.isSet("camera")) w.connectCamera(args.value("camera"));
-    if (args.isSet("camera2")) w.connectSecondCamera(args.value("camera2"));
-    if (args.isSet("record")) w.toggleRecording();
-    if (args.isSet("tab")) w.showTab(args.value("tab"));
-    if (args.isSet("pane")) w.showPane(args.value("pane"));
+    slopcap::app::ControlPort port(w);
+    if (portTaken) qInfo().noquote() << "control: another SlopCap has the control port" << portName << "(this one has none: give it its own --settings)";
+    else if (port.listen(portName)) qInfo().noquote() << "control: listening on" << port.name();
+    else qWarning().noquote() << "control: can't listen on" << portName << "-" << port.errorString();
+    slopcap::app::applyOptions(w, args, true);
     if (!args.isSet("quit-after")) w.showTipsAtStart();   // not over a smoke test's or a screenshot's window
-    if (args.isSet("serve") || args.isSet("listen")) w.startSharing(args.value("listen"));
-    if (args.isSet("connect")) {
-        const QString c = args.value("connect");
-        if (c == "auto") w.connectFirstRemote();
-        else if (c.count(':') == 1) w.connectRemote(c.section(':', 0, 0), static_cast<quint16>(c.section(':', 1).toUInt()));
-        else w.connectRemote(c);
-    }
-    for (const QString& spec : args.values("set")) {
-        const QString name = spec.section('=', 0, 0).trimmed();
-        const QString rest = spec.section('=', 1);
-        const double value = rest.section('@', 0, 0).toDouble();
-        const double after = rest.contains('@') ? rest.section('@', 1).toDouble() : 3;
-        QTimer::singleShot(static_cast<int>(after * 1000), &w, [&w, name, value] { w.setNamedControl(name, value); });
-    }
-    if (args.isSet("fullscreen")) w.setFullView(true);
-    for (const QString& spec : args.values("snapshot")) {
-        const double at = spec.section(':', 0, 0).toDouble();
-        const QString file = spec.section(':', 1, -1);   // the rest: a Windows path has its own colon
-        QTimer::singleShot(static_cast<int>(at * 1000), &w, [&w, file] {
-            w.grab().save(file);
-            w.printSummary();
+
+    if (!required.isEmpty()) {
+        // Unless everything asked for is there, stop now: a night's script carrying on without its mount records the
+        // wrong thing for hours.
+        auto* armed = new bool(true);
+        auto fail = [&w, &app, armed](const QString& why) {
+            if (!*armed) return;
+            *armed = false;
+            qCritical().noquote() << "require:" << why;
+            std::fprintf(stderr, "slopcap: --require: %s\n", qPrintable(why));
+            w.stopCapture();
+            QTimer::singleShot(0, &app, [] { QCoreApplication::exit(3); });
+        };
+        auto missing = [&w, required] {
+            QStringList m;
+            for (const QString& d : required)
+                if (!w.deviceReady(d)) m << d;
+            return m;
+        };
+        if (required.contains("camera") && !w.deviceReady("camera")) fail("the camera did not open");
+        if (required.contains("wheel")) QObject::connect(&w.filterWheel(), &slopcap::devices::FilterWheel::failed, &w, [fail](const QString& why) { fail("filter wheel: " + why); });
+        if (required.contains("focuser")) QObject::connect(&w.focusControl().focuser(), &slopcap::devices::Focuser::failed, &w, [fail](const QString& why) { fail("focuser: " + why); });
+        if (required.contains("mount")) QObject::connect(&w.mountDevice(), &slopcap::devices::Mount::failed, &w, [fail](const QString& why) { fail("mount: " + why); });
+        auto* poll = new QTimer(&w);
+        auto* clock = new QElapsedTimer;
+        clock->start();
+        QObject::connect(poll, &QTimer::timeout, &w, [poll, clock, armed, fail, missing] {
+            const QStringList m = missing();
+            if (m.isEmpty()) {
+                if (*armed) qInfo().noquote() << "require: all connected";
+                *armed = false;   // (a device lost later is the night's business, not the start's)
+                poll->stop();
+            } else if (clock->elapsed() >= 20000) {
+                fail("not connected after 20 s: " + m.join(", "));
+                poll->stop();
+            }
         });
+        poll->start(100);
     }
-    if (args.isSet("focuser"))
-        w.startFocuser(args.value("focuser"), args.isSet("sweep"), args.value("sweep-range").toInt(), args.value("sweep-step").toInt(),
-                       args.value("sweep-frames").toInt());
-    if (args.isSet("mount")) w.openMount(args.value("mount"));
-    if (args.isSet("wheel")) w.openWheel(args.value("wheel"));
     if (args.isSet("quit-after")) {
         QTimer::singleShot(static_cast<int>(args.value("quit-after").toDouble() * 1000), &app, [&] {
             if (args.isSet("screenshot")) w.grab().save(args.value("screenshot"));
             w.printSummary();   // live numbers
             w.stopCapture();
             w.printSummary();   // what was saved, if recording
-            w.close();
+            w.quitSafely();     // (a sweep still running: the focuser back first)
         });
     }
-    return app.exec();
+    const int code = app.exec();
+    return code ? code : w.failures() ? 1 : 0;
 }

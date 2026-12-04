@@ -113,6 +113,38 @@ public:
     void openWheel(const QString& spec);
     void setNamedControl(const QString& name, double value);   ///< as if set in the UI (here, or on the server)
 
+    // Unattended use: what --set, the control port (app/control_port.hpp) and a script's run of the program need.
+    /// One thing by name, as if done in the window: a camera control (Gain=60), or one of Record (1 / 0), RecordFrames
+    /// (a recording of that many frames), Limit (seconds; 0: none), Filter (a slot's name or number: turns the wheel),
+    /// Roi (WxH, WxH+X+Y or full), Bits, Focus (a position; +N / -N: from here), Target, Slots (the wheel's slot names,
+    /// comma-separated) and Out (the recording folder). Returns why not; empty: done, or started (a wheel or a focuser
+    /// takes a while to arrive).
+    QString setNamed(const QString& name, const QString& value);
+    /// Start a recording that ends by itself after `frames` frames (0: no count) or `seconds` (0: the Capture tab's
+    /// limit, which a count alone sets aside). Why not, or empty: recordingEnded() follows.
+    QString record(uint64_t frames, double seconds = 0);
+    /// A focus sweep of +-range steps around where the focuser is (0s: the defaults), as --sweep runs it.
+    QString sweep(int range, int step, int frames);
+    QJsonObject status() const;                  ///< the camera, the recording and the devices, for a script
+    bool deviceReady(const QString& device) const;   ///< camera, wheel, focuser or mount
+    /// No boxes that wait for an answer: what they would say goes to the footer and the log, and counts in failures().
+    void setUnattended(bool on) { unattended_ = on; }
+    int failures() const { return failures_; }   ///< things asked for that could not be done (the program's exit code)
+    void noteFailure(const QString& what);       ///< ... one more, logged
+    /// Quit without leaving anything half done: the recording saved, a running sweep stopped and the focuser back where
+    /// focus was (a sweep cut short leaves it a backlash away otherwise) before the window closes.
+    void quitSafely();
+    FocusController& focusControl() { return *focus_; }
+    devices::FilterWheel& filterWheel() { return *wheel_; }
+    devices::Mount& mountDevice() { return *mount_; }
+
+signals:
+    /// A recording ended (stopped, its count or limit reached, or failed): file (its final name), path, frames,
+    /// seconds, fps, droppedCamera, droppedDisk and, if it failed, error.
+    void recordingEnded(const QJsonObject& what);
+
+public:
+
     // remote viewing (src/net): share this camera, or watch and steer another SlopCap's
     void startSharing(const QString& address = {});   ///< empty: every interface
     void stopSharing();
@@ -173,6 +205,7 @@ private:
     QString fileStem(const QDateTime& utc) const;
     QString cameraKey() const;
     void message(const QString& text);
+    void warn(const QString& text);              ///< something failed: a box to click away, unless unattended
     void applySettings(const Settings& s);
     void showSettings();                         ///< settings_ into the panes' fields
     // remote
@@ -195,6 +228,11 @@ private:
     std::unique_ptr<CaptureSession> session_;
     LatestFrame tap_;
     bool recording_ = false;
+    uint64_t recFrames_ = 0;         ///< the recording being started ends after this many frames (record())
+    double recSeconds_ = 0;          ///< ... or after this long
+    bool unattended_ = false;
+    int failures_ = 0;
+    bool quitting_ = false;          ///< quitSafely() is waiting for the focuser
     QString recordingPath_, outDir_;
     QDateTime recStartUtc_;
     std::map<std::string, double> recControls_;

@@ -53,6 +53,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
@@ -830,6 +831,17 @@ QWidget* MainWindow::buildFooter() {
     return f;
 }
 
+void MainWindow::warn(const QString& text) {
+    if (unattended_) noteFailure(text);
+    else QMessageBox::warning(this, "SlopCap", text);
+}
+
+void MainWindow::noteFailure(const QString& what) {
+    ++failures_;
+    qWarning().noquote() << "failed:" << what;
+    message(what);
+}
+
 void MainWindow::message(const QString& text) {
     if (text != fMessage_->text()) qInfo().noquote() << "ui:" << text;   // (errors are re-shown every stats tick)
     fMessage_->setText(text);
@@ -1325,7 +1337,8 @@ void MainWindow::connectCamera(const QString& spec) {
         // asked for from elsewhere (--camera), in a box of its own.
         camError_ = cameraOpenError(spec, e.what());
         updateCameraPane();
-        if (rail_->open() != "cameras" || !isVisible()) QMessageBox::warning(this, "SlopCap", QString("Could not open %1:\n%2").arg(spec, e.what()));
+        if (unattended_) noteFailure(QString("Could not open %1: %2").arg(spec, e.what()));
+        else if (rail_->open() != "cameras" || !isVisible()) QMessageBox::warning(this, "SlopCap", QString("Could not open %1:\n%2").arg(spec, e.what()));
         return;
     }
     {
@@ -1860,7 +1873,7 @@ void MainWindow::startSession(bool record) {
     if (record) {
         QDir dir(outDir_);
         if (!dir.mkpath(".")) {
-            QMessageBox::warning(this, "SlopCap", "Can't create " + outDir_);
+            warn("Can't create " + outDir_);
             record = false;
         } else {
             recStartUtc_ = QDateTime::currentDateTimeUtc();
@@ -1872,7 +1885,10 @@ void MainWindow::startSession(bool record) {
             opt.ringBytes = testRingBytes_ ? testRingBytes_ : recordingRingBytes(cam_->frameBytes(), liveFps_, totalRam(), availableRam());
             opt.beforeWrite = testBeforeWrite_;
             diskBehindWarned_ = false;
-            if (const int lim = limit_->currentData().toInt(); lim > 0) opt.duration = std::chrono::seconds(lim);
+            // a recording asked for by its count or length (record()) ends by that; any other by the Capture tab's limit
+            if (recFrames_) opt.frameLimit = recFrames_;
+            if (recSeconds_ > 0) opt.duration = std::chrono::milliseconds(static_cast<qint64>(recSeconds_ * 1000));
+            else if (const int lim = limit_->currentData().toInt(); lim > 0 && !recFrames_) opt.duration = std::chrono::seconds(lim);
         }
     }
     session_ = std::make_unique<CaptureSession>(*cam_, opt);
@@ -1880,7 +1896,7 @@ void MainWindow::startSession(bool record) {
         session_->start();
     } catch (const std::exception& e) {
         session_.reset();
-        QMessageBox::warning(this, "SlopCap", QString("Could not start: %1").arg(e.what()));
+        warn(QString("Could not start: %1").arg(e.what()));
         record = false;
     }
     recording_ = record && session_;
@@ -1929,16 +1945,31 @@ void MainWindow::stopSession() {
         const QString named = unusedPath(QFileInfo(recordingPath_).path() + "/" + fileStem(mid) + ".ser", recordingPath_);
         if (named != recordingPath_ && QFile::rename(recordingPath_, named)) recordingPath_ = named;
         writeSidecar(recordingPath_, s, mid);
+        // (the name it keeps: the one logged at the start was the start's)
+        qInfo().noquote() << "record: saved" << QDir::toNativeSeparators(recordingPath_) << "·" << s.written << "frames";
         message(QString::fromStdString(std::format("Saved {} frames ({:.1f} s), dropped {} / {}{} → ", s.written, s.seconds, s.cameraDropped,
                                                    s.ringDropped, s.error.empty() ? "" : " — " + s.error)) +
                 QFileInfo(recordingPath_).fileName());
     }
     session_.reset();
+    const bool wasRecording = recording_;
     recording_ = false;
     record_->setProperty("variant", "record");
     record_->setText("●  Record");
     theme::restyle(record_);
     recBadge_->hide();
+    if (wasRecording) {
+        if (!s.error.empty()) noteFailure("Recording: " + QString::fromStdString(s.error));
+        QJsonObject what{{"file", s.written > 0 ? QFileInfo(recordingPath_).fileName() : QString()},
+                         {"path", s.written > 0 ? QDir::toNativeSeparators(recordingPath_) : QString()},
+                         {"frames", static_cast<qint64>(s.written)},
+                         {"seconds", s.seconds},
+                         {"fps", s.captureFps},
+                         {"droppedCamera", static_cast<qint64>(s.cameraDropped)},
+                         {"droppedDisk", static_cast<qint64>(s.ringDropped)}};
+        if (!s.error.empty()) what["error"] = QString::fromStdString(s.error);
+        emit recordingEnded(what);
+    }
 }
 
 void MainWindow::toggleRecording() {
@@ -2118,16 +2149,219 @@ void MainWindow::printSummary() const {
 // ================================================================ remote viewing
 
 void MainWindow::setNamedControl(const QString& name, double value) {
-    if (name == "Record") {   // a pseudo-control for tests: 1 starts recording, 0 stops it (on the server, if remote)
+    if (const QString why = setNamed(name, QString::number(value, 'g', 15)); !why.isEmpty()) qWarning().noquote() << "control:" << name << "-" << why;
+}
+
+// ================================================================ unattended use
+
+QString MainWindow::setNamed(const QString& name, const QString& value) {
+    const QString v = value.trimmed();
+    bool ok = false;
+    if (name == "Record") {   // 1 starts recording, 0 stops it (on the server, if remote)
+        if (!cam_) return "no camera";
+        const bool want = v.compare("start", Qt::CaseInsensitive) == 0 || (v.toDouble(&ok) != 0 && ok);
         const bool on = remote_ ? remote_->status()["recording"].toBool() : recording_;
-        if ((value != 0) != on) toggleRecording();
-        return;
+        if (want != on) toggleRecording();
+        return {};
     }
-    if (!cam_) {
-        qWarning().noquote() << "control:" << name << "- no camera";
-        return;
+    if (name == "RecordFrames") {
+        const qulonglong n = v.toULongLong(&ok);
+        if (!ok || n == 0) return "RecordFrames wants a number of frames";
+        return record(n);
     }
-    setControl(name.toStdString(), value);
+    if (name == "Limit") {
+        const int seconds = v.toInt(&ok);
+        if (!ok || seconds < 0) return "Limit wants seconds (0: none)";
+        if (limit_->findData(seconds) < 0) limit_->addItem(QString("%1 s").arg(seconds), seconds);
+        limit_->setCurrentIndex(limit_->findData(seconds));
+        return {};
+    }
+    if (name == "Filter") {
+        if (!wheel_->ready()) {   // no wheel: only what the files are named after
+            filter_->setCurrentText(v);
+            return {};
+        }
+        int slot = wheel_->slotNamed(v);
+        if (const int n = v.toInt(&ok); slot < 0 && ok && n >= 1 && n <= wheel_->slotCount()) slot = n - 1;
+        if (slot < 0) return QString("the wheel has no filter '%1' (it has %2)").arg(v, wheel_->names().join(", "));
+        wheel_->goTo(slot);
+        return {};
+    }
+    if (name == "Slots") {
+        if (!wheel_->ready()) return "no filter wheel (slot names are kept per wheel)";
+        wheel_->setNames(v.split(','));
+        return {};
+    }
+    if (name == "Roi" || name == "Bits") {
+        if (!cam_) return "no camera";
+        if (recording_) return "not while recording";
+        const auto& info = cam_->info();
+        if (name == "Bits") {
+            const int bits = v.toInt();
+            if (std::find(info.bitDepths.begin(), info.bitDepths.end(), bits) == info.bitDepths.end()) return QString("this camera has no %1-bit mode").arg(v);
+            applyFormat(std::nullopt, bits);
+            return {};
+        }
+        QSize size(info.sensorWidth, info.sensorHeight);
+        if (v.compare("full", Qt::CaseInsensitive) == 0 || v.compare("max", Qt::CaseInsensitive) == 0) {
+            roiCentre_.reset();
+        } else {
+            static const QRegularExpression form("^(\\d+)\\s*x\\s*(\\d+)(?:\\+(\\d+)\\+(\\d+))?$");
+            const auto m = form.match(v.toLower());
+            if (!m.hasMatch()) return "Roi wants WIDTHxHEIGHT, WIDTHxHEIGHT+X+Y or full";
+            // (sizes every driver accepts, as the offsets are: a multiple of 8 across, even down)
+            size = QSize(m.captured(1).toInt() / 8 * 8, m.captured(2).toInt() / 2 * 2);
+            if (size.width() < 16 || size.height() < 16 || size.width() > info.sensorWidth || size.height() > info.sensorHeight)
+                return QString("Roi %1 does not fit the sensor (%2 x %3)").arg(v).arg(info.sensorWidth).arg(info.sensorHeight);
+            if (!m.captured(3).isEmpty()) roiCentre_ = QPoint(m.captured(3).toInt() + size.width() / 2, m.captured(4).toInt() + size.height() / 2);
+        }
+        roiCentreDirty_ = true;
+        applyFormat(size);
+        if (remote_) return {};   // (the server's answer comes with its next state)
+        const Roi r = cam_->roi();
+        if (r.width != size.width() || r.height != size.height()) return QString("the camera set %1 x %2 instead").arg(r.width).arg(r.height);
+        return {};
+    }
+    if (name == "Focus") {
+        auto& f = focus_->focuser();
+        if (!f.ready()) return "no focuser";
+        if (focus_->sweeping()) return "a sweep is running";
+        const int n = v.toInt(&ok);
+        if (!ok) return "Focus wants a position, or +N / -N steps from here";
+        if (v.startsWith('+') || v.startsWith('-')) {
+            f.moveBy(n);
+            return {};
+        }
+        if (f.maxPosition() > 0 && n > f.maxPosition()) return QString("the focuser ends at %1").arg(f.maxPosition());
+        f.goTo(n);
+        return {};
+    }
+    if (name == "Target") {
+        target_->setCurrentText(v);
+        return {};
+    }
+    if (name == "Out") {
+        if (v.isEmpty()) return "Out wants a folder";
+        if (recording_) return "not while recording";
+        setOutputDir(v);
+        return {};
+    }
+    const double number = v.toDouble(&ok);
+    if (!ok) return QString("%1 wants a number").arg(name);
+    if (!cam_) return "no camera";
+    if (!controlBoxes_.contains(name.toStdString())) {
+        QStringList has;
+        for (const auto& [n, box] : controlBoxes_) has << QString::fromStdString(n);
+        return QString("this camera has no control '%1' (it has %2)").arg(name, has.join(", "));
+    }
+    setControl(name.toStdString(), number);
+    return {};
+}
+
+QString MainWindow::record(uint64_t frames, double seconds) {
+    if (!cam_) return "no camera";
+    if (remote_) return "a recording by count is started on the SlopCap that has the camera";
+    if (recording_) return "already recording";
+    recFrames_ = frames, recSeconds_ = seconds;
+    stopSession();
+    startSession(true);
+    recFrames_ = 0, recSeconds_ = 0;
+    return recording_ ? QString() : "the recording did not start";
+}
+
+QString MainWindow::sweep(int range, int step, int frames) {
+    if (!focus_->focuser().ready()) return "no focuser";
+    if (!session_) return "no camera";
+    if (recording_) return "not while recording";
+    if (focus_->sweeping()) return "a sweep is already running";
+    const int at = focus_->focuser().position();
+    SweepSettings s;
+    if (range <= 0) range = 350;
+    s.from = std::max(0, at - range), s.to = at + range, s.step = step > 0 ? step : 50, s.frames = frames > 0 ? frames : 60;
+    focus_->startSweep(s);
+    return focus_->sweeping() ? QString() : "the range is too small for a sweep (it needs 3 or more positions)";
+}
+
+bool MainWindow::deviceReady(const QString& device) const {
+    if (device == "camera") return cam_ != nullptr;
+    if (device == "wheel") return wheel_->ready();
+    if (device == "focuser") return focus_->focuser().ready();
+    if (device == "mount") return mount_->ready();
+    return false;
+}
+
+QJsonObject MainWindow::status() const {
+    QJsonObject o{{"version", QCoreApplication::applicationVersion()},
+                  {"state", !cam_ ? "no camera" : recording_ ? "recording" : session_ ? "previewing" : "stopped"},
+                  {"target", targetName()},
+                  {"filter", filter_->currentText()},
+                  {"out", QDir::toNativeSeparators(outDir_)},
+                  {"limit", limit_->currentData().toInt()},
+                  {"failures", failures_}};
+    const QStorageInfo disk(QDir(outDir_).exists() ? outDir_ : QDir::homePath());
+    o["freeGB"] = std::round(static_cast<double>(disk.bytesAvailable()) / 1e8) / 10;
+    if (cam_) {
+        const auto& info = cam_->info();
+        const Roi r = cam_->roi();
+        QJsonObject controls;
+        for (const auto& [name, box] : controlBoxes_) controls[QString::fromStdString(name)] = box->value();
+        o["camera"] = QJsonObject{{"spec", camSpec_},
+                                  {"model", QString::fromStdString(info.vendor + " " + info.model)},
+                                  {"sensor", QString("%1x%2").arg(info.sensorWidth).arg(info.sensorHeight)},
+                                  {"roi", QString("%1x%2+%3+%4").arg(r.width).arg(r.height).arg(r.x).arg(r.y)},
+                                  {"bits", cam_->bitDepth()},
+                                  {"remote", remote_ != nullptr},
+                                  {"controls", controls}};
+    }
+    if (session_) {
+        const auto s = session_->stats();
+        o["fps"] = std::round(s.captureFps * 10) / 10;
+        o["droppedCamera"] = static_cast<qint64>(s.cameraDropped);
+        o["droppedDisk"] = static_cast<qint64>(s.ringDropped);
+        if (recording_)
+            o["recording"] = QJsonObject{{"file", QFileInfo(recordingPath_).fileName()}, {"frames", static_cast<qint64>(s.written)}, {"seconds", s.seconds}};
+    }
+    QJsonObject wheel{{"ready", wheel_->ready()}};
+    if (wheel_->ready()) {
+        wheel["model"] = wheel_->model();
+        wheel["slot"] = wheel_->position() + 1;   // 0 while it turns
+        wheel["moving"] = wheel_->moving();
+        wheel["names"] = QJsonArray::fromStringList(wheel_->names());
+    }
+    o["wheel"] = wheel;
+    const auto& f = focus_->focuser();
+    QJsonObject focuser{{"ready", f.ready()}};
+    if (f.ready()) {
+        focuser["device"] = f.device();
+        focuser["position"] = f.position();
+        focuser["max"] = f.maxPosition();
+        focuser["moving"] = f.moving();
+        focuser["sweeping"] = focus_->sweeping();
+    }
+    o["focuser"] = focuser;
+    QJsonObject mount{{"ready", mount_->ready()}};
+    if (mount_->ready()) mount["device"] = mount_->device();
+    if (mount_->hasCoords()) mount["ra"] = mount_->ra(), mount["dec"] = mount_->dec();
+    o["mount"] = mount;
+    return o;
+}
+
+void MainWindow::quitSafely() {
+    if (quitting_) return;
+    quitting_ = true;
+    stopSession();                                 // (a recording is saved; nothing is asked)
+    if (focus_->sweeping()) focus_->stopSweep();   // the focuser goes back to where focus was
+    // ... and is waited for: quitting in the middle of that move leaves it at the backlash overshoot
+    auto* wait = new QTimer(this);
+    auto since = std::make_shared<QElapsedTimer>();
+    since->start();
+    connect(wait, &QTimer::timeout, this, [this, wait, since] {
+        if (focus_->focuser().ready() && focus_->focuser().moving() && since->elapsed() < 30000) return;
+        if (since->elapsed() >= 30000) qWarning().noquote() << "quit: the focuser was still moving after 30 s";
+        wait->stop();
+        close();
+    });
+    wait->start(100);
 }
 
 void MainWindow::ensureDiscovery() {
@@ -2575,6 +2809,12 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
 void MainWindow::closeEvent(QCloseEvent* e) {
     if (recording_ && QMessageBox::question(this, "SlopCap", "A recording is running. Stop it and quit?") != QMessageBox::Yes) {
         e->ignore();
+        return;
+    }
+    if (!quitting_ && focus_->sweeping()) {   // not in the middle of a sweep's move: the focuser back first
+        e->ignore();
+        message("Stopping the sweep and putting the focuser back before quitting");
+        quitSafely();
         return;
     }
     saveSettings();
