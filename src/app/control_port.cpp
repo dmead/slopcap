@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QPointer>
+#include <QThread>
 #include <QTimer>
 
 #include <cstdio>
@@ -294,7 +295,17 @@ int ControlPort::runClient(const QStringList& words) {
         }
     }
     if (request["cmd"] == "set") request["values"] = values;
-    const auto reply = ask(name, request);
+    auto reply = ask(name, request);
+    if (!reply && request["cmd"] == "wait") {
+        // waiting for a SlopCap that was only just started: it answers once its window is up and its camera open
+        const double seconds = request.contains("seconds") ? request["seconds"].toString().toDouble() : 20;
+        QElapsedTimer clock;
+        clock.start();
+        while (!reply && static_cast<double>(clock.elapsed()) < seconds * 1000) {
+            QThread::msleep(300);
+            reply = ask(name, request, 500);
+        }
+    }
     if (!reply) {
         std::fprintf(stderr, "slopcap ctl: no SlopCap is running (nothing answers on %s)\n", qPrintable(name));
         return 2;

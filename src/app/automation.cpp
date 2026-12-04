@@ -154,9 +154,18 @@ void Automation::sweep(int range, int step, int frames, const Done& done) {
     auto& fc = w_.focusControl();
     const Op op = Op::begin(this, done);
     auto last = std::make_shared<QString>();   // what the sweep said it ended as
-    connect(&fc, &FocusController::sweepProgress, op.ctx, [last](const QString& t) {
+    auto heard = std::make_shared<QElapsedTimer>();   // ... and when it last said anything
+    heard->start();
+    connect(&fc, &FocusController::sweepProgress, op.ctx, [last, heard](const QString& t) {
+        heard->start();
         if (t.startsWith("Sweep")) *last = t;
     });
+    // a sweep that says nothing for two minutes (the camera delivers no frames) is stopped: the focuser goes back
+    auto* watch = new QTimer(op.ctx);
+    connect(watch, &QTimer::timeout, op.ctx, [heard, &fc] {
+        if (heard->elapsed() > 120000 && fc.sweeping()) fc.stopSweep();
+    });
+    watch->start(5000);
     connect(&fc, &FocusController::sweepStateChanged, op.ctx, [op, last, &fc](bool running) {
         if (running || !op.live()) return;
         // the move to the best focus (or back, if it was stopped) follows: answered when the focuser is there
@@ -339,7 +348,7 @@ void Automation::centreByMount(double tolerance, double seconds, const Done& don
     st->clock.start();
     progress_ = QJsonObject{{"running", "centre"}, {"by", "mount"}};
     st->done = [this, done](const QJsonObject& r) {
-        if (progress_["running"].toString() == "centre") progress_ = {};
+        if (progress_.value("running").toString() == "centre") progress_ = {};
         done(r);
     };
     mountCorrect(st);
@@ -462,7 +471,7 @@ struct Automation::Sequence {
 };
 
 void Automation::sequence(const QJsonObject& request, const Done& done) {
-    if (progress_["running"].toString() == "sequence") return done(refused("a sequence is already running (stop it first)"));
+    if (progress_.value("running").toString() == "sequence") return done(refused("a sequence is already running (stop it first)"));
     auto sq = std::make_shared<Sequence>();
     const QString spec = request.contains("filters") ? text(request["filters"]) : text(request["arg"]);
     quint64 total = 0;

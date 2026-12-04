@@ -25,6 +25,7 @@ FocusController::FocusController(QObject* parent) : QObject(parent), focuser_(in
         if (state_ == State::Settling) {
             collected_ = 0;
             state_ = State::Collecting;
+            collectClock_.start();
         }
     });
     connect(&focuser_, &devices::Focuser::readyChanged, this, &FocusController::focuserChanged);
@@ -125,7 +126,13 @@ void FocusController::onFrame(const LatestFrame::Frame& frame, Bayer bayer) {
     }
     emit liveUpdated();
 
-    if (state_ != State::Collecting || s.channels == 0) return;
+    if (state_ != State::Collecting) return;
+    if (s.channels == 0) {   // nothing in the frame to score: not for ever
+        if (collectClock_.elapsed() > kNothingToScoreMs)
+            finish(QString("Sweep stopped: nothing in the frame to focus on for %1 s (at %2)").arg(kNothingToScoreMs / 1000).arg(focuser_.position()), startPosition_);
+        return;
+    }
+    collectClock_.start();
     const int pos = focuser_.position();
     std::vector<analysis::Metric> ms = {analysis::Metric::Gradient, analysis::Metric::Laplacian, analysis::Metric::Variance};
     if (settings_.fourier) ms.push_back(analysis::Metric::Fourier);

@@ -11,6 +11,7 @@
 #include "preview/latest_frame.hpp"
 
 #include <QFile>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QTextStream>
 #include <QTimer>
@@ -75,6 +76,9 @@ public:
 
     void startSweep(const SweepSettings& s);
     void stopSweep();
+    /// How long a sweep waits at a position for a frame with something in it to score, before it gives up and puts
+    /// the focuser back (an empty sky, a closed roof: it would wait for ever).
+    static constexpr int kNothingToScoreMs = 15000;
     void stopFocuser();                    ///< STOP: halt the motor now, ending any sweep where it is
     bool sweeping() const { return state_ != State::Idle; }
     const analysis::SweepAnalysis& sweep() const { return analysis_; }
@@ -125,6 +129,7 @@ private:
     int lowLimit_ = 0, highLimit_ = 0;   ///< how far past the range extensions may go
     analysis::FocusTarget target_ = analysis::FocusTarget::Green;
     QTimer settle_;
+    QElapsedTimer collectClock_;   ///< since the last frame a sweep could score (or since it began to collect here)
     analysis::SweepAnalysis analysis_;
     std::unique_ptr<QFile> csv_;
     std::unique_ptr<QTextStream> csvOut_;

@@ -170,6 +170,17 @@ TEST_CASE("automation: measuring the frame, and the exposure for a level", "[app
     CHECK(r["ok"].toBool());
     CHECK_FALSE(r["target"].toBool());
     CHECK_FALSE(r.contains("disc"));
+
+    // a sweep with nothing in the frame to focus on gives up, and puts the focuser back where it was
+    w.startFocuser("sim", false, 0, 0, 0);
+    auto& f = p.focus->focuser();
+    REQUIRE(waitFor([&] { return f.ready(); }, 3000));
+    const int at = f.position();
+    r = answer([&](const auto& done) { a.sweep(40, 20, 3, done); }, 60000);
+    CHECK_FALSE(r["ok"].toBool());
+    CHECK(r["error"].toString().startsWith("Sweep stopped: nothing in the frame to focus on for 15 s"));
+    CHECK(r["position"].toInt() == at);
+    CHECK_FALSE(p.focus->sweeping());
 }
 
 TEST_CASE("automation: the disc to the middle, by the frame and by the mount", "[app][automation]") {
@@ -299,6 +310,7 @@ TEST_CASE("automation: a sequence through the filters, and stopping one", "[app]
     REQUIRE(p.waitForFrames(3));
     r = ask({{"cmd", "sequence"}});
     CHECK(r["error"].toString().startsWith("sequence wants FILTER:FRAMES"));
+    CHECK_FALSE(ask({{"cmd", "status"}}).contains("running"));   // (asked for and refused: nothing is running)
     r = ask({{"cmd", "sequence"}, {"arg", "L:30,R"}});
     CHECK(r["error"].toString().contains("not 'R'"));
     r = ask({{"cmd", "sequence"}, {"arg", "L:30,R:10"}});

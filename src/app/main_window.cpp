@@ -1844,7 +1844,9 @@ void MainWindow::restoreCameraSettings() {
             const QRect r = st.value("roi").toRect();
             cam_->setRoi({r.x(), r.y(), r.width(), r.height(), 1});
             const auto& info = cam_->info();
-            if (r.width() < info.sensorWidth || r.height() < info.sensorHeight) roiCentre_ = r.center();
+            // (the middle as applyFormat places a frame from it: QRect's own is a pixel short, and each start then
+            // put the frame 8 pixels further left)
+            if (r.width() < info.sensorWidth || r.height() < info.sensorHeight) roiCentre_ = QPoint(r.x() + r.width() / 2, r.y() + r.height() / 2);
         }
     } catch (const std::exception& e) {
         message(QString("Saved format not accepted: %1").arg(e.what()));
