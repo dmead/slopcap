@@ -1,8 +1,8 @@
 // The rail's Cameras page (app/device_rail.hpp): two areas, one above the other and laid out alike, for the camera the
 // Capture tab runs and for the optional second one Binocular mode stacks with it. An area has
-//   a top row    which camera: a box listing every camera that is plugged in (and taking a name typed into it, as
-//                --camera names them), a refresh button, and Connect / Disconnect; under it, in plain words, why a camera
-//                could not be opened
+//   a top row    which camera: a box listing every camera that is plugged in, picked from and never typed into
+//                (app/device_box.hpp; a recording to replay is its last line), a refresh button, and Connect /
+//                Disconnect; under it, in plain words, why a camera could not be opened
 //   the facts    what the camera is and what it is doing, read-only: a grid of names and values, the live ones (state,
 //                frame rate, temperature) brought up to date about once a second while the page shows
 //   settings     every control the camera has, as number boxes several to a row
@@ -14,6 +14,8 @@
 #include "camera/camera.hpp"
 
 #include <QString>
+#include "app/device_box.hpp"
+
 #include <QWidget>
 
 #include <functional>
@@ -119,8 +121,8 @@ public:
     /// `replay`: the box also offers "Replay a recording…".
     CameraArea(const QString& role, bool replay, QWidget* parent = nullptr);
 
-    void setChoices(const std::vector<Choice>& choices);   ///< what is chosen or typed stays
-    void choose(const QString& spec);                      ///< into the box: its line in the list, else as typed
+    void setChoices(const std::vector<Choice>& choices);   ///< what is chosen stays
+    void choose(const QString& spec);                      ///< into the box: its line in the list, else a line of its own
     QString chosen() const;                                ///< the camera in the box, as --camera takes it ("" none)
     void setConnected(bool connected, const QString& button = {});   ///< connected: the box is locked, the button disconnects
     void setMessage(const QString& text);                  ///< what went wrong (empty: nothing), until the next try
@@ -129,7 +131,7 @@ public:
     QString fact(const QString& name) const;               ///< (tests) a fact's value as shown
     void setSettingsNote(const QString& text);             ///< under Settings, e.g. while there is no camera
 
-    QComboBox* box() const { return box_; }
+    DeviceBox* box() const { return box_; }
     QPushButton* connectButton() const { return connect_; }
     QPushButton* againButton() const { return again_; }
     ControlsGrid* controls() const { return controls_; }
@@ -143,7 +145,7 @@ signals:
 private:
     bool replay_;
     QString before_;           ///< what the box held before "Replay a recording…" was picked from it
-    QComboBox* box_ = nullptr;
+    DeviceBox* box_ = nullptr;
     QPushButton* again_ = nullptr;
     QPushButton* connect_ = nullptr;
     QLabel* message_ = nullptr;

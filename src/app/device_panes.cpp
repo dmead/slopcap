@@ -1,6 +1,7 @@
 #include "app/device_panes.hpp"
 
 #include "app/cameras_page.hpp"
+#include "app/device_box.hpp"
 #include "app/focus_controller.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
@@ -126,17 +127,17 @@ FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent)
     auto* title = theme::section("Focuser");
     title->setFixedWidth(250);   // (its box where the cameras' boxes are)
     top->addWidget(title);
-    box_ = new QComboBox;
-    box_->setEditable(true);
-    box_->setInsertPolicy(QComboBox::NoInsert);
+    box_ = new DeviceBox("Pick a focuser");
     box_->setMinimumWidth(320);
     box_->setMaximumWidth(620);
     box_->setAccessibleName("Focuser");
-    box_->lineEdit()->setPlaceholderText("Pick a focuser, or type one: indi, myfp2:COM6, moonlite:COM6, qfocuser:COM6, sim");
-    box_->setToolTip("The list has the focusers found on this computer's USB (a ZWO EAF). The others are typed: indi for the "
-                     "INDI server's focuser (indi:HOST:PORT for another server); a serial focuser by its kind and port, since "
-                     "SlopCap doesn't write to a port to see what is on it (myfp2:PORT for a myFocuserPro2 or Gemini EAF, "
-                     "moonlite:PORT, qfocuser:PORT; PORT@BAUD for another speed); sim for a simulated one");
+    box_->setToolTip("The focusers found on this computer's USB (a ZWO EAF), the INDI server's (the server is under Settings), "
+                     "and the kinds on a serial port, which are given their port under the box: SlopCap doesn't write to a "
+                     "port to see what is on it");
+    box_->same = [](const QString& a, const QString& b) {
+        auto key = [](const QString& s) { return s == "eaf:0" ? QString("eaf") : s == "gemini" ? QString("myfp2") : s; };
+        return key(a) == key(b);
+    };
     top->addWidget(box_, 1);
     again_ = theme::button("");
     again_->setIcon(theme::refreshIcon());
@@ -156,13 +157,24 @@ FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent)
     message_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     message_->setVisible(false);
     v->addWidget(message_);
+    // a focuser on a serial port: which port and at what speed, or its address on the network (under the box)
+    portRow_ = new QWidget;
+    auto* pr = new QHBoxLayout(portRow_);
+    pr->setContentsMargins(250 + 8, 0, 0, 0);
+    pr->setSpacing(8);
+    ports_ = new PortPicker("Focuser", true, false);
+    ports_->setKind("tcp", false);
+    ports_->setMinimumWidth(320);
+    ports_->setMaximumWidth(620);
+    pr->addWidget(ports_, 1);
+    pr->addSpacing(40 + 8 + 110);   // (the refresh and Connect buttons' room: the boxes end where the one above does)
+    pr->addStretch(0);
+    v->addWidget(portRow_);
     connect(again_, &QPushButton::clicked, this, &FocuserPane::refreshList);
     connect(connect_, &QPushButton::clicked, this, &FocuserPane::connectOrDisconnect);
-    connect(box_->lineEdit(), &QLineEdit::returnPressed, this, &FocuserPane::connectOrDisconnect);   // (a typed name, then Enter)
-    connect(box_, &QComboBox::activated, this, [this] {   // picked from the list: the focuser to connect, now and at the next start
-        picked_ = chosen();
-        emit edited();
-    });
+    // picked from the list: the focuser to connect, now and at the next start
+    connect(box_, &QComboBox::activated, this, &FocuserPane::pickedNow);
+    connect(ports_, &PortPicker::edited, this, &FocuserPane::pickedNow);
 
     auto* body = new QHBoxLayout;
     body->setSpacing(28);
@@ -284,45 +296,77 @@ FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent)
     refresh();
 }
 
+namespace {
+
+/// One of the makers whose focusers are on a serial port ("myfp2"): a kind the page lists, to be given its port.
+bool serialKind(const QString& kind) {
+    for (const auto& l : serialFocuserKinds())
+        if (QString::fromStdString(l).section(' ', 0, 0, QString::SectionSkipEmpty) == kind) return true;
+    return false;
+}
+
+}  // namespace
+
 void FocuserPane::setChoices(bool look) {
     looked_ = look;
-    const QString held = chosen().isEmpty() ? box_->currentText().trimmed() : chosen();
-    const QSignalBlocker block(box_);
-    box_->clear();
-    auto* model = qobject_cast<QStandardItemModel*>(box_->model());
-    // Only what was found: the focusers an SDK reports as plugged in (asked when the list is looked at: `look`), and
-    // INDI's while its server is connected. What can't be found by looking is typed: a serial focuser (no port is
-    // written to to see what is on it, and a line for every maker on every port said nothing true), another INDI
-    // server, the simulated one. The one chosen before stays in the box as its text.
-    Q_UNUSED(model);
+    // What was found: the focusers an SDK reports as plugged in (asked when the list is looked at: `look`). Then the
+    // ways to a focuser that can't be found by looking: the INDI server's, and each maker of serial focusers, whose
+    // port is picked under the box (no port is written to to see what is on it). The simulated one says what it is.
+    std::vector<DeviceBox::Choice> lines;
     if (look)
         for (const auto& l : listSdkFocusers()) {
             const QString line = QString::fromStdString(l);
             const QString spec = line.section(' ', 0, 0, QString::SectionSkipEmpty);
-            if (spec.startsWith("(") || spec == "sim") continue;   // "(no ZWO EAF found)"; not a device
-            box_->addItem(line.simplified(), spec);
+            if (spec.startsWith("(") || spec == "sim") continue;   // "(no ZWO EAF found)": not a device
+            lines.push_back({spec, line.simplified(), true});
         }
-    if (fc_.spec() == "indi" && fc_.linked()) box_->addItem(QString("indi INDI server at %1 (its focuser)").arg(fc_.server()), "indi");
-    choose(held);
+    listedServer_ = server_->text().trimmed().isEmpty() ? fc_.server() : server_->text().trimmed();
+    lines.push_back({});   // (a rule: the focusers found above it)
+    lines.push_back({"indi", QString("INDI server's focuser (%1)").arg(listedServer_), true});
+    for (const auto& l : serialFocuserKinds()) {
+        const QString line = QString::fromStdString(l);
+        lines.push_back({line.section(' ', 0, 0, QString::SectionSkipEmpty), line.section(' ', 1, -1, QString::SectionSkipEmpty).simplified() + ", on a serial port…", true});
+    }
+    lines.push_back({"sim", "Simulated focuser", true});
+    box_->setChoices(lines);
+    showPorts();
 }
 
-void FocuserPane::refreshList() { setChoices(true); }
+void FocuserPane::refreshList() {
+    setChoices(true);
+    ports_->refreshPorts();
+}
 
 void FocuserPane::choose(const QString& spec) {
-    const QSignalBlocker block(box_);
     const QString s = spec.trimmed();
-    int at = -1;
-    for (int i = 0; i < box_->count() && at < 0; ++i)
-        if (const QString item = box_->itemData(i).toString(); !item.isEmpty() && (item == s || (item == "eaf" && s == "eaf:0"))) at = i;
-    box_->setCurrentIndex(at);
-    if (at < 0) box_->setEditText(s);
+    const qsizetype colon = s.indexOf(':');
+    QString kind = colon < 0 ? s : s.left(colon);
+    if (kind == "gemini") kind = "myfp2";   // (the Gemini EAF is a myFocuserPro2 controller)
+    if (serialKind(kind)) {
+        const QSignalBlocker block(ports_);
+        box_->choose(kind);
+        ports_->setWhere(colon < 0 ? QString() : s.mid(colon + 1));
+    } else {
+        box_->choose(s);
+    }
+    showPorts();
 }
 
 QString FocuserPane::chosen() const {
-    const QString text = box_->currentText().trimmed();
-    for (int i = 0; i < box_->count(); ++i)
-        if (box_->itemText(i) == text) return box_->itemData(i).toString();
-    return text;
+    const QString kind = box_->chosen();
+    if (!serialKind(kind)) return kind;
+    const QString where = ports_->where();
+    return where.isEmpty() ? kind : kind + ":" + where;
+}
+
+void FocuserPane::showPorts() { portRow_->setVisible(serialKind(box_->chosen())); }
+
+void FocuserPane::pickedNow() {
+    showPorts();
+    setMessage({});
+    if (serialKind(box_->chosen()) && !ports_->chosen()) return;   // not a focuser yet: its port is still to pick
+    picked_ = chosen();
+    emit edited();
 }
 
 void FocuserPane::setMessage(const QString& text) {
@@ -341,7 +385,11 @@ void FocuserPane::connectOrDisconnect() {
     }
     const QString spec = chosen();
     if (spec.isEmpty()) {
-        setMessage("Pick a focuser from the list first, or type one.");
+        setMessage("Pick a focuser from the list first.");
+        return;
+    }
+    if (serialKind(box_->chosen()) && !ports_->chosen()) {
+        setMessage("Pick the focuser's port first: SlopCap doesn't try ports to find it.");
         return;
     }
     setMessage({});
@@ -353,10 +401,8 @@ void FocuserPane::connectOrDisconnect() {
 
 void FocuserPane::setFrom(const Settings& s) {
     const QSignalBlocker b1(server_), b2(auto_), b3(backlash_), b4(approach_);
-    if (server_->text().trimmed() != s.indiServer) {
-        server_->setText(s.indiServer);
-        setChoices(looked_);   // (the INDI line names the server)
-    }
+    if (server_->text().trimmed() != s.indiServer) server_->setText(s.indiServer);
+    if (listedServer_ != s.indiServer) setChoices(looked_);   // (the INDI line names the server)
     picked_ = s.focuserSpec;
     auto_->setChecked(s.focuserAutoConnect);
     backlash_->setValue(s.backlash);
@@ -415,6 +461,7 @@ void FocuserPane::refresh() {
     temperature_->setText(t ? QString("%1 °C").arg(*t, 0, 'f', 1) : kDash);
     graph_->setEmptyText(!ready ? "No focuser connected" : "No temperature reported");
     box_->setEnabled(!linked);
+    ports_->setEnabled(!linked);
     connect_->setText(linked ? "Disconnect" : "Connect");
     connect_->setToolTip(!linked ? QString() : f.builtIn() ? "Let go of the focuser, so another program can use it" : "Leave the INDI server (INDI's mount goes with it)");
     if (linked) choose(fc_.spec());

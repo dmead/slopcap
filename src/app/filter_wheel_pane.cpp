@@ -1,5 +1,6 @@
 #include "app/filter_wheel_pane.hpp"
 
+#include "app/device_box.hpp"
 #include "app/theme.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/wheel.hpp"
@@ -36,14 +37,15 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     // refresh, and one button that connects or lets go
     auto* pickRow = new QHBoxLayout;
     pickRow->setSpacing(8);
-    box_ = new QComboBox;
-    box_->setEditable(true);
-    box_->setInsertPolicy(QComboBox::NoInsert);
+    box_ = new DeviceBox("Pick a filter wheel");
     box_->setAccessibleName("Filter wheel");
-    box_->lineEdit()->setAccessibleName("Filter wheel");
-    box_->lineEdit()->setPlaceholderText("Pick a wheel, or type one: sim:5");
-    box_->setToolTip("The list has the filter wheels found on this computer's USB (a ZWO EFW). sim:5 can be typed: a simulated "
-                     "wheel with five slots");
+    box_->setToolTip("The filter wheels found on this computer's USB (a ZWO EFW), and a simulated one for trying SlopCap out");
+    box_->same = [](const QString& a, const QString& b) {
+        auto key = [](const QString& s) { return s == "efw:0" ? QString("efw") : s; };
+        return key(a) == key(b);
+    };
+    // (the wheel that is open has a line of its own while the list isn't looked at: what it is, beside its name)
+    box_->describe = [this](const QString& spec) { return wheel_.ready() ? spec + "  " + wheel_.model() : spec; };
     pickRow->addWidget(box_, 1);
     again_ = theme::button("");
     again_->setIcon(theme::refreshIcon());
@@ -62,14 +64,12 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     row->addWidget(state_, 1);
     row->addWidget(connect_, 0, Qt::AlignTop);
     v->addLayout(row);
-    // (kept when the name is finished or picked, so Connect and the next start open the same wheel)
-    auto keep = [this] {
-        const QString spec = chosen();
-        if (spec.isEmpty()) QSettings().remove("wheel/spec");
-        else QSettings().setValue("wheel/spec", spec);
-    };
-    connect(box_->lineEdit(), &QLineEdit::editingFinished, this, keep);
-    connect(box_, &QComboBox::activated, this, keep);
+    // (kept when it is picked, so Connect and the next start open the same wheel)
+    connect(box_, &QComboBox::activated, this, [this] {
+        why_.clear();
+        if (const QString spec = chosen(); !spec.isEmpty()) QSettings().setValue("wheel/spec", spec);
+        refresh();
+    });
     connect(again_, &QPushButton::clicked, this, &FilterWheelPane::refreshList);
     connect(connect_, &QPushButton::clicked, this, [this] {
         QSettings st;
@@ -78,13 +78,17 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
             wheel_.close();
             return;
         }
-        if (chosen().isEmpty()) {   // none named: the one that is plugged in, when there is one
+        if (chosen().isEmpty()) {   // none picked: the one that is plugged in, when there is one (never the simulated one)
             setChoices(true);
-            if (box_->count() > 0) box_->setCurrentIndex(0);
+            for (int i = 0; i < box_->count(); ++i)
+                if (const QString s = box_->itemData(i).toString(); !s.isEmpty() && !s.startsWith("sim")) {
+                    box_->setCurrentIndex(i);
+                    break;
+                }
         }
         const QString spec = chosen();
         if (spec.isEmpty()) {
-            why_ = "No filter wheel found. Plug one in and refresh, or type one.";
+            why_ = "No filter wheel found. Plug one in and press refresh.";
             refresh();
             return;
         }
@@ -168,45 +172,33 @@ void FilterWheelPane::rebuild() {
             names_.push_back(name);
         }
     }
-    // the wheel named last, also when --wheel named it
-    if (const QString saved = QSettings().value("wheel/spec").toString(); chosen() != saved) choose(saved);
+    // the wheel named last, also when --wheel named it; the list afresh once a wheel was let go of
+    if (!wheel_.ready() && isVisible()) setChoices(true);
+    choose(QSettings().value("wheel/spec").toString());
     refresh();
 }
 
 void FilterWheelPane::setChoices(bool look) {
-    const QString held = chosen();
-    const QSignalBlocker block(box_);
-    box_->clear();
     // Only what was found: the wheels the SDK reports as plugged in (asked when the list is looked at, and not while
-    // one is open). A simulated one is typed. The one named before stays in the box as its text.
+    // one is open), and the simulated one, which says what it is. The wheel chosen before stays chosen.
+    std::vector<DeviceBox::Choice> lines;
     if (look && !wheel_.ready())
         for (const auto& l : listWheels()) {
             const QString line = QString::fromStdString(l);
             const QString spec = line.section(' ', 0, 0, QString::SectionSkipEmpty);
             if (spec.startsWith("(") || spec.startsWith("sim")) continue;   // "(no ZWO filter wheel found)": not a device
-            box_->addItem(line.simplified(), spec);
+            lines.push_back({spec, line.simplified(), true});
         }
-    choose(held);
+    lines.push_back({});   // (a rule: the wheels found above it)
+    lines.push_back({"sim:5", "Simulated wheel (5 slots)", true});
+    box_->setChoices(lines);
 }
 
 void FilterWheelPane::refreshList() { setChoices(true); }
 
-void FilterWheelPane::choose(const QString& spec) {
-    const QSignalBlocker block(box_);
-    const QString s = spec.trimmed();
-    int at = -1;
-    for (int i = 0; i < box_->count() && at < 0; ++i)
-        if (const QString item = box_->itemData(i).toString(); item == s || (item == "efw" && s == "efw:0")) at = i;
-    box_->setCurrentIndex(at);
-    if (at < 0) box_->setEditText(s);
-}
+void FilterWheelPane::choose(const QString& spec) { box_->choose(spec); }
 
-QString FilterWheelPane::chosen() const {
-    const QString text = box_->currentText().trimmed();
-    for (int i = 0; i < box_->count(); ++i)
-        if (box_->itemText(i) == text) return box_->itemData(i).toString();
-    return text;
-}
+QString FilterWheelPane::chosen() const { return box_->chosen(); }
 
 void FilterWheelPane::rename() {
     // into the widgets that are there, never new ones: a click from one name's field to the next finishes the first,

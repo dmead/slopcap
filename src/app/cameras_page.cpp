@@ -1,5 +1,7 @@
 #include "app/cameras_page.hpp"
 
+#include "app/device_box.hpp"
+
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 #include "pipeline/capture_session.hpp"
@@ -9,6 +11,7 @@
 #include <QIcon>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -281,15 +284,18 @@ CameraArea::CameraArea(const QString& role, bool replay, QWidget* parent) : QWid
     auto* title = theme::section(role);
     title->setFixedWidth(250);   // (the two areas' boxes line up)
     top->addWidget(title);
-    box_ = new QComboBox;
-    box_->setEditable(true);
-    box_->setInsertPolicy(QComboBox::NoInsert);
+    box_ = new DeviceBox("Pick a camera");
     box_->setMinimumWidth(320);
     box_->setMaximumWidth(620);
     box_->setAccessibleName(role);
-    box_->lineEdit()->setPlaceholderText("Pick a camera, or type one as --camera names them (asi:1, sim-loop:FILE.ser)");
-    box_->setToolTip("Every camera that is plugged in. A name can be typed too: asi, asi:1, qhy, playerone, touptek, mallincam, "
-                     "sim:FILE.ser (a recording, replayed), sim-loop:FILE.ser (over and over)");
+    box_->setToolTip("Every camera that is plugged in. The last line replays a recording as if it were a camera.");
+    box_->same = [](const QString& a, const QString& b) { return cameraSpecKey(a) == cameraSpecKey(b); };
+    // (a camera that is none of the lines: a recording being replayed, or one named on the command line)
+    box_->describe = [](const QString& spec) {
+        for (const char* sim : {"sim-loop:", "sim-fast:", "sim:"})
+            if (spec.startsWith(sim)) return "Replaying " + QFileInfo(spec.mid(static_cast<qsizetype>(qstrlen(sim)))).fileName();
+        return spec;
+    };
     top->addWidget(box_, 1);
     again_ = theme::button("");
     again_->setIcon(theme::refreshIcon());
@@ -311,7 +317,6 @@ CameraArea::CameraArea(const QString& role, bool replay, QWidget* parent) : QWid
     v->addWidget(message_);
     connect(again_, &QPushButton::clicked, this, &CameraArea::lookAgainClicked);
     connect(connect_, &QPushButton::clicked, this, &CameraArea::connectClicked);
-    connect(box_->lineEdit(), &QLineEdit::returnPressed, this, &CameraArea::connectClicked);   // (a typed name, then Enter)
     connect(box_, &QComboBox::activated, this, [this](int index) {
         if (box_->itemData(index).toString() != kReplay) {
             before_ = chosen();
@@ -347,36 +352,23 @@ CameraArea::CameraArea(const QString& role, bool replay, QWidget* parent) : QWid
 }
 
 void CameraArea::setChoices(const std::vector<Choice>& choices) {
-    const QString held = chosen().isEmpty() ? box_->currentText().trimmed() : chosen();
-    const QSignalBlocker block(box_);
-    box_->clear();
-    auto* model = qobject_cast<QStandardItemModel*>(box_->model());
-    for (const auto& c : choices) {
-        box_->addItem(c.text, c.spec);
-        if (model && (!c.selectable || c.spec.isEmpty())) model->item(box_->count() - 1)->setEnabled(false);
+    std::vector<DeviceBox::Choice> lines;
+    for (const auto& c : choices) lines.push_back({c.spec, c.text, c.selectable});
+    if (replay_) {
+        lines.push_back({});   // (a rule: the cameras found above it)
+        lines.push_back({kReplay, "Replay a recording…", true});
     }
-    if (replay_) box_->addItem("Replay a recording…", kReplay);
-    choose(held);
+    box_->setChoices(lines);
 }
 
 void CameraArea::choose(const QString& spec) {
-    const QSignalBlocker block(box_);
-    const QString key = cameraSpecKey(spec);
-    int at = -1;
-    for (int i = 0; i < box_->count() && at < 0; ++i) {
-        const QString item = box_->itemData(i).toString();
-        if (!key.isEmpty() && !item.isEmpty() && item != kReplay && cameraSpecKey(item) == key) at = i;
-    }
-    box_->setCurrentIndex(at);
-    if (at < 0) box_->setEditText(spec.trimmed());
+    box_->choose(spec);
     before_ = spec.trimmed();
 }
 
 QString CameraArea::chosen() const {
-    const QString text = box_->currentText().trimmed();
-    for (int i = 0; i < box_->count(); ++i)
-        if (box_->itemText(i) == text) return box_->itemData(i).toString() == kReplay ? QString() : box_->itemData(i).toString();
-    return text;
+    const QString spec = box_->chosen();
+    return spec == kReplay ? QString() : spec;
 }
 
 void CameraArea::setConnected(bool connected, const QString& button) {
@@ -415,7 +407,7 @@ CamerasPage::CamerasPage(QWidget* parent) : QWidget(parent) {
     v->setContentsMargins(16, 16, 16, 16);
     v->setSpacing(14);
     first_ = new CameraArea("Camera 1 · capture", true);
-    second_ = new CameraArea("Camera 2 · binocular (optional)", false);
+    second_ = new CameraArea("Camera 2 · binocular (optional)", true);
     v->addWidget(first_);
     v->addWidget(second_);
     v->addStretch(1);

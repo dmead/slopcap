@@ -37,6 +37,10 @@ std::unique_ptr<IFocuserDriver> openFocuserDriver(std::string_view spec);
 /// (tests) a serial one over a link made by `link` instead of the spec's port
 std::unique_ptr<IFocuserDriver> openSerialFocuser(std::string_view spec, mounts::TransportFactory link);
 
+/// The serial makers as "prefix  name" lines ("myfp2  myFocuserPro2 (Gemini EAF)"): the kinds a page offers, each to
+/// be given its port.
+std::vector<std::string> serialFocuserKinds();
+
 /// Every choice as "spec  name" lines: the focusers the SDKs find, each serial maker on each serial port this
 /// computer has, and the simulated one last (notes, such as a missing SDK, in brackets).
 std::vector<std::string> listFocusers();

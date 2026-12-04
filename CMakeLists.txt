@@ -352,7 +352,7 @@ if(SLOPCAP_BUILD_GUI)
     # The application's windows and panels: a library, so the tests drive the same code the program runs.
     add_library(slopcap_app STATIC src/app/main_window.cpp src/app/theme.cpp src/app/focus_controller.cpp
       src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
-      src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
+      src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_box.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
       src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)

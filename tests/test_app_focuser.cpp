@@ -394,7 +394,7 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     // laid out as a camera's area: the box, refresh and Connect in a row, the facts under them
     CHECK(pane->isVisible());
     CHECK(pane->box()->isVisible());
-    CHECK(pane->box()->isEditable());
+    CHECK_FALSE(pane->box()->isEditable());   // picked from, never typed into
     CHECK(pane->againButton()->isVisible());
     CHECK(pane->againButton()->accessibleName() == "Refresh");
     CHECK(pane->againButton()->text().isEmpty());
@@ -413,18 +413,19 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK_FALSE(named<QSpinBox>(pane, "Maximum step")->isVisible());   // (no focuser with settings of its own yet)
     CHECK(pane->graph()->isVisible());
 
-    // the box lists only what was found: the EAFs plugged in. Not a line per serial maker and port, not an INDI server
-    // nobody has reached, not the simulated one: those are typed. INDI's is the choice (the box's text) until another is made
-    auto expected = [](const QString&) { return QStringList{"eaf ZWO EAF"}; };
-    CHECK(lines(pane->box()) == expected("localhost:7624"));
+    // the box lists what was found first: the EAFs plugged in. Under a rule, the ways to a focuser that can't be
+    // looked for, worded as what they are: INDI's, each maker of serial focusers (never a maker on a port: the port
+    // is picked afterwards, by the user), the simulated one. INDI's is the choice until another is made
+    const QStringList kinds{"INDI server's focuser (localhost:7624)", "myFocuserPro2 (Gemini EAF), on a serial port…",
+                            "MoonLite or compatible, on a serial port…", "QHY Q-Focuser, on a serial port…", "Simulated focuser"};
+    CHECK(lines(pane->box()) == QStringList{"eaf ZWO EAF", ""} + kinds);
     for (const QString& line : lines(pane->box())) {
         CHECK_FALSE(line.contains("COM"));
         CHECK_FALSE(line.contains("tty"));
-        CHECK_FALSE(line.contains("INDI"));
-        CHECK_FALSE(line.contains("Simulated"));
         CHECK_FALSE(line.startsWith("("));
     }
-    CHECK(pane->box()->currentText() == "indi");
+    CHECK(pane->box()->currentText() == kinds[0]);
+    CHECK_FALSE(pane->ports()->isVisible());   // (a port is asked for a serial focuser only)
     const auto listedBefore = lines(pane->box()).size();
     CHECK(pane->chosen() == "indi");
     CHECK(p.settings.focuserSpec == "indi");
@@ -433,7 +434,7 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     auto& first = e.dev(0);   // (the vector grew: look it up again)
     CHECK(lines(pane->box()).size() == listedBefore);
     pane->againButton()->click();
-    CHECK(lines(pane->box()) == QStringList{"eaf ZWO EAF", "eaf:1 ZWO EAF Pro"});
+    CHECK(lines(pane->box()) == QStringList{"eaf ZWO EAF", "eaf:1 ZWO EAF Pro", ""} + kinds);
     CHECK(lines(pane->box()).size() == listedBefore + 1);
     CHECK(lines(pane->box())[1] == "eaf:1 ZWO EAF Pro");
     CHECK(pane->chosen() == "indi");
@@ -591,7 +592,7 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK(p.settings.focuserSpec == "eaf:1");
     pane->connectButton()->click();
     CHECK_FALSE(e.dev(1).open);
-    pane->box()->setEditText("sim");   // (not in the list: typed)
+    REQUIRE(pick(pane->box(), "Simulated focuser"));
     pane->connectButton()->click();
     REQUIRE(f.ready());
     CHECK(f.spec() == "sim");
@@ -604,9 +605,22 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     pane->connectButton()->click();
     CHECK_FALSE(f.ready());
 
-    // a serial focuser's name typed, on a port that isn't there: it doesn't open, the reason and the hint are under the box,
-    // and it is the choice kept
-    pane->box()->setEditText("myfp2:/dev/slopcap-no-such-port");
+    // a serial focuser: its maker picked and its port not yet is no focuser to keep or to connect, and no port is
+    // put there for the user
+    REQUIRE(pick(pane->box(), "myFocuserPro2"));
+    CHECK(pane->ports()->isVisible());
+    CHECK_FALSE(pane->ports()->portBox()->isEditable());
+    CHECK(pane->ports()->portBox()->currentIndex() == -1);
+    CHECK(p.settings.focuserSpec == "sim");
+    pane->connectButton()->click();
+    CHECK(pane->message().startsWith("Pick the focuser's port first"));
+    CHECK_FALSE(f.ready());
+    // ... on a port that isn't there (as --focuser names it): it doesn't open, the reason and the hint are under the
+    // box, and it is the choice kept
+    pane->choose("myfp2:/dev/slopcap-no-such-port");
+    CHECK(pane->box()->currentText().startsWith("myFocuserPro2"));
+    CHECK(pane->ports()->portBox()->currentText() == "/dev/slopcap-no-such-port  (not found now)");
+    CHECK(pane->chosen() == "myfp2:/dev/slopcap-no-such-port");
     pane->connectButton()->click();
     CHECK_FALSE(f.ready());
     CHECK(p.settings.focuserSpec == "myfp2:/dev/slopcap-no-such-port");
@@ -614,8 +628,10 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK(pane->message().contains("Another program may be using it"));
     CHECK(pane->connectButton()->text() == "Connect");
 
-    // a name typed: another INDI server is INDI's focuser, on that server
-    pane->box()->setEditText("indi:127.0.0.1:1");
+    // another INDI server: its address under Settings (the list's line names it), and INDI's line picked
+    type(named<QLineEdit>(pane, "INDI server"), "127.0.0.1:1");
+    REQUIRE(pick(pane->box(), "INDI server's focuser (127.0.0.1:1)"));
+    CHECK_FALSE(pane->ports()->isVisible());
     pane->connectButton()->click();
     CHECK(p.settings.focuserSpec == "indi");
     CHECK(p.settings.indiServer == "127.0.0.1:1");
@@ -623,8 +639,6 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     CHECK(p.focus->server() == "127.0.0.1:1");
     CHECK(waitFor([&] { return pane->message().startsWith("The INDI server at 127.0.0.1:1: "); }, 5000));
     CHECK(pane->chosen() == "indi");
-    CHECK(pane->box()->currentText() == "indi");   // an INDI server that didn't answer wasn't found: typed, not listed
-    CHECK_FALSE(lines(pane->box()).join('|').contains("INDI"));
 
     // the choice is kept: with connect at start, the next start opens the EAF by itself
     REQUIRE(pick(pane->box(), "eaf ZWO EAF"));

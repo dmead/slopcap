@@ -456,14 +456,22 @@ TEST_CASE("panels: the settings panes' round trip", "[app][panels]") {
     focuserPane.writeTo(back);
     CHECK(back.indiServer == "scope.lan:7624");
     CHECK(back.backlash == 300);
+    // the mount's spec is two boxes and a speed: the port that was chosen is there also while it isn't found
     CHECK(named<QComboBox>(&mountPane, "Mount driver")->currentData().toString() == "lx200");
-    CHECK(named<QComboBox>(&mountPane, "Mount port")->currentText() == "/dev/ttyUSB7");
-    named<QLineEdit>(&mountPane, "Mount port")->setText("/dev/ttyU");
+    CHECK(named<QComboBox>(&mountPane, "Mount port")->currentData().toString() == "/dev/ttyUSB7");
+    CHECK(named<QComboBox>(&mountPane, "Mount port")->currentText() == "/dev/ttyUSB7  (not found now)");
+    CHECK(named<QComboBox>(&mountPane, "Mount speed")->currentText() == "Usual speed");
     CHECK(e2.count() == 0);
-    type(named<QLineEdit>(&mountPane, "Mount port"), "/dev/ttyUSB3@19200");
+    REQUIRE(pick(named<QComboBox>(&mountPane, "Mount speed"), "19200 baud"));
     CHECK(e2.count() == 1);
     mountPane.writeTo(back);
-    CHECK(back.mountSpec == "lx200:/dev/ttyUSB3@19200");
+    CHECK(back.mountSpec == "lx200:/dev/ttyUSB7@19200");
+    Settings fast = s;   // (a speed that isn't one of the usual ones is kept)
+    fast.mountSpec = "onstep:/dev/ttyUSB7@460800";
+    mountPane.setFrom(fast);
+    CHECK(named<QComboBox>(&mountPane, "Mount speed")->currentText() == "460800 baud");
+    mountPane.writeTo(back);
+    CHECK(back.mountSpec == "onstep:/dev/ttyUSB7@460800");
     REQUIRE(pick(named<QComboBox>(&mountPane, "Mount driver"), "Simulated mount"));
     CHECK(e2.count() == 2);
     mountPane.writeTo(back);
@@ -478,7 +486,7 @@ TEST_CASE("panels: the settings panes' round trip", "[app][panels]") {
     mountPane.setFrom(other);
     mountPane.writeTo(back);
     CHECK(back.mountSpec.isEmpty());
-    CHECK(named<QComboBox>(&mountPane, "Mount driver")->count() == 10);
+    CHECK(named<QComboBox>(&mountPane, "Mount driver")->count() == 11);   // (ten kinds and a rule)
     CHECK(e2.count() == 2);
     named<QDoubleSpinBox>(&optionsPane, "Focal length")->setValue(3000);
     CHECK(e3.count() == 1);

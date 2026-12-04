@@ -17,6 +17,7 @@
 #endif
 #include "preview/preview_widget.hpp"
 
+#include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -42,11 +43,11 @@ using namespace slopcap::test;
 
 namespace {
 
-/// The cameras a box lists (not its "Replay a recording…" line).
+/// The cameras a box lists (not its "Replay a recording…" line, nor the rule above that).
 QStringList listed(CameraArea* area) {
     QStringList out;
     for (int i = 0; i < area->box()->count(); ++i)
-        if (!area->box()->itemText(i).startsWith("Replay")) out << area->box()->itemText(i);
+        if (!area->box()->itemText(i).startsWith("Replay") && !area->box()->itemText(i).isEmpty()) out << area->box()->itemText(i);
     return out;
 }
 
@@ -292,7 +293,9 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
     // laid out alike: the box, the refresh button and Connect in a row at the same places, the facts and the settings under them
     for (auto* area : {one, two}) {
         CHECK(area->box()->isVisible());
-        CHECK(area->box()->isEditable());
+        CHECK_FALSE(area->box()->isEditable());   // picked from, never typed into
+        CHECK(area->box()->currentIndex() == -1);
+        CHECK(area->box()->placeholderText() == "Pick a camera");
         CHECK(area->box()->isEnabled());
         CHECK(area->againButton()->isVisible());
         CHECK(area->againButton()->text().isEmpty());   // an icon, with its name for a screen reader and in the tooltip
@@ -322,14 +325,21 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
     CHECK(two->fact("State") == "Not connected (optional)");
     CHECK(labelWith(two, "Optional: "));
 
-    // both boxes list the same cameras; only the first offers to replay a recording
+    // both boxes list the same cameras, and each offers to replay a recording (nothing can be typed into them)
     CHECK(listed(one) == listed(two));
     CHECK(one->box()->findText("Replay a recording", Qt::MatchStartsWith) >= 0);
-    CHECK(two->box()->findText("Replay a recording", Qt::MatchStartsWith) < 0);
+    CHECK(two->box()->findText("Replay a recording", Qt::MatchStartsWith) >= 0);
+    // a click anywhere on a box opens its list, at its left end as at its arrow
+    for (const int x : {12, one->box()->width() / 2, one->box()->width() - 8}) {
+        CAPTURE(x);
+        QTest::mouseClick(one->box(), Qt::LeftButton, Qt::NoModifier, QPoint(x, one->box()->height() / 2));
+        CHECK(waitFor([&] { return one->box()->view()->isVisible(); }, 2000));
+        one->box()->hidePopup();
+        CHECK(waitFor([&] { return !one->box()->view()->isVisible(); }, 2000));
+    }
     // Connect with nothing picked says what to do
     for (auto* area : {one, two}) {
-        area->box()->setCurrentIndex(-1);
-        area->box()->setEditText("");
+        area->choose("");
         area->connectButton()->click();
         CHECK(area->message().contains("Pick a camera"));
         CHECK(labelWith(area, "Pick a camera")->isVisible());
@@ -338,13 +348,13 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
     CHECK_FALSE(p.bino->hasSecond());
 
     // a camera that doesn't open says why beside its box, in both areas, and stays said; no dialog over the page
-    one->box()->setEditText("sim:" + dir.file("missing.ser"));
+    one->choose("sim:" + dir.file("missing.ser"));   // (as --camera names it: not one of the lines)
     one->connectButton()->click();
     CHECK_FALSE(p.cam);
     CHECK(one->message().startsWith("Could not open sim:"));
     CHECK(labelWith(one, "Could not open sim:")->isVisible());
     CHECK_FALSE(one->message().contains("Another program"));   // (a recording isn't a camera someone else has)
-    two->box()->setEditText("sim-loop:" + dir.file("missing.ser"));
+    two->choose("sim-loop:" + dir.file("missing.ser"));
     two->connectButton()->click();
     CHECK_FALSE(p.bino->hasSecond());
     CHECK(two->message().startsWith("Could not open sim-loop:"));
@@ -357,9 +367,12 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
     CHECK(two->message().startsWith("Could not open sim-loop:"));
     CHECK(m.takeUnexpected().isEmpty());
 
-    // typed names connect: a recording as camera 1, another as camera 2 (Enter in the box is Connect)
+    // a camera that is none of the lines has a line of its own, the first, while it is chosen: a recording as camera
+    // 1, another as camera 2
     const QString a = makeSer(dir.file("a.ser")), b = makeSer(dir.file("b.ser"), 160, 120);
-    one->box()->setEditText(" sim-loop:" + a + " ");
+    one->choose(" sim-loop:" + a + " ");
+    CHECK(one->box()->currentIndex() == 0);
+    CHECK(one->box()->currentText() == "Replaying a.ser");
     one->connectButton()->click();
     REQUIRE(p.cam);
     CHECK(one->message().isEmpty());
@@ -368,8 +381,8 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
     CHECK(one->connectButton()->text() == "Disconnect");
     CHECK_FALSE(one->box()->isEnabled());
     CHECK(one->chosen() == "sim-loop:" + a);
-    two->box()->setEditText("sim-loop:" + b);
-    emit two->box()->lineEdit()->returnPressed();
+    two->choose("sim-loop:" + b);
+    two->connectButton()->click();
     REQUIRE(p.bino->hasSecond());
     CHECK(two->message().isEmpty());
     CHECK(p.bino->secondSpec() == "sim-loop:" + b);
@@ -589,7 +602,7 @@ TEST_CASE("rail: the Cameras page with a ZWO camera (fake SDK): picked from the 
     CHECK(graph->readout() == "5.5 °C");
     CHECK_FALSE(graph->grab().isNull());
 
-    // the second box still lists it, as camera 1's: shown, not to be picked; typed anyway, it says why not
+    // the second box still lists it, as camera 1's: shown, not to be picked; named anyway (--camera2), it says why not
     const int there = two->box()->findText("asi:0", Qt::MatchStartsWith);
     REQUIRE(there >= 0);
     CHECK(listed(two).size() == listed(one).size());
@@ -597,7 +610,7 @@ TEST_CASE("rail: the Cameras page with a ZWO camera (fake SDK): picked from the 
     CHECK_FALSE(pickable(two, there));
     CHECK_FALSE(pick(two->box(), "asi:0"));
     CHECK_FALSE(one->box()->itemText(line).contains("in use"));
-    two->box()->setEditText("asi");
+    two->choose("asi");
     two->connectButton()->click();
     CHECK_FALSE(p.bino->hasSecond());
     CHECK(two->message().contains("is camera 1"));
@@ -605,7 +618,7 @@ TEST_CASE("rail: the Cameras page with a ZWO camera (fake SDK): picked from the 
 
     // another camera as the second while the first runs (the list used to go once camera 1 was connected)
     const QString ser = makeSer(dir.file("second.ser"));
-    two->box()->setEditText("sim-loop:" + ser);
+    two->choose("sim-loop:" + ser);
     two->connectButton()->click();
     REQUIRE(p.bino->hasSecond());
     CHECK(two->message().isEmpty());
@@ -763,8 +776,12 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     w.showPane("mount");
     auto* driver = named<QComboBox>(p.mountPane, "Mount driver");
     auto* port = named<QComboBox>(p.mountPane, "Mount port");
+    auto* speed = named<QComboBox>(p.mountPane, "Mount speed");
+    auto* address = named<QLineEdit>(p.mountPane, "Mount address");
     REQUIRE(driver);
     REQUIRE(port);
+    REQUIRE(speed);
+    REQUIRE(address);
     CHECK(driver->isVisible());
     CHECK(driver->currentText() == "INDI server's mount");
     CHECK(driver->currentData().toString().isEmpty());
@@ -783,22 +800,40 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     CHECK(own->mapTo(p.mountPane, QPoint(0, 0)).y() == logTitle->mapTo(p.mountPane, QPoint(0, 0)).y());
     CHECK(checkBox(p.mountPane, "Hide status polls")->isVisible());
     CHECK(labelWith(p.mountPane, "Connect the mount to see its settings")->isVisible());
-    // one of SlopCap's own drivers: its port is picked from the ones found or typed, and none is put there for the
-    // user (a port is written to only once it was chosen)
+    // one of SlopCap's own drivers: its port is picked from the ones found, and none is put there for the user (a port
+    // is written to only once it was chosen). Until then it is no mount to keep or to connect.
     REQUIRE(pick(driver, "OnStep"));
     CHECK(port->isVisible());
-    CHECK(port->currentText().isEmpty());
+    CHECK_FALSE(port->isEditable());
     CHECK(port->currentIndex() == -1);
-    CHECK(p.settings.mountSpec == "onstep");
-    CHECK_FALSE(p.mount->builtIn());   // named, not opened
-    port->lineEdit()->setText("tcp://scope.la");   // (being typed: not taken yet)
-    CHECK(p.settings.mountSpec == "onstep");
-    type(port->lineEdit(), " tcp://scope.lan ");
+    CHECK(port->placeholderText() == "Pick the port");
+    CHECK_FALSE(speed->isVisible());
+    CHECK_FALSE(address->isVisible());
+    CHECK(p.settings.mountSpec.isEmpty());
+    button(p.mountPane, "Connect")->click();
+    CHECK(labelWith(p.mountPane, "Pick the mount's port first")->isVisible());
+    CHECK_FALSE(p.mount->builtIn());
+    CHECK_FALSE(p.focus->linked());   // (nor was INDI's asked for instead)
+    // over the network: the last line of the port's list, and the address in a field of its own, taken when finished
+    REQUIRE(pick(port, "Network address"));
+    CHECK(address->isVisible());
+    CHECK_FALSE(labelWith(p.mountPane, "Pick the mount's port first")->isVisible());
+    CHECK(p.settings.mountSpec.isEmpty());
+    address->setText("scope.la");   // (being typed: not taken yet)
+    CHECK(p.settings.mountSpec.isEmpty());
+    type(address, " scope.lan ");
     CHECK(p.settings.mountSpec == "onstep:tcp://scope.lan");
     CHECK(p.mountPane->spec() == "onstep:tcp://scope.lan");
-    CHECK_FALSE(p.mount->builtIn());
-    named<QPushButton>(p.mountPane, "Refresh")->click();   // the ports again: what was typed stays
-    CHECK(port->currentText().trimmed() == "tcp://scope.lan");
+    CHECK_FALSE(p.mount->builtIn());   // named, not opened
+    named<QPushButton>(p.mountPane, "Refresh")->click();   // the ports again: what was chosen stays
+    CHECK(p.mountPane->spec() == "onstep:tcp://scope.lan");
+    // a Sky-Watcher's Wi-Fi speaks UDP; the SynScan app is on this computer unless another is named
+    REQUIRE(pick(driver, "Sky-Watcher mount itself"));
+    CHECK(p.mountPane->spec() == "skywatcher:udp://scope.lan");
+    REQUIRE(pick(driver, "SynScan app"));
+    CHECK(port->itemText(0) == "This computer");
+    REQUIRE(pick(port, "This computer"));
+    CHECK(p.settings.mountSpec == "synscan-app");
     REQUIRE(pick(driver, "Simulated mount"));
     CHECK_FALSE(port->isVisible());
     CHECK(p.settings.mountSpec == "sim");

@@ -40,9 +40,10 @@ alike: **Camera 1 · capture**, the camera everything below is about, and under 
 
 In an area's top row, the box lists every camera that's plugged in, by maker (`asi:0 ASI585MC`, `qhy:0 QHY533M …`,
 `playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`). Pick yours and press **Connect**; the refresh button beside the box lists them
-afresh after you plug one in. A name can also be typed into the box the way `--camera` takes it (`asi:1`,
-`sim-loop:FILE.ser`). The camera the other area has connected is listed too, marked *in use*, and can't be picked
-twice. SlopCap remembers the cameras and their settings for next time.
+afresh after you plug one in. The boxes on the device pages are picked from, never typed into: a click anywhere on
+one opens its list. The camera the other area has connected is listed too, marked *in use*, and can't be picked
+twice. A camera named on the command line that is none of the lines (`--camera sim-loop:FILE.ser`) has a line of its
+own, the first, while it is the one chosen. SlopCap remembers the cameras and their settings for next time.
 
 If a camera doesn't open, the reason is written in red under the box and stays there until the next try. The usual
 one with a camera that is listed: another program (N.I.N.A., SharpCap, the maker's own) has it. Disconnect it there
@@ -162,9 +163,13 @@ green and blue images don't come to focus at exactly the same place, and SlopCap
    | the focuser on an INDI server | `indi` (the server set on the page), `indi:HOST:PORT` |
    | a simulated focuser, to try things out | `sim` |
 
-   The box lists only the focusers that were found: an EAF is, by itself. A serial focuser can't be: SlopCap doesn't
-   write to a port to see what is on it, so you type its kind and port into the box (`myfp2:COM6`; `PORT@BAUD` for
-   another speed than 9600), and likewise `indi` or `sim`. What you chose stays in the box. A focuser belongs to one program at a time: if N.I.N.A., an ASCOM
+   (The specs are what `--focuser` takes on the command line.) The box lists the focusers that were found first: an
+   EAF is, by itself. Under a line across the list are the ways to a focuser that can't be looked for: the INDI
+   server's, each maker of serial focusers, and the simulated one. A serial focuser can't be found because SlopCap
+   doesn't write to a port to see what is on it: pick its maker, and two more boxes appear under the first, for the
+   **port** (this computer's serial ports, or *Network address…* with a field for the address) and the **speed**
+   (*Usual speed* is 9600). No port is picked for you, and until you pick one there is nothing to connect. What you
+   chose stays chosen. A focuser belongs to one program at a time: if N.I.N.A., an ASCOM
    driver or the maker's own program has it, disconnect it there first. When a focuser doesn't open, the reason is
    written in red under the box. Under the box are the focuser's facts (state, position, range, temperature,
    firmware) and its settings. For an EAF these include the ones kept in the focuser itself (maximum step, reverse
@@ -250,9 +255,9 @@ The usual pair is a colour camera on one side and a mono camera behind a red or 
 the seeing blurs infrared light less, so the mono side has the finer detail and the colour side has the colours.
 
 1. Connect the first camera as usual (the rail's Cameras page, or `--camera`).
-2. On the same page, in **Camera 2 · binocular (optional)**, pick the second camera from the box (or type it the way
-   `--camera` names them: `asi:1`, `qhy`, `sim-loop:FILE.ser`) and press **Connect**, or start SlopCap with
-   `--camera2`. Its exposure, gain and other controls are in that area's Settings. The Binocular tab says how it is
+2. On the same page, in **Camera 2 · binocular (optional)**, pick the second camera from the box (its last line,
+   **Replay a recording…**, plays a `.ser` file over and over as the second camera) and press **Connect**, or start
+   SlopCap with `--camera2`. Its exposure, gain and other controls are in that area's Settings. The Binocular tab says how it is
    doing. It is only stacked, never recorded; **Record** still records the first camera.
 3. Wait a few seconds. Each camera's frames go into a stack of their own, since the two telescopes look through
    different air. SlopCap then finds how the two pictures lie against each other (their sizes, a rotation, a shift)
@@ -306,8 +311,9 @@ Pick the target yourself when you know better; the name can't change during a re
 the filter to the file name (L, R, G, B, IR, CH4, UV): `2026-10-17-0315_4-L-Saturn.ser`.
 
 With a **filter wheel** (a ZWO EFW), click **Filter wheel** in the rail, pick the wheel in the box (it lists the
-wheels found on this computer; the button beside it looks again) and **Connect**. With nothing picked, Connect opens
-the first wheel found. The pane has a button per slot, which turns the wheel there, and the slots' names, typed in
+wheels found on this computer and, under a line, a simulated one to try things out; the button beside it looks
+again) and **Connect**. With nothing picked, Connect opens the first wheel found. The pane has a button per slot,
+which turns the wheel there, and the slots' names, typed in
 place and kept for that wheel. The **Filter** box then lists those names and turns the wheel too.
 
 ## 8. Record
@@ -339,8 +345,10 @@ SlopCap sent the mount and every reply and error). When something goes wrong, th
 - **Through INDI**, with a mount driver running on the same INDI server as the focuser (for a Meade LX200,
   `indi_lx200classic`). Leave the Mount pane's **Driver** on *INDI server's mount*.
 - **Directly**, with nothing else installed: SlopCap has its own drivers for the common protocols. Pick the mount's
-  kind in the Mount pane's **Driver** and its serial port in **Port** (the box lists this computer's ports; a network
-  address such as `tcp://HOST`, or `COM6@230400` for another speed, can be typed there), and tick Connect at start.
+  kind in the Mount pane's **Driver** and its serial port in **Port** (the box lists this computer's ports), and
+  tick Connect at start. Under the port, a second box has the **speed** (*Usual speed* suits most; an OnStep on
+  230400 baud is picked there). For a mount on the network, the port box's last line, *Network address…*, shows a
+  field for its name or address (OnStep's Wi-Fi, a Sky-Watcher's own Wi-Fi at `192.168.4.1`).
   SlopCap never picks a port for you, and writes to none before you connect. Or start SlopCap with `--mount SPEC`,
   the driver and the port with a colon between:
 

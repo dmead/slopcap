@@ -1,8 +1,8 @@
 // The rail's Mount pane (app/device_rail.hpp): everything about the mount that isn't driving it, in three columns
 // across the page.
 //   Connection   which mount: a Driver box (INDI's on the focuser's server, or one of SlopCap's own kinds) and, for
-//                SlopCap's own, a Port box listing this computer's serial ports (a network address or PORT@BAUD can
-//                be typed; no port is picked for the user) with a refresh; connect at start, Connect / Disconnect
+//                SlopCap's own, where it is (app/device_box.hpp's PortPicker: this computer's serial ports, the
+//                speed, or a network address; no port is picked for the user); connect at start, Connect / Disconnect
 //   Settings     the mount's own settings (OnStep: site and time, tracking, limits, meridian flips, guide and goto
 //                speeds, backlash, home and park, as its web server has them), read from the mount and written only
 //                when Apply (or an action's button) is pressed: they change the mount itself, not SlopCap
@@ -11,6 +11,7 @@
 // The pad, the speeds, park and tracking are the Capture tab's (app/mount_section.hpp).
 #pragma once
 
+#include "app/device_box.hpp"
 #include "app/settings.hpp"
 #include "devices/mount.hpp"
 
@@ -65,15 +66,16 @@ private:
     void say(const QString& text);        ///< the Settings part's status line (empty: none)
     void pullLog();
     void showSpec(const QString& spec);   ///< a spec into the Driver and Port boxes
-    void showPort();                      ///< the Port box, for the drivers that have one
+    void showPort();                      ///< where it is, for the drivers that have a port
+    bool needsPort() const;               ///< the driver picked is one of SlopCap's own that is somewhere (not the simulated one)
     devices::Mount& mount_;
     FocusController& fc_;
     QLabel* state_ = nullptr;
     QPushButton* connect_ = nullptr;
     QComboBox* driver_ = nullptr;
-    QComboBox* port_ = nullptr;
+    PortPicker* ports_ = nullptr;
     QLabel* portLabel_ = nullptr;
-    QPushButton* again_ = nullptr;
+    QLabel* need_ = nullptr;              ///< what is missing before it can connect (its port)
     QCheckBox* auto_ = nullptr;
     bool asking_ = false;                 ///< an action's question is open: its button mustn't be rebuilt away under it
     bool stale_ = false;                  ///< a read came in meanwhile

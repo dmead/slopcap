@@ -560,7 +560,7 @@ void MainWindow::buildCamerasPage() {
         }
         const QString spec = camerasPage_->first()->chosen();
         if (spec.isEmpty()) {
-            camError_ = "Pick a camera from the list first, or type one.";
+            camError_ = "Pick a camera from the list first.";
             updateCameraPane();
         } else {
             connectCamera(spec);
@@ -570,6 +570,10 @@ void MainWindow::buildCamerasPage() {
         const auto f = QFileDialog::getOpenFileName(this, "Replay a SER recording as a camera", outDir_, "SER video (*.ser)");
         if (!f.isEmpty()) connectCamera("sim:" + f);
     });
+    connect(two, &CameraArea::replayChosen, this, [this] {   // (over and over: a stack wants frames that keep coming)
+        const auto f = QFileDialog::getOpenFileName(this, "Replay a SER recording as the second camera", outDir_, "SER video (*.ser)");
+        if (!f.isEmpty()) bino_->connectSecond("sim-loop:" + f);
+    });
     connect(two, &CameraArea::connectClicked, this, [this] {
         if (bino_->hasSecond()) {
             bino_->connectSecond({});
@@ -577,7 +581,7 @@ void MainWindow::buildCamerasPage() {
         }
         const QString spec = camerasPage_->second()->chosen();
         if (spec.isEmpty()) {
-            camerasPage_->second()->setMessage("Pick a camera from the list first, or type one.");
+            camerasPage_->second()->setMessage("Pick a camera from the list first.");
         } else if (cam_ && !remote_ && sameCamera(spec, camSpec_)) {
             camerasPage_->second()->setMessage(QString("%1 is camera 1. The second camera is another one.").arg(spec));
         } else {

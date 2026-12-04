@@ -61,11 +61,12 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     CHECK_FALSE(p.wheelPane->slotButton(5));
     CHECK(p.rail->connected("wheel"));
     CHECK(labelWith(p.wheelPane, "Simulated wheel (5 slots) · 1 in place"));
-    CHECK(named<QLineEdit>(p.wheelPane, "Filter wheel")->text() == "sim:5");   // which wheel, as --wheel named it
-    // ... in a box as the Cameras and Focuser pages have, with a refresh beside it; not to be changed while connected
+    // which wheel, as --wheel named it, in a box as the Cameras and Focuser pages have, with a refresh beside it:
+    // picked from, never typed into, and not to be changed while connected
     REQUIRE(p.wheelPane->box());
-    CHECK(p.wheelPane->box()->isEditable());
+    CHECK_FALSE(p.wheelPane->box()->isEditable());
     CHECK(p.wheelPane->chosen() == "sim:5");
+    CHECK(p.wheelPane->box()->currentText() == "Simulated wheel (5 slots)");
     CHECK_FALSE(p.wheelPane->box()->isEnabled());
     CHECK(named<QPushButton>(p.wheelPane, "Refresh"));
     CHECK(button(p.wheelPane, "Disconnect")->isVisible());
@@ -153,16 +154,18 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
         if (b->text() == "Disconnect") off = b;
     REQUIRE(off);
     off->click();
-    type(named<QLineEdit>(p.wheelPane, "Filter wheel"), "sim:3");
-    CHECK(QSettings().value("wheel/spec").toString() == "sim:3");
+    p.wheelPane->choose("sim:3");   // (none of the lines: one of its own)
+    CHECK(p.wheelPane->box()->currentText() == "sim:3");
     on->click();
     REQUIRE(p.wheel->ready());
+    CHECK(QSettings().value("wheel/spec").toString() == "sim:3");
     CHECK(p.wheel->slotCount() == 3);
     CHECK(p.wheelPane->slotButton(2));
     CHECK_FALSE(p.wheelPane->slotButton(3));
     CHECK_FALSE(p.wheelPane->nameEdit(3));
     off->click();
-    type(named<QLineEdit>(p.wheelPane, "Filter wheel"), "sim:5");
+    REQUIRE(pick(p.wheelPane->box(), "Simulated wheel (5 slots)"));
+    CHECK(QSettings().value("wheel/spec").toString() == "sim:5");   // picked: kept
     on->click();
     REQUIRE(p.wheel->ready());
     CHECK(p.wheel->names() == QStringList{"L", "R", "3", "B", "Ha"});

@@ -1,10 +1,12 @@
 // The rail's Filter wheel pane (app/device_rail.hpp): which wheel and Connect / Disconnect, one button per slot (the
 // one in the light path lit; a click turns the wheel there), and the slots' names, edited in place and kept per
 // wheel. The header's Filter box follows the wheel and turns it too (MainWindow). Which wheel is a box as the Cameras
-// and Focuser pages have: it lists the wheels found on this computer (looked for when the page opens and at the
-// refresh button), and a name can be typed (sim:5). Connect opens the one in the box (none there: the first one
-// found); once connected it connects again at the next start.
+// and Focuser pages have (app/device_box.hpp): it lists the wheels found on this computer (looked for when the page
+// opens and at the refresh button) and a simulated one, and is picked from, not typed into. Connect opens the one
+// chosen (none: the first one found); once connected it connects again at the next start.
 #pragma once
+
+#include "app/device_box.hpp"
 
 #include <QWidget>
 
@@ -30,7 +32,8 @@ public:
     QLineEdit* nameEdit(int slot) const { return slot >= 0 && slot < static_cast<int>(names_.size()) ? names_[slot] : nullptr; }
     void refreshList();                    ///< look for wheels again: what the box lists
     QString chosen() const;                ///< the wheel in the box, as --wheel takes it ("" none)
-    QComboBox* box() const { return box_; }
+    void choose(const QString& spec);      ///< into the box: its line in the list, else a line of its own
+    DeviceBox* box() const { return box_; }
 
 signals:
     void message(const QString& text);   ///< for the status footer
@@ -40,9 +43,8 @@ private:
     void rename();      ///< the names, into the buttons and fields that are there
     void refresh();
     void setChoices(bool look);            ///< the box's lines; `look`: ask the SDK what is plugged in
-    void choose(const QString& spec);
     devices::FilterWheel& wheel_;
-    QComboBox* box_ = nullptr;
+    DeviceBox* box_ = nullptr;
     QPushButton* again_ = nullptr;
     QPushButton* connect_ = nullptr;
     QString why_;                          ///< what went wrong last, shown while no wheel is connected

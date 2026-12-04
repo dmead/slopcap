@@ -409,6 +409,12 @@ std::unique_ptr<IFocuserDriver> openFocuserDriver(std::string_view spec) {
     return openSdkFocuser(spec);
 }
 
+std::vector<std::string> serialFocuserKinds() {
+    std::vector<std::string> out;
+    for (const auto& m : kMakers) out.push_back(std::format("{}  {}", m.prefix, m.name));
+    return out;
+}
+
 std::vector<std::string> listFocusers() {
     auto out = listSdkFocusers();
     const std::string sim = out.back();   // (the simulated one stays last)

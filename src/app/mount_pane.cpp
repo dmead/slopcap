@@ -1,5 +1,6 @@
 #include "app/mount_pane.hpp"
 
+#include "app/device_box.hpp"
 #include "app/focus_controller.hpp"
 #include "app/theme.hpp"
 #include "mounts/mount_log.hpp"
@@ -67,15 +68,24 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     top->addWidget(connect_, 0, Qt::AlignTop);
     v->addLayout(top);
     connect(connect_, &QPushButton::clicked, this, [this] {
-        if (mount_.builtIn()) mount_.close();                  // let go of the port
-        else if (mount_.builtInSpec()) mount_.openBuiltIn();   // SlopCap's own driver
-        else fc_.connectServer();                              // INDI's, on the Focuser page's server
+        need_->setVisible(false);
+        if (mount_.builtIn()) {
+            mount_.close();                                    // let go of the port
+        } else if (needsPort() && !ports_->chosen()) {
+            need_->setText("Pick the mount's port first: SlopCap doesn't try ports to find it.");
+            need_->setVisible(true);
+        } else if (mount_.builtInSpec()) {
+            mount_.openBuiltIn();                              // SlopCap's own driver
+        } else {
+            fc_.connectServer();                               // INDI's, on the Focuser page's server
+        }
         refresh();
     });
 
     // which mount: what drives it is picked from the kinds SlopCap knows, and where it is from the serial ports found
-    // on this computer (or typed: a network address, a speed). The two make the spec --mount takes. No port is opened
-    // or written to until the mount is connected, and none is picked for the user.
+    // on this computer (app/device_box.hpp: or its address on the network). The two make the spec --mount takes.
+    // Nothing is typed into a box; no port is opened or written to until the mount is connected, and none is picked
+    // for the user.
     auto* cv = v;
     cv->addWidget(theme::label("Driver", "muted"));
     driver_ = new QComboBox;
@@ -92,29 +102,18 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
              {"synscan-app", "SynScan app"},
              {"sim", "Simulated mount"}})
         driver_->addItem(text, QString(key));
+    driver_->insertSeparator(driver_->count() - 1);   // (the simulated one apart from the real kinds)
     driver_->setToolTip("What drives the mount: the INDI server's driver (the server is the Focuser page's), or one of SlopCap's own");
     cv->addWidget(driver_);
     portLabel_ = theme::label("Port", "muted");
     cv->addWidget(portLabel_);
-    auto* portRow = new QHBoxLayout;
-    portRow->setSpacing(8);
-    port_ = new QComboBox;
-    port_->setEditable(true);
-    port_->setInsertPolicy(QComboBox::NoInsert);
-    port_->setProperty("role", "mono");
-    port_->setAccessibleName("Mount port");
-    port_->lineEdit()->setAccessibleName("Mount port");
-    port_->setToolTip("The list has this computer's serial ports. Typed: PORT@BAUD for another speed (COM6@230400), "
-                      "tcp://HOST for OnStep's Wi-Fi, udp://192.168.4.1 for a Sky-Watcher's Wi-Fi");
-    portRow->addWidget(port_, 1);
-    again_ = theme::button("");
-    again_->setIcon(theme::refreshIcon());
-    again_->setIconSize(QSize(18, 18));
-    again_->setFixedWidth(40);
-    again_->setAccessibleName("Refresh");
-    again_->setToolTip("Refresh: list the serial ports again, e.g. after plugging the mount in");
-    portRow->addWidget(again_);
-    cv->addLayout(portRow);
+    ports_ = new PortPicker("Mount", false, true);
+    cv->addWidget(ports_);
+    need_ = theme::label("", "muted");
+    need_->setWordWrap(true);
+    need_->setStyleSheet("color: #ff6b6b;");
+    need_->setVisible(false);
+    cv->addWidget(need_);
     auto_ = new QCheckBox("Connect at start");
     cv->addWidget(auto_);
     auto* note = theme::label("SlopCap can't tell which port the mount is on without writing to it, which it doesn't do until "
@@ -124,17 +123,18 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
     note->setWordWrap(true);
     cv->addWidget(note);
     cv->addStretch(1);
-    // a port is taken when it's finished or picked, not letter by letter: a half-typed one would close the mount that
-    // is open
-    connect(driver_, &QComboBox::activated, this, [this] {
-        showPort();
+    // a mount is taken once it is whole: a driver of SlopCap's own counts when its port is picked too
+    auto changed = [this] {
+        need_->setVisible(false);
+        if (needsPort() && !ports_->chosen()) return;
         emit edited();
+    };
+    connect(driver_, &QComboBox::activated, this, [this, changed] {
+        showPort();
+        changed();
     });
-    connect(port_->lineEdit(), &QLineEdit::editingFinished, this, &MountPane::edited);
-    connect(port_, &QComboBox::activated, this, &MountPane::edited);
-    connect(again_, &QPushButton::clicked, this, &MountPane::refreshPorts);
+    connect(ports_, &PortPicker::edited, this, changed);
     connect(auto_, &QCheckBox::toggled, this, &MountPane::edited);
-    refreshPorts();
     showPort();
 
     // ---- the mount's own settings
@@ -231,25 +231,31 @@ MountPane::MountPane(devices::Mount& mount, FocusController& fc, QWidget* parent
 }
 
 void MountPane::setFrom(const Settings& s) {
-    const QSignalBlocker b1(driver_), b2(port_), b3(auto_);
+    const QSignalBlocker b1(driver_), b2(ports_), b3(auto_);
     if (spec() != s.mountSpec.trimmed()) showSpec(s.mountSpec);
     auto_->setChecked(s.mountAutoConnect);
     refresh();
 }
 
 void MountPane::writeTo(Settings& s) const {
-    s.mountSpec = spec();
+    if (!needsPort() || ports_->chosen()) s.mountSpec = spec();   // (a driver whose port is still to pick: not a mount yet)
     s.mountAutoConnect = auto_->isChecked();
+}
+
+bool MountPane::needsPort() const {
+    const QString kind = driver_->currentData().toString();
+    return kind != "sim" && !kind.contains(':') && mounts::isBuiltInMount(kind.toStdString());
 }
 
 QString MountPane::spec() const {
     const QString kind = driver_->currentData().toString();
-    const QString text = port_->currentText().trimmed();
-    return kind.isEmpty() || kind == "sim" || text.isEmpty() ? kind : kind + ":" + text;
+    if (!needsPort()) return kind;   // INDI's, the simulated one, or a spec kept as it was written
+    const QString where = ports_->where();
+    return where.isEmpty() ? kind : kind + ":" + where;
 }
 
 void MountPane::showSpec(const QString& spec) {
-    const QSignalBlocker b1(driver_), b2(port_);
+    const QSignalBlocker b1(driver_), b2(ports_);
     const QString s = spec.trimmed();
     const qsizetype colon = s.indexOf(':');
     const QString kind = colon < 0 ? s : s.left(colon);
@@ -269,33 +275,20 @@ void MountPane::showSpec(const QString& spec) {
         where.clear();
     }
     driver_->setCurrentIndex(at);
-    const int i = port_->findText(where);
-    port_->setCurrentIndex(where.isEmpty() ? -1 : i);
-    if (i < 0 || where.isEmpty()) port_->setEditText(where);
     showPort();
+    ports_->setWhere(where);
 }
 
-void MountPane::refreshPorts() {
-    const QString held = port_->currentText().trimmed();
-    const QSignalBlocker block(port_);
-    port_->clear();
-    for (const auto& p : mounts::listSerialPorts()) port_->addItem(QString::fromStdString(p));
-    // never the first port found by itself: the one that was there, or none
-    const int i = held.isEmpty() ? -1 : port_->findText(held);
-    port_->setCurrentIndex(i);
-    if (i < 0) port_->setEditText(held);
-}
+void MountPane::refreshPorts() { ports_->refreshPorts(); }
 
 void MountPane::showPort() {
     const QString kind = driver_->currentData().toString();
-    const bool own = mounts::isBuiltInMount(kind.toStdString()) && kind != "sim";
+    const bool own = needsPort();
     portLabel_->setVisible(own);
-    port_->setVisible(own);
-    again_->setVisible(own);
-    port_->lineEdit()->setPlaceholderText(kind == "synscan-app" ? "this computer, or udp://HOST"
-                                          : kind == "onstep"    ? "Port, or tcp://HOST"
-                                          : kind == "skywatcher" ? "Port, or udp://192.168.4.1"
-                                                                 : "Pick the mount's port");
+    ports_->setVisible(own);
+    // what else it can be reached by: a Sky-Watcher's Wi-Fi and the SynScan app speak UDP, the rest TCP; the SynScan
+    // app is on this computer unless another is named
+    if (own) ports_->setKind(kind == "skywatcher" || kind == "synscan-app" ? "udp" : "tcp", kind == "synscan-app");
 }
 
 void MountPane::refresh() {

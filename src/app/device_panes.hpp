@@ -1,7 +1,8 @@
 // Two of the rail's panes (app/device_rail.hpp), where what used to be one settings dialog now lives by subject, each
 // a page the width of the window with a column per subject:
-//   FocuserPane   laid out as one of the Cameras page's areas: which focuser (a box listing the ones plugged into
-//                 this computer, the INDI server's, a simulated one; a name can be typed), refresh, Connect /
+//   FocuserPane   laid out as one of the Cameras page's areas: which focuser (a box, picked from and never typed
+//                 into: the ones plugged into this computer, the INDI server's, each maker of serial focusers, which
+//                 then is given its port under the box, and a simulated one; app/device_box.hpp), refresh, Connect /
 //                 Disconnect, and why one didn't open; its facts; SlopCap's settings for it (the INDI server, connect
 //                 at start, backlash, final approach, step size) and the settings kept in the focuser itself (an
 //                 EAF's); and its temperature probe over the last hour (sampled every few seconds while the focuser
@@ -12,6 +13,7 @@
 // reads its fields into its Settings with writeTo(), applies and saves them, and setFrom() shows what is in force.
 #pragma once
 
+#include "app/device_box.hpp"
 #include "app/settings.hpp"
 
 #include <QWidget>
@@ -38,10 +40,12 @@ public:
     void setFrom(const Settings& s);
     void writeTo(Settings& s) const;
     void refreshList();                    ///< look for focusers again: what the box lists
-    QString chosen() const;                ///< the focuser in the box, as --focuser takes it ("" none)
+    QString chosen() const;                ///< the focuser in the boxes, as --focuser takes it ("" none)
+    void choose(const QString& spec);      ///< into the boxes: its line in the list (a serial one: its kind and port)
+    PortPicker* ports() const { return ports_; }   ///< a serial focuser's port, speed and address
     QString message() const;               ///< what went wrong, as shown under the box ("" nothing)
     QString fact(const QString& name) const;   ///< (tests) a fact's value as shown
-    QComboBox* box() const { return box_; }
+    DeviceBox* box() const { return box_; }
     QPushButton* connectButton() const { return connect_; }
     QPushButton* againButton() const { return again_; }
     TemperatureGraph* graph() const { return graph_; }
@@ -52,20 +56,24 @@ signals:
 
 private:
     void setChoices(bool look);            ///< the box's lines; `look`: ask the SDKs what is plugged in
-    void choose(const QString& spec);
+    void showPorts();                      ///< the port's row, while a serial kind is chosen
+    void pickedNow();                      ///< the user picked a focuser, or a serial one's port
     void setMessage(const QString& text);
     void connectOrDisconnect();
     void refresh();                        ///< the connection, the facts, the button
     void showOwn();                        ///< the focuser's own settings, as it has them
     void sample();                         ///< the probe's temperature now, into the graph; a focuser gone or another one: a new graph
     FocusController& fc_;
-    QComboBox* box_ = nullptr;
+    DeviceBox* box_ = nullptr;
+    QWidget* portRow_ = nullptr;
+    PortPicker* ports_ = nullptr;
     QPushButton* again_ = nullptr;
     QPushButton* connect_ = nullptr;
     QLabel* message_ = nullptr;
     FactsGrid* facts_ = nullptr;
     QString picked_;                       ///< the focuser picked from the list or connected: the one kept between runs
     bool looked_ = false;                  ///< the list has what is plugged in (it was looked for)
+    QString listedServer_;                 ///< the INDI server the list's line names
     QLineEdit* server_ = nullptr;
     QCheckBox* auto_ = nullptr;
     QSpinBox* backlash_ = nullptr;
