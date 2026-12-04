@@ -17,7 +17,7 @@ Keep the folder together (`slopcap` is a small launcher for `bin/slopcap` and th
 from the desktop's menu, make a launcher that runs the full path of `slopcap-linux-x64/slopcap`.
 
 To try it without a camera, replay a recording as one: `slopcap --camera sim-loop:/path/to/recording.ser`, or pick
-**Replay a recording…** from the camera menu.
+**Replay a recording…** at the foot of the camera's list (Cameras, in the rail on the left).
 
 ## What it needs
 

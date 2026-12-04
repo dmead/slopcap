@@ -95,7 +95,7 @@ What to expect:
 - **Every frame is a picture.** SlopCap presses the shutter, waits for the picture, downloads it (a second or so for
   24 megapixels over the a6000's USB 2) and shows its luminance, black and white, full size; a smaller **ROI** is a crop
   of it. Opening the camera takes one picture, to learn its size. Pictures follow one another while the camera is
-  connected: **Interval** under All controls puts that many seconds between them. The shutter is mechanical and wears,
+  connected: **Interval** in the Cameras page's Settings puts that many seconds between them. The shutter is mechanical and wears,
   so disconnect the camera when you're done focusing.
 - **Controls:** **Exposure** goes to the nearest shutter speed the camera has, **ISO** to the nearest ISO.
 - **Focusing by hand:** turn the focuser and watch the sharpness bar: each picture is scored on its own.
@@ -114,8 +114,8 @@ class and any Device Manager problem) and what to do about it.
 
 ## 2. Get a good image
 
-- **Exposure** is in milliseconds; short exposures (a few ms) freeze the seeing. The camera's maximum frame rate is
-  shown under the slider.
+- **Exposure** is in milliseconds; short exposures (a few ms) freeze the seeing. Under the slider is the most
+  frames a second that exposure leaves room for; what the camera delivers is at the foot of the window.
 - **Gain:** the buttons under the gain slider are the camera's own landmarks: **Unity** (one electron per step),
   **Low noise** (lowest read noise), **Max DR** (most dynamic range), **HCG** (where the high-conversion-gain mode
   switches on). They're a good place to start.

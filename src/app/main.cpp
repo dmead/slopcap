@@ -52,7 +52,7 @@ namespace {
 /// Make the camera SDKs loadable before anything calls into them (they are delay-loaded). A DLL next to the exe wins
 /// (lets you try a newer SDK); otherwise the copy embedded in the exe is written once to
 /// %LOCALAPPDATA%\SlopCap\SlopCap\sdk\<content hash>\ and loaded from there. Without either, that camera brand is reported
-/// as missing in the camera menu.
+/// as missing on the Cameras page.
 void prepareCameraSdks() {
     const QString exeDir = QCoreApplication::applicationDirPath();
     for (const char* name : {"ASICamera2.dll", "qhyccd.dll", "PlayerOneCamera.dll", "toupcam.dll", "mallincam.dll", "EFW_filter.dll", "EAF_focuser.dll"}) {
@@ -95,8 +95,25 @@ int main(int argc, char** argv) {
     QCommandLineParser args;
     args.setApplicationDescription("Planetary capture");
     args.addHelpOption();
+    args.addVersionOption();
     slopcap::app::addOptions(args);
-    args.process(app);
+    // Not process(): on Windows that answers --help, --version and a wrong option in a message box, which waits for
+    // ever where nobody can press OK (over ssh, from a script). They are answered on the console instead.
+    if (!args.parse(QCoreApplication::arguments())) {
+        slopcap::app::ControlPort::useParentConsole();
+        std::fprintf(stderr, "slopcap: %s\n(slopcap --help lists the options)\n", qPrintable(args.errorText()));
+        return 2;
+    }
+    if (args.isSet("version")) {
+        slopcap::app::ControlPort::useParentConsole();
+        std::printf("SlopCap %s\n", SLOPCAP_GIT);
+        return 0;
+    }
+    if (args.isSet("help") || args.isSet("help-all")) {
+        slopcap::app::ControlPort::useParentConsole();
+        std::fputs(qPrintable(args.helpText()), stdout);
+        return 0;
+    }
     QStringList required;
     for (const QString& d : args.value("require").split(',', Qt::SkipEmptyParts)) {
         required << d.trimmed().toLower();

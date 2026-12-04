@@ -273,8 +273,10 @@ FocuserPane::FocuserPane(FocusController& fc, QWidget* parent) : QWidget(parent)
     connect(&fc_.focuser(), &devices::Focuser::failed, this, [this](const QString& why) {
         QString text = why.endsWith('.') ? why : why + ".";
         // a focuser that is plugged in and doesn't open is usually held by another program (N.I.N.A.'s ASCOM driver)
-        if (fc_.spec() != "indi" && fc_.spec() != "sim" && isFocuserDriverSpec(fc_.spec().toStdString()) && !fc_.focuser().ready() &&
-            !why.contains("was closed"))
+        if (why.contains("there is no port"))
+            text += " The refresh button lists the ports that are there.";
+        else if (fc_.spec() != "indi" && fc_.spec() != "sim" && isFocuserDriverSpec(fc_.spec().toStdString()) && !fc_.focuser().ready() &&
+                 !why.contains("was closed"))
             text += " Another program may be using it (N.I.N.A., the maker's own): disconnect the focuser there, or close that program, "
                     "then Connect again.";
         setMessage(text);

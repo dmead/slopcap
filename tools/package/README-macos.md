@@ -13,7 +13,7 @@ ready for it: collimation, focus, and knowing what you are pointed at.
 3. The first time SlopCap shares a camera, watches one, or talks to an INDI server on another computer, macOS asks
    whether it may use the local network: choose **Allow**.
 
-To try it without a camera, pick **Replay a recording…** from the camera menu (the camera name at the top right) and
+To try it without a camera, pick **Replay a recording…** at the foot of the camera's list (Cameras, in the rail on the left) and
 choose a `.ser` file: it plays as if it were a camera.
 
 ## What it needs

@@ -11,7 +11,7 @@ ready for it: collimation, focus, and knowing what you are pointed at.
 There is no installer: `slopcap.exe` is the whole program. Windows may say it protected your PC from an unknown app
 the first time (SlopCap isn't signed): choose **More info**, then **Run anyway**.
 
-To try it without a camera, pick **Replay a recording…** from the camera menu (the camera name at the top right) and
+To try it without a camera, pick **Replay a recording…** at the foot of the camera's list (Cameras, in the rail on the left) and
 choose a `.ser` file: it plays as if it were a camera.
 
 ## What it needs

@@ -322,7 +322,7 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
             if (name != "State") CHECK(area->fact(name) == "—");
         }
     CHECK(one->fact("State") == "Not connected");
-    CHECK(two->fact("State") == "Not connected (optional)");
+    CHECK(two->fact("State") == "Not connected");
     CHECK(labelWith(two, "Optional: "));
 
     // both boxes list the same cameras, and each offers to replay a recording (nothing can be typed into them)

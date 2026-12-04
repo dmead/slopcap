@@ -624,8 +624,9 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
     pane->connectButton()->click();
     CHECK_FALSE(f.ready());
     CHECK(p.settings.focuserSpec == "myfp2:/dev/slopcap-no-such-port");
-    CHECK_FALSE(pane->message().isEmpty());
-    CHECK(pane->message().contains("Another program may be using it"));
+    CHECK(pane->message().contains("there is no port /dev/slopcap-no-such-port on this computer now"));
+    CHECK(pane->message().contains("The refresh button lists the ports that are there"));
+    CHECK_FALSE(pane->message().contains("Another program"));   // (nobody has a port that isn't there)
     CHECK(pane->connectButton()->text() == "Connect");
 
     // another INDI server: its address under Settings (the list's line names it), and INDI's line picked

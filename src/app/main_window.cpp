@@ -778,7 +778,7 @@ QWidget* MainWindow::buildHeader() {
     combo("Target", target_, {"Auto", "Saturn", "Jupiter", "Mars", "Moon", "Sun", "Venus", "Uranus", "Neptune", "Star"});
     combo("Filter", filter_, kFilters);
     target_->setToolTip("Used in file names (WinJUPOS style) and sidecars. Auto: the Moon, Mars or an outer planet, "
-                        "identified from the image and the mount");
+                        "identified from the image and the clock (the focal length and the site, in Options, help)");
     connect(target_, &QComboBox::currentTextChanged, this, [this] {
         autoName_.clear();
         pendingAutoName_.clear();
@@ -906,6 +906,8 @@ QWidget* MainWindow::buildCaptureLeft() {
     exposure_->setRange(0, 1000);   // log scale between the camera's limits (capped at 60 s)
     auto* hint = new QHBoxLayout;
     expMaxFps_ = theme::label("", "monoDim");
+    expMaxFps_->setToolTip("The most frames a second this exposure leaves room for. The camera may deliver fewer: its own limit "
+                           "at this frame size is the frame rate at the foot of the window");
     expRange_ = theme::label("", "monoDim");
     hint->addWidget(expMaxFps_);
     hint->addStretch(1);
@@ -933,7 +935,7 @@ QWidget* MainWindow::buildCaptureLeft() {
     auto* rbtn = new QHBoxLayout;
     rbtn->setSpacing(6);
     roiPreset_ = new QComboBox;
-    roiCentreBtn_ = theme::button("Center");
+    roiCentreBtn_ = theme::button("Centre");
     roiMax_ = theme::button("Max");
     roiCentreBtn_->setToolTip("Centre the ROI on the sensor (right-click the preview to centre it on a point)");
     rbtn->addWidget(roiPreset_, 1);
@@ -2139,7 +2141,9 @@ void MainWindow::updateStats() {
         fDisk_->setText(freeText);
         fFrames_->clear();
     }
-    fDisplay_->setText(QString("preview %1 fps · GPU debayer").arg(preview_->displayFps(), 0, 'f', 0));
+    // (what the picture shown is made by: the graphics card debayers a colour camera's frames while Debayer is ticked)
+    const bool debayered = cam_ && cam_->info().bayer != Bayer::None && preview_->debayer();
+    fDisplay_->setText(QString("preview %1 fps%2").arg(preview_->displayFps(), 0, 'f', 0).arg(debayered ? " · GPU debayer" : ""));
 }
 
 void MainWindow::updateStrip() {

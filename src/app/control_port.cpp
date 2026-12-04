@@ -249,15 +249,17 @@ std::optional<QJsonObject> ControlPort::ask(const QString& name, const QJsonObje
     return doc.object();
 }
 
-int ControlPort::runClient(const QStringList& words) {
+void ControlPort::useParentConsole() {
 #ifdef _WIN32
-    // The program is a window program: started from a console with nowhere given for its output, it has none. Take the
-    // console it was started from. (Piped or redirected output is left alone.)
     if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
         std::freopen("CONOUT$", "w", stdout);
         std::freopen("CONOUT$", "w", stderr);
     }
 #endif
+}
+
+int ControlPort::runClient(const QStringList& words) {
+    useParentConsole();
     QString settingsDir, name;
     QStringList rest = words;
     while (!rest.isEmpty() && rest.first().startsWith("--")) {

@@ -258,12 +258,13 @@ void MountPane::showSpec(const QString& spec) {
     const QSignalBlocker b1(driver_), b2(ports_);
     const QString s = spec.trimmed();
     const qsizetype colon = s.indexOf(':');
-    const QString kind = colon < 0 ? s : s.left(colon);
+    QString kind = colon < 0 ? s : s.left(colon);
+    if (kind == "lx200-onstep") kind = "onstep";   // (the same driver, by its older name)
     // (a line added for a spec that is none of the kinds is taken away when another is shown)
     while (driver_->count() > 0 && driver_->itemData(driver_->count() - 1, Qt::UserRole + 1).toBool()) driver_->removeItem(driver_->count() - 1);
     int at = driver_->findData(kind);
     QString where = colon < 0 ? QString() : s.mid(colon + 1);
-    if (at < 0 || !mounts::isBuiltInMount(s.toStdString())) {
+    if (at < 0 || !mounts::isBuiltInMount(kind.toStdString())) {
         // not one of SlopCap's own: INDI's, as it is taken (kept as it was written, on a line of its own)
         if (s.isEmpty()) {
             at = 0;

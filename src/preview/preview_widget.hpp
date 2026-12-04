@@ -69,6 +69,7 @@ public:
     void zoomOneToOne();
     void zoomTo(double widgetPxPerImagePx);   ///< 1 = 100 %, 2 = 200 %
     void setDebayer(bool on);                 ///< off: show the raw mosaic as grey (checks focus/hot pixels per site)
+    bool debayer() const { return debayer_; }
     bool fitted() const { return zoom_ == 1.0; }
     QSize imageSize() const { return {renderer_.imageWidth(), renderer_.imageHeight()}; }
     /// Times the preview made its GL context current itself rather than in paintGL (re-stretching a paused image,

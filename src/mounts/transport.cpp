@@ -50,7 +50,10 @@ class SerialPort : public ITransport {
 public:
     SerialPort(const std::string& path, int baud) : api_(*g_serial), name_(path + " at " + std::to_string(baud) + " baud") {
         h_ = api_.open(("\\\\.\\" + path).c_str());
-        if (h_ == INVALID_HANDLE_VALUE) throw MountError("can't open " + path + ": " + lastError());
+        if (h_ == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_NOT_FOUND) throw MountError("there is no port " + path + " on this computer now (unplugged?)");
+            throw MountError("can't open " + path + ": " + lastError());
+        }
         DCB dcb{};
         dcb.DCBlength = sizeof dcb;
         api_.getState(h_, &dcb);
@@ -129,6 +132,7 @@ public:
         const speed_t speed = speedFor(baud);
         if (!speed) throw MountError("serial ports don't do " + std::to_string(baud) + " baud");
         fd_ = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+        if (fd_ < 0 && errno == ENOENT) throw MountError("there is no port " + path + " on this computer now (unplugged?)");
         if (fd_ < 0) throw MountError("can't open " + path + ": " + std::strerror(errno));
         termios t{};
         if (tcgetattr(fd_, &t) != 0) {

@@ -693,7 +693,7 @@ void BinocularPanel::setSecondControl(const std::string& name, double value) {
 CameraNow BinocularPanel::secondNow() {
     CameraNow now;
     if (!hasSecond()) {
-        now.state = "Not connected (optional)";
+        now.state = "Not connected";   // (the area's title and its note say it is optional: the longer text was cut off)
         return now;
     }
     const auto stacked = second_->stack.stats().added;

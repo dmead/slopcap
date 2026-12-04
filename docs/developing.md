@@ -219,7 +219,7 @@ camera SDK DLLs found there are embedded in the exe; on first use they're writte
 SDK). Which DLLs go inside is `SLOPCAP_EMBED_SDK_DLLS`: the five camera SDKs and ZWO's `EFW_filter.dll` and
 `EAF_focuser.dll`, whose license texts are in `tools/package/licenses/camera-sdks` (ZWO's one text covers its camera,
 wheel and focuser libraries: it is the one INDI ships beside all three). A DLL goes on that list only with its
-maker's license text in the package. The SDKs are delay-loaded, so without them SlopCap still starts and the camera menu says which is missing.
+maker's license text in the package. The SDKs are delay-loaded, so without them SlopCap still starts and the Cameras page's list says which is missing.
 Settings live in the registry (`HKCU\Software\SlopCap\SlopCap`). The preview needs OpenGL 3.3; without it (Windows' own
 OpenGL 1.1, some Remote Desktop sessions) capture still works and the preview says why it's blank. The focuser is
 INDI-only for now; the mount has SlopCap's own drivers as well (no ASCOM yet).

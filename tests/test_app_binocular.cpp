@@ -216,7 +216,7 @@ TEST_CASE("Binocular mode: two cameras, one picture", "[app][binocular]") {
     CHECK_FALSE(bino.hasSecond());
     CHECK(p.cam);                          // the second camera's Disconnect leaves the first alone
     CHECK(p.rail->connected("cameras"));
-    CHECK(two->fact("State") == "Not connected (optional)");
+    CHECK(two->fact("State") == "Not connected");
     CHECK(two->fact("Name") == "—");
     CHECK(two->connectButton()->text() == "Connect");
     CHECK(stateOf(bino).contains("not connected"));

@@ -57,6 +57,9 @@ public:
     /// it did not answer; -1: wait as long as it takes).
     static std::optional<QJsonObject> ask(const QString& name, const QJsonObject& request, int connectMs = 1000, int replyMs = -1);
     /// `slopcap ctl ...` (the words after ctl): prints the answer; 0 done, 1 refused or failed, 2 no SlopCap listening.
+    /// Windows: the program is a window program, so started from a console with nowhere given for its output it has
+    /// none; this takes the console it was started from (piped or redirected output is left alone). Elsewhere nothing.
+    static void useParentConsole();
     static int runClient(const QStringList& words);
 
 private:
