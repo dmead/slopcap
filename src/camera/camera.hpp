@@ -36,6 +36,7 @@ struct CameraInfo {
     std::vector<int> bins;       ///< supported binning factors
     std::vector<int> bitDepths;  ///< output sample depths the camera can deliver (8, 16)
     std::string sdk;             ///< the maker's SDK and its version, where the backend can ask ("ZWO SDK 1, 37, 0, 0")
+    bool stills = false;         ///< every frame is a picture taken on its own (a stills camera): a second or more each
 };
 
 struct ControlInfo {
@@ -69,6 +70,9 @@ struct FrameInfo {
     Roi roi;
     int bitDepth = 8;                                    ///< 8 or 16 (samples are little-endian)
     std::size_t bytes = 0;
+    /// When the exposure began on this computer's steady clock, where the backend knows it (a stills camera: the
+    /// shutter press). A focus sweep doesn't count a frame exposed before the focuser had settled.
+    std::optional<std::chrono::steady_clock::time_point> exposureStart;
 };
 
 enum class ReadResult { Ok, Timeout, EndOfStream };

@@ -241,6 +241,7 @@ struct MainWindowProbe {
     std::function<void()>& testBeforeWrite{w.testBeforeWrite_};
 
     void updateStats() { w.updateStats(); }
+    void disconnectCamera() { w.disconnectCamera(); }
     QString targetName() const { return w.targetName(); }
     /// The Cameras page as a user gets to it (the header's pill), and in its first camera's area: "Disconnect" pressed;
     /// or the line of the box with this text picked, and Connect pressed (the "Replay a recording…" line asks for its

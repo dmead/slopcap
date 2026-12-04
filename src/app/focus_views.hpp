@@ -96,6 +96,8 @@ public:
     int presetId() const;         ///< 0 coarse, 1 fine (the last picked; the range may have been set by hand since)
     void choosePreset(int id);    ///< as clicking it here (from the Capture tab's focuser)
     void runOrStop();             ///< as clicking Run sweep / Stop sweep here, with these settings
+    /// A stills camera (a picture takes a second or more): one picture a position, not dozens of frames.
+    void setStills(bool on);
 
 signals:
     void displayChanged();       ///< metric or channel visibility changed
@@ -110,6 +112,8 @@ private:
     QButtonGroup* presets_ = nullptr;
     QSpinBox *from_ = nullptr, *to_ = nullptr, *step_ = nullptr, *frames_ = nullptr, *settle_ = nullptr;
     QLabel* follows_ = nullptr;
+    bool stills_ = false;
+    int videoFrames_ = 60;  ///< Frames / step as it was before a stills camera set it to 1
     bool follow_ = true;    ///< the range stays centred on the focuser until From or To is set by hand
     bool setting_ = false;  ///< the panel itself is changing From / To
     QComboBox* metric_ = nullptr;

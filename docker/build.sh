@@ -70,7 +70,8 @@ fi
 run=(docker run --rm --user "$(id -u):$(id -g)" -v "$REPO:$REPO" -w "$REPO")
 [ -t 0 ] && run+=(-it)
 # the version the programs report, asked of git here: the Windows image has none, and a worktree's .git names a host path
-version=$(cd "$REPO" && git describe --always --dirty 2>/dev/null || true)
+# (the app's own tags only, v0.1.2 and so on: not the Sony probe's, sonyprobe-v0.1.0)
+version=$(cd "$REPO" && git describe --always --dirty --match 'v[0-9]*' 2>/dev/null || true)
 [ -n "$version" ] && run+=(-e "SLOPCAP_GIT=$version")
 # SLOPCAP_BUILD_JOBS=N: compile N files at a time, not one per core (several builds side by side: tools/ci-local.sh)
 [ -n "${SLOPCAP_BUILD_JOBS:-}" ] && run+=(-e "CMAKE_BUILD_PARALLEL_LEVEL=$SLOPCAP_BUILD_JOBS")
