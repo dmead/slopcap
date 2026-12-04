@@ -36,19 +36,6 @@ QString text(const QJsonValue& v) {
 
 QJsonObject refused(const QString& why) { return {{"ok", false}, {"error", why}}; }
 
-/// The thing a request waits on: its connections end with it, it ends with the socket, and it answers once.
-struct Pending {
-    QObject* ctx;
-    std::function<void(const QJsonObject&)> done;
-    void finish(const QJsonObject& reply) const {
-        if (ctx->property("answered").toBool()) return;
-        ctx->setProperty("answered", true);
-        ctx->deleteLater();
-        done(reply);
-    }
-    void fail(const QString& why) const { finish(refused(why)); }
-};
-
 const char* const kUsage =
     "slopcap ctl [--settings DIR] COMMAND ...     do something to the SlopCap that is running; prints its answer (JSON)\n"
     "  status                        the camera, the recording and the devices\n"
@@ -60,6 +47,12 @@ const char* const kUsage =
     "  bits 8|16\n"
     "  record frames=N [seconds=S]   record N frames; answers with the file as saved\n"
     "  record start | stop           stop answers with the file as saved\n"
+    "  measure [frames=N]            the frame's levels (peak, clipped, background: 0 to 1) and the target's disc\n"
+    "  expose [LEVEL]                set the exposure so that the brightest part is at LEVEL of full scale (0.8)\n"
+    "  centre [by=roi|mount]         the disc to the middle: the frame moved on the sensor, or the mount by guide pulses\n"
+    "  sequence L:10000,R:3334,...   filter by filter: wheel, centre, expose, focus sweep, expose, centre, record that\n"
+    "       [level=0.8] [sweep=150/15/30|off] [centre=roi|mount|off] [reserve=10]      many frames\n"
+    "  stop                          end whatever is running (a sequence, a sweep, a recording)\n"
     "  limit SECONDS                 the Capture tab's recording limit (0: none)\n"
     "  target NAME                   what files are named after\n"
     "  slots A,B,C                   the filter wheel's slot names\n"
@@ -72,7 +65,7 @@ const char* const kUsage =
 
 }  // namespace
 
-ControlPort::ControlPort(MainWindow& window, QObject* parent) : QObject(parent), w_(window) {
+ControlPort::ControlPort(MainWindow& window, QObject* parent) : QObject(parent), w_(window), auto_(window) {
     connect(&server_, &QLocalServer::newConnection, this, &ControlPort::accept);
 }
 
@@ -140,7 +133,7 @@ void ControlPort::next(QLocalSocket* s) {
     const QString asked = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
     qInfo().noquote() << "control:" << asked;
     QPointer<QLocalSocket> sp(s);
-    handle(s, request, [this, sp, asked](const QJsonObject& reply) {
+    handle(request, [this, sp, asked](const QJsonObject& reply) {
         if (!reply["ok"].toBool()) qWarning().noquote() << "control: not done:" << reply["error"].toString() << "·" << asked;
         if (!sp) return;
         sp->write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + "\n");
@@ -152,13 +145,15 @@ void ControlPort::next(QLocalSocket* s) {
     });
 }
 
-void ControlPort::handle(QLocalSocket* s, const QJsonObject& request, const Done& done) {
+void ControlPort::handle(const QJsonObject& request, const Done& done) {
     const QString cmd = request["cmd"].toString();
     const QString arg = text(request["arg"]);
+    auto number = [&request](const char* key, double otherwise) { return request.contains(key) ? text(request[key]).toDouble() : otherwise; };
     if (request.contains("bad")) return done(refused("not a JSON object: " + request["bad"].toString()));
 
     if (cmd == "status") {
         QJsonObject r = w_.status();
+        if (const QJsonObject running = auto_.progress(); !running.isEmpty()) r["running"] = running;
         r["ok"] = true;
         return done(r);
     }
@@ -169,21 +164,19 @@ void ControlPort::handle(QLocalSocket* s, const QJsonObject& request, const Done
         for (auto it = request.begin(); it != request.end(); ++it)
             if (it.key() != "cmd" && it.key() != "values" && it.key() != "arg") todo << qMakePair(it.key(), text(it.value()));
         if (todo.isEmpty()) return done(refused("set wants NAME=VALUE"));
-        return steps(s, todo, {}, done);
+        return auto_.setAll(todo, done);
     }
     static const QHash<QString, QString> one = {{"filter", "Filter"}, {"focus", "Focus"}, {"roi", "Roi"}, {"bits", "Bits"},
                                                 {"target", "Target"}, {"slots", "Slots"}, {"limit", "Limit"}, {"out", "Out"}};
     if (one.contains(cmd)) {
         if (!request.contains("arg")) return done(refused(cmd + " wants a value"));
-        return step(s, one[cmd], arg, done);
+        return auto_.set(one[cmd], arg, done);
     }
     if (cmd == "record") {
-        const bool counted = request.contains("frames") || request.contains("seconds");
-        if (counted) return recordFor(s, text(request["frames"]).toULongLong(), text(request["seconds"]).toDouble(), done);
-        const QJsonObject before = w_.status();
-        const bool on = before["state"].toString() == "recording";
+        if (request.contains("frames") || request.contains("seconds"))
+            return auto_.record(text(request["frames"]).toULongLong(), text(request["seconds"]).toDouble(), done);
         if (arg == "start") {
-            if (on) return done(refused("already recording"));
+            if (w_.status()["state"].toString() == "recording") return done(refused("already recording"));
             if (const QString why = w_.setNamed("Record", "1"); !why.isEmpty()) return done(refused(why));
             const QJsonObject now = w_.status();
             // (watching another SlopCap's camera: the recording is that one's, and starts when it says so)
@@ -191,44 +184,18 @@ void ControlPort::handle(QLocalSocket* s, const QJsonObject& request, const Done
             if (now["state"].toString() != "recording") return done(refused("the recording did not start"));
             return done({{"ok", true}, {"recording", now["recording"]}});
         }
-        if (arg == "stop") {
-            if (before["camera"].toObject()["remote"].toBool()) {
-                const QString why = w_.setNamed("Record", "0");
-                return done(why.isEmpty() ? QJsonObject{{"ok", true}} : refused(why));
-            }
-            if (!on) return done(refused("not recording"));
-            const Pending p{new QObject(s), done};
-            connect(&w_, &MainWindow::recordingEnded, p.ctx, [p](const QJsonObject& what) {
-                QJsonObject r{{"ok", !what.contains("error")}, {"recording", what}};
-                if (what.contains("error")) r["error"] = what["error"];
-                p.finish(r);
-            });
-            if (const QString why = w_.setNamed("Record", "0"); !why.isEmpty()) p.fail(why);
-            return;
-        }
+        if (arg == "stop") return auto_.recordStop(done);
         return done(refused("record wants start, stop, frames=N or seconds=S"));
     }
-    if (cmd == "sweep") return sweep(s, request, done);
-    if (cmd == "wait") {
-        const QStringList need = arg.split(',', Qt::SkipEmptyParts);
-        for (const QString& d : need)
-            if (d != "camera" && d != "wheel" && d != "focuser" && d != "mount") return done(refused("wait: no device '" + d + "' (camera, wheel, focuser, mount)"));
-        const double seconds = request.contains("seconds") ? text(request["seconds"]).toDouble() : 20;
-        const Pending p{new QObject(s), done};
-        auto clock = std::make_shared<QElapsedTimer>();
-        clock->start();
-        auto* poll = new QTimer(p.ctx);
-        auto check = [this, p, need, seconds, clock] {
-            QStringList missing;
-            for (const QString& d : need)
-                if (!w_.deviceReady(d)) missing << d;
-            if (missing.isEmpty()) p.finish({{"ok", true}});
-            else if (static_cast<double>(clock->elapsed()) >= seconds * 1000) p.fail(QString("not connected after %1 s: %2").arg(seconds).arg(missing.join(", ")));
-        };
-        connect(poll, &QTimer::timeout, p.ctx, check);
-        poll->start(100);
-        check();
-        return;
+    if (cmd == "sweep") return auto_.sweep(static_cast<int>(number("range", 0)), static_cast<int>(number("step", 0)), static_cast<int>(number("frames", 0)), done);
+    if (cmd == "wait") return auto_.waitFor(arg.split(',', Qt::SkipEmptyParts), number("seconds", 20), done);
+    if (cmd == "measure") return auto_.measure(static_cast<int>(number("frames", 3)), static_cast<int>(number("after", 0) * 1000), done);
+    if (cmd == "expose") return auto_.expose(request, done);
+    if (cmd == "centre" || cmd == "center") return auto_.centre(request, done);
+    if (cmd == "sequence") return auto_.sequence(request, done);
+    if (cmd == "stop") {
+        auto_.stop();
+        return done({{"ok", true}});
     }
     if (cmd == "snapshot") {
         if (arg.isEmpty()) return done(refused("snapshot wants a file"));
@@ -248,104 +215,13 @@ void ControlPort::handle(QLocalSocket* s, const QJsonObject& request, const Done
         return done({{"ok", true}, {"notDone", QJsonArray::fromStringList(notDone)}});
     }
     if (cmd == "quit") {
+        auto_.stop();
         done({{"ok", true}});
         QTimer::singleShot(50, &w_, [this] { w_.quitSafely(); });
         return;
     }
-    done(refused("no command '" + cmd + "' (status, set, filter, focus, sweep, roi, bits, record, limit, target, slots, out, wait, snapshot, quit)"));
-}
-
-void ControlPort::steps(QLocalSocket* s, QList<QPair<QString, QString>> todo, QJsonObject sofar, const Done& done) {
-    if (todo.isEmpty()) {
-        sofar["ok"] = true;
-        return done(sofar);
-    }
-    const QPair<QString, QString> first = todo.takeFirst();
-    const QString name = first.first, value = first.second;
-    QPointer<QLocalSocket> sp(s);
-    step(s, name, value, [this, sp, todo, sofar, done, name](const QJsonObject& reply) mutable {
-        for (auto it = reply.begin(); it != reply.end(); ++it) sofar[it.key()] = it.value();
-        if (!reply["ok"].toBool()) {   // the rest is not done
-            sofar["at"] = name;
-            return done(sofar);
-        }
-        if (sp) steps(sp, todo, sofar, done);
-    });
-}
-
-void ControlPort::step(QLocalSocket* s, const QString& name, const QString& value, const Done& done) {
-    if (name == "RecordFrames") {
-        bool ok = false;
-        const qulonglong frames = value.toULongLong(&ok);
-        if (!ok || frames == 0) return done(refused("RecordFrames wants a number of frames"));
-        return recordFor(s, frames, 0, done);
-    }
-    auto& wheel = w_.filterWheel();
-    if (name == "Filter" && wheel.ready()) {
-        const Pending p{new QObject(s), done};
-        auto there = [p, &wheel] { p.finish({{"ok", true}, {"filter", wheel.name(wheel.position())}, {"slot", wheel.position() + 1}}); };
-        connect(&wheel, &devices::FilterWheel::arrived, p.ctx, there);
-        connect(&wheel, &devices::FilterWheel::failed, p.ctx, [p](const QString& why) { p.fail("filter wheel: " + why); });
-        QTimer::singleShot(60000, p.ctx, [p] { p.fail("the filter wheel did not arrive within 60 s"); });
-        if (const QString why = w_.setNamed(name, value); !why.isEmpty()) return p.fail(why);
-        if (!wheel.moving()) there();   // it was there already
-        return;
-    }
-    if (name == "Focus") {
-        auto& f = w_.focusControl().focuser();
-        const Pending p{new QObject(s), done};
-        connect(&f, &devices::Focuser::arrived, p.ctx, [p](int position) { p.finish({{"ok", true}, {"position", position}}); });
-        connect(&f, &devices::Focuser::failed, p.ctx, [p](const QString& why) { p.fail("focuser: " + why); });
-        QTimer::singleShot(300000, p.ctx, [p] { p.fail("the focuser did not arrive within 5 min"); });
-        if (const QString why = w_.setNamed(name, value); !why.isEmpty()) return p.fail(why);
-        if (!f.moving()) p.finish({{"ok", true}, {"position", f.position()}});
-        return;
-    }
-    const QString why = w_.setNamed(name, value);
-    if (!why.isEmpty()) return done(refused(why));
-    QJsonObject r{{"ok", true}};
-    if (name == "Roi" || name == "Bits") {
-        const QJsonObject cam = w_.status()["camera"].toObject();
-        r["roi"] = cam["roi"], r["bits"] = cam["bits"];
-    }
-    done(r);
-}
-
-void ControlPort::recordFor(QLocalSocket* s, quint64 frames, double seconds, const Done& done) {
-    if (frames == 0 && seconds <= 0) return done(refused("record wants frames=N or seconds=S"));
-    const Pending p{new QObject(s), done};
-    connect(&w_, &MainWindow::recordingEnded, p.ctx, [p](const QJsonObject& what) {
-        const bool saved = !what.contains("error") && what["frames"].toInteger() > 0;
-        QJsonObject r{{"ok", saved}, {"recording", what}};
-        if (!saved) r["error"] = what.contains("error") ? what["error"].toString() : QString("no frames were written");
-        p.finish(r);
-    });
-    if (const QString why = w_.record(frames, seconds); !why.isEmpty()) p.fail(why);
-}
-
-void ControlPort::sweep(QLocalSocket* s, const QJsonObject& request, const Done& done) {
-    auto& fc = w_.focusControl();
-    const Pending p{new QObject(s), done};
-    auto last = std::make_shared<QString>();   // what the sweep said it ended as
-    connect(&fc, &FocusController::sweepProgress, p.ctx, [last](const QString& t) {
-        if (t.startsWith("Sweep")) *last = t;
-    });
-    connect(&fc, &FocusController::sweepStateChanged, p.ctx, [p, last, &fc](bool running) {
-        if (running) return;
-        // the move to the best focus (or back, if it was stopped) follows: answered when the focuser is there
-        auto* poll = new QTimer(p.ctx);
-        connect(poll, &QTimer::timeout, p.ctx, [p, last, &fc] {
-            const auto& f = fc.focuser();
-            if (f.ready() && f.moving()) return;
-            const bool complete = last->startsWith("Sweep complete");
-            QJsonObject r{{"ok", complete}, {"position", f.position()}, {"message", *last}};
-            if (!complete) r["error"] = last->isEmpty() ? QString("the sweep ended early") : *last;
-            p.finish(r);
-        });
-        poll->start(100);
-    });
-    const QString why = w_.sweep(text(request["range"]).toInt(), text(request["step"]).toInt(), text(request["frames"]).toInt());
-    if (!why.isEmpty()) p.fail(why);
+    done(refused("no command '" + cmd + "' (status, set, filter, focus, sweep, roi, bits, record, measure, expose, centre, sequence, stop, limit, "
+                                         "target, slots, out, wait, snapshot, quit)"));
 }
 
 // ================================================================ the other end

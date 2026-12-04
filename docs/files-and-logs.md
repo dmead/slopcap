@@ -50,6 +50,7 @@ deletes older ones. It records:
 - INDI connections and everything the focuser's and mount's drivers say, including errors such as a serial port that
   won't open;
 - focuser moves and focus sweeps, mount guide pulses;
+- what a script asked for through `slopcap ctl` (`control:` lines), and a sequence's plan;
 - the automatic target's decisions and the measurements behind them;
 - remote viewing: who connected, and every change in picture quality with its reason.
 

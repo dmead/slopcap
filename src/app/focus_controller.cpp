@@ -257,7 +257,8 @@ void FocusController::complete() {
         const auto r = analysis_.result(metric_);
         if (const auto best = r.position(target_); best && *best >= *lo && *best <= *hi) {
             dest = static_cast<int>(std::lround(*best));
-            why += QString(" · going to %1 (%2)").arg(*dest).arg(analysis::focusTargetName(target_));
+            // (a mono camera has the one channel, whichever colour's best focus was asked for)
+            why += QString(" · going to %1 (%2)").arg(*dest).arg(r.channels == 1 ? "mono" : analysis::focusTargetName(target_));
         } else if (r.channels > 0) {
             // No peak inside what was swept (still at an end at the limit, or a flat curve): the sharpest position is
             // the nearest to focus, and the next sweep, centred there, carries on from it

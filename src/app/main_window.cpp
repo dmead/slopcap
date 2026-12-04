@@ -176,6 +176,11 @@ QPixmap logo(double dpr) {
     return pm;
 }
 
+/// A camera control kept from one run to the next. Not the cooler's: it is turned on, and to a temperature, only by
+/// whoever is at the camera now. (Kept like the rest, a cooled camera was sent to whatever its target box first showed,
+/// its lowest, every time it was connected.)
+bool rememberedControl(const std::string& name) { return name != "TargetTemp" && name != "CoolerOn"; }
+
 const QStringList kFilters = {"", "L", "R", "G", "B", "IR", "CH4", "UV"};   ///< the Filter box without a wheel
 
 }  // namespace
@@ -307,6 +312,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(preview_, &preview::PreviewWidget::rawFrame, this, [this](const LatestFrame::Frame& f) {
         if (!cam_) return;
+        if (!measures_.empty()) takeMeasures(f);
         const bool shown = preview_->rawFrameShown();
         auto due = [shown](QElapsedTimer& clock, int ms) {   // on a shown frame, `ms` after the last time
             if (!shown || (clock.isValid() && clock.elapsed() < ms - kFrameSlackMs)) return false;
@@ -1345,7 +1351,7 @@ void MainWindow::connectCamera(const QString& spec) {
         const auto& i = cam_->info();
         qInfo().noquote() << "camera: opened" << spec << "·" << QString::fromStdString(i.vendor + " " + i.model) << "serial"
                           << QString::fromStdString(i.serial) << "·" << i.sensorWidth << "x" << i.sensorHeight << "·" << i.pixelUm << "um ·"
-                          << "ADC" << (i.adcBits ? QString::number(*i.adcBits) : QString("?")) << "bits ·" << bayerName(i.bayer);
+                          << (i.adcBits ? QString("ADC %1 bits").arg(*i.adcBits) : QString("ADC bits not reported")) << "·" << bayerName(i.bayer);
     }
     camSpec_ = spec;
     camerasPage_->first()->graph()->clear();   // (another camera: not its temperatures)
@@ -1616,7 +1622,9 @@ void MainWindow::logDevices() {
     });
     connect(&f, &devices::Focuser::arrived, this, [](int pos) { qInfo().noquote() << "focuser: arrived at" << pos; });
     connect(&f, &devices::Focuser::failed, this, [](const QString& why) { qWarning().noquote() << "focuser: failed:" << why; });
-    connect(focus_, &FocusController::sweepProgress, this, [](const QString& t) { qInfo().noquote() << "sweep:" << t; });
+    connect(focus_, &FocusController::sweepProgress, this, [](const QString& t) {
+        if (!t.contains(" · frame ")) qInfo().noquote() << "sweep:" << t;   // (not a line a frame: the moves and how it ended)
+    });
     connect(focus_, &FocusController::sweepStateChanged, this, [this](bool running) {
         const auto& s = focus_->sweepSettings();
         qInfo().noquote() << "sweep:" << (running ? "started" : "ended") << "· from" << s.from << "to" << s.to << "step" << s.step << "·" << s.frames
@@ -1819,7 +1827,10 @@ void MainWindow::saveSettings() const {
     st.setValue("roi", QRect(r.x, r.y, r.width, r.height));
     st.setValue("bits", cam_->bitDepth());
     st.setValue("readout", cam_->readoutMode());
-    for (const auto& [name, box] : controlBoxes_) st.setValue("controls/" + QString::fromStdString(name), box->value());
+    for (const auto& [name, box] : controlBoxes_) {
+        if (rememberedControl(name)) st.setValue("controls/" + QString::fromStdString(name), box->value());
+        else st.remove("controls/" + QString::fromStdString(name));   // (what an earlier version kept)
+    }
     st.endGroup();
 }
 
@@ -1840,6 +1851,7 @@ void MainWindow::restoreCameraSettings() {
     }
     st.beginGroup("controls");
     for (const auto& key : st.childKeys()) {
+        if (!rememberedControl(key.toStdString())) continue;
         try {
             cam_->setControl(key.toStdString(), st.value(key).toDouble());
         } catch (const std::exception&) {
@@ -2282,6 +2294,56 @@ QString MainWindow::sweep(int range, int step, int frames) {
     return focus_->sweeping() ? QString() : "the range is too small for a sweep (it needs 3 or more positions)";
 }
 
+void MainWindow::measureFrames(int frames, int afterMs, std::function<void(const std::vector<Measured>&)> done) {
+    MeasureRequest r;
+    r.id = ++measureIds_, r.frames = std::max(1, frames), r.afterMs = std::max(0, afterMs), r.done = std::move(done);
+    r.clock.start();
+    const int id = r.id;
+    measures_.push_back(std::move(r));
+    QTimer::singleShot(afterMs + 10000, this, [this, id] {   // no frames (no camera, a stalled one): answered all the same
+        const auto it = std::find_if(measures_.begin(), measures_.end(), [id](const MeasureRequest& m) { return m.id == id; });
+        if (it == measures_.end()) return;
+        const MeasureRequest late = std::move(*it);
+        measures_.erase(it);
+        late.done(late.got);
+    });
+}
+
+void MainWindow::takeMeasures(const LatestFrame::Frame& f) {
+    std::optional<Measured> now;   // (measured once, for every request that is due)
+    std::vector<MeasureRequest> complete;
+    for (auto it = measures_.begin(); it != measures_.end();) {
+        if (it->clock.elapsed() < it->afterMs || it->letGo-- > 0) {
+            ++it;
+            continue;
+        }
+        if (!now) now = Measured{analysis::measureFrame(f.pixels, f.info.roi.width, f.info.roi.height, f.info.bitDepth, cam_->info().bayer), f.info.roi};
+        // (frames of one format only: the first after a change of ROI can be the last of the one before)
+        if (!it->got.empty() && (it->got.back().roi.x != now->roi.x || it->got.back().roi.y != now->roi.y || it->got.back().m.width != now->m.width ||
+                                 it->got.back().m.height != now->m.height))
+            it->got.clear();
+        it->got.push_back(*now);
+        if (static_cast<int>(it->got.size()) < it->frames) {
+            ++it;
+            continue;
+        }
+        complete.push_back(std::move(*it));
+        it = measures_.erase(it);
+    }
+    for (const auto& r : complete) r.done(r.got);   // (after the loop: an answer may ask for more)
+}
+
+std::optional<ControlInfo> MainWindow::controlInfo(const QString& name) const {
+    for (const auto& c : camControls_)
+        if (c.name == name.toStdString()) return c;
+    return std::nullopt;
+}
+
+std::optional<double> MainWindow::controlValue(const QString& name) const {
+    if (const auto it = controlBoxes_.find(name.toStdString()); it != controlBoxes_.end()) return it->second->value();
+    return std::nullopt;
+}
+
 bool MainWindow::deviceReady(const QString& device) const {
     if (device == "camera") return cam_ != nullptr;
     if (device == "wheel") return wheel_->ready();
@@ -2310,6 +2372,7 @@ QJsonObject MainWindow::status() const {
                                   {"sensor", QString("%1x%2").arg(info.sensorWidth).arg(info.sensorHeight)},
                                   {"roi", QString("%1x%2+%3+%4").arg(r.width).arg(r.height).arg(r.x).arg(r.y)},
                                   {"bits", cam_->bitDepth()},
+                                  {"frameBytes", static_cast<qint64>(cam_->frameBytes())},
                                   {"remote", remote_ != nullptr},
                                   {"controls", controls}};
     }

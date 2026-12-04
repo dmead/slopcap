@@ -1,0 +1,397 @@
+// app/automation.hpp against a drawn sky: a crescent Moon on the ZWO fake's sensor that brightens with the exposure and
+// moves with a simulated mount (the camera turned on the telescope, as it always is). Measuring it, exposing to a
+// level, centring it by moving the frame and by the mount's guide pulses, a sequence through the filters, stopping.
+#include "app/automation.hpp"
+#include "app/control_port.hpp"
+#include "app/focus_controller.hpp"
+#include "app_harness.hpp"
+#include "devices/filter_wheel.hpp"
+#include "devices/focuser.hpp"
+#include "devices/mount.hpp"
+#include "mounts/sim_mount.hpp"
+#ifdef SLOPCAP_FAKE_ASI
+#include "fakes/fake_sdk.hpp"
+#endif
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalSocket>
+#include <QSettings>
+#include <QUuid>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <cmath>
+#include <memory>
+
+using namespace slopcap;
+using namespace slopcap::app;
+using namespace slopcap::test;
+using Catch::Approx;
+
+#ifdef SLOPCAP_FAKE_ASI
+
+namespace {
+
+constexpr int kSensorW = 640, kSensorH = 480;
+constexpr double kRadius = 90;
+constexpr double kPxPerDegree = 5000;   // with the mount's guide rate below: 30 px a second
+constexpr double kTurn = 0.45;          // the camera's angle on the telescope, radians
+
+/// Where the Moon is on the sensor and how bright, as the capture thread draws it.
+struct Sky {
+    std::shared_ptr<mounts::SimMount> mount = std::make_shared<mounts::SimMount>();
+    double ra0 = 5, dec0 = 20;                  // where the mount points with the Moon at (x0, y0)
+    std::atomic<double> x0{300}, y0{260};
+    std::atomic<double> perMs{0.04};            // the limb's level per millisecond of exposure (10 ms: 0.4)
+    std::atomic<bool> there{true};
+
+    Sky() {
+        mount->guideRate = 0.006;
+        mount->place(ra0, dec0);
+    }
+    /// The Moon's centre on the sensor now.
+    std::pair<double, double> centre() const {
+        const auto s = mount->state();
+        const double east = -(s.ra - ra0) * 15 * kPxPerDegree, north = (s.dec - dec0) * kPxPerDegree;
+        return {x0 + east * std::cos(kTurn) - north * std::sin(kTurn), y0 + east * std::sin(kTurn) + north * std::cos(kTurn)};
+    }
+    void draw() {
+        fake::setAsiDraw([this](uint8_t* px, int w, int h, int bps, int) {
+            const auto [mx, my] = centre();
+            const double cx = mx - fake::asi().startX, cy = my - fake::asi().startY;
+            const double level = std::min(1.0, static_cast<double>(fake::asi().control("Exposure")->value) / 1000.0 * perMs);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const double dx = x - cx, dy = y - cy;
+                    double v = 0.03;
+                    // a crescent: lit from the right, the terminator an ellipse a third of the way in
+                    if (there && dx * dx + dy * dy < kRadius * kRadius && dx > 0.35 * std::sqrt(std::max(0.0, kRadius * kRadius - dy * dy)))
+                        v = level * (0.8 + 0.2 * std::hypot(dx, dy) / kRadius);
+                    const auto i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+                    if (bps == 2) {
+                        const auto s = static_cast<uint16_t>(std::lround(v * 65535));
+                        px[2 * i] = static_cast<uint8_t>(s & 0xff), px[2 * i + 1] = static_cast<uint8_t>(s >> 8);
+                    } else {
+                        px[i] = static_cast<uint8_t>(std::lround(v * 255));
+                    }
+                }
+        });
+    }
+};
+
+/// Run one of the automation's things to its answer.
+QJsonObject answer(const std::function<void(const Automation::Done&)>& start, int ms = 30000) {
+    QJsonObject reply;
+    bool got = false;
+    start([&](const QJsonObject& r) {
+        reply = r;
+        got = true;
+    });
+    waitFor([&] { return got; }, ms);
+    return got ? reply : QJsonObject{{"ok", false}, {"error", "no answer in time"}};
+}
+
+double disc(const QJsonObject& measured, const char* key) { return measured["disc"].toObject()[key].toDouble(); }
+
+}  // namespace
+
+TEST_CASE("automation: measuring the frame, and the exposure for a level", "[app][automation]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    QJsonObject r = answer([&](const auto& done) { a.measure(2, 0, done); }, 15000);
+    CHECK(r["error"].toString().startsWith("no frames to measure"));
+    r = answer([&](const auto& done) { a.expose({}, done); });
+    CHECK(r["error"].toString() == "no camera");
+
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "10000").isEmpty());
+    r = answer([&](const auto& done) { a.measure(3, 300, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["frames"].toInt() == 3);
+    CHECK(r["frame"].toString() == "640x480");
+    CHECK(r["peak"].toDouble() == Approx(0.4).margin(0.01));
+    CHECK(r["background"].toDouble() == Approx(0.03).margin(0.005));
+    CHECK(r["clipped"].toDouble() == 0);
+    CHECK(r["target"].toBool());
+    CHECK_FALSE(r["cut"].toBool());
+    // the whole Moon's centre, from a crescent
+    CHECK(disc(r, "x") == Approx(300).margin(4));
+    CHECK(disc(r, "y") == Approx(260).margin(4));
+    CHECK(disc(r, "radius") == Approx(kRadius).margin(4));
+    CHECK(disc(r, "dx") == Approx(300 - 320).margin(4));
+    CHECK(disc(r, "dy") == Approx(260 - 240).margin(4));
+    CHECK(disc(r, "lit") < 0.5);
+
+    // the exposure that puts the limb at 80%: twice this one
+    r = answer([&](const auto& done) { a.expose({}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["control"].toString() == "Exposure");
+    CHECK(r["peak"].toDouble() == Approx(0.8).margin(0.03));
+    CHECK(r["value"].toDouble() == Approx(20000).epsilon(0.05));
+    CHECK(*w.controlValue("Exposure") == r["value"].toDouble());
+    // from far too much (saturated: no telling by how much) and far too little
+    REQUIRE(w.setNamed("Exposure", "900000").isEmpty());
+    r = answer([&](const auto& done) { a.expose({{"level", 0.5}}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["peak"].toDouble() == Approx(0.5).margin(0.03));
+    CHECK(r["value"].toDouble() == Approx(12500).epsilon(0.07));
+    CHECK(r["iterations"].toInt() >= 3);
+    REQUIRE(w.setNamed("Exposure", "100").isEmpty());
+    r = answer([&](const auto& done) { a.expose({{"arg", "0.6"}, {"tolerance", 0.02}}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["peak"].toDouble() == Approx(0.6).margin(0.02));
+    // a level the control can't reach, and ones that mean nothing
+    sky.perMs = 1e6;   // (full scale however short the exposure)
+    r = answer([&](const auto& done) { a.expose({}, done); }, 60000);
+    CHECK_FALSE(r["ok"].toBool());
+    CHECK(r["error"].toString().contains("is at its limit"));
+    sky.perMs = 0.04;
+    r = answer([&](const auto& done) { a.expose({{"level", 5}}, done); });
+    CHECK(r["error"].toString().startsWith("expose wants a level between"));
+    r = answer([&](const auto& done) { a.expose({{"control", "Zoom"}}, done); });
+    CHECK(r["error"].toString() == "this camera has no control 'Zoom'");
+    // nothing in the frame: levels, no disc
+    sky.there = false;
+    r = answer([&](const auto& done) { a.measure(2, 300, done); });
+    CHECK(r["ok"].toBool());
+    CHECK_FALSE(r["target"].toBool());
+    CHECK_FALSE(r.contains("disc"));
+}
+
+TEST_CASE("automation: the disc to the middle, by the frame and by the mount", "[app][automation]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "15000").isEmpty());
+
+    // ---- by the frame
+    QJsonObject r = answer([&](const auto& done) { a.centre({}, done); });
+    CHECK(r["error"].toString().startsWith("the frame is the whole sensor"));
+    REQUIRE(w.setNamed("Roi", "320x240").isEmpty());   // the sensor's middle: the Moon 20 px left and 20 below the frame's
+    r = answer([&](const auto& done) { a.centre({{"tolerance", 4}}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["moved"].toBool());
+    CHECK(std::abs(r["dx"].toDouble()) <= 8);   // (the frame goes in steps of 8 across)
+    CHECK(std::abs(r["dy"].toDouble()) <= 6);
+    CHECK(r["roi"].toString() == w.status()["camera"].toObject()["roi"].toString());
+    CHECK(r["roi"].toString() != "320x240+160+120");
+    r = answer([&](const auto& done) { a.centre({{"by", "roi"}}, done); });   // there already
+    REQUIRE(r["ok"].toBool());
+    CHECK_FALSE(r["moved"].toBool());
+    // the Moon near the sensor's corner: the frame can't follow all the way
+    sky.x0 = 130, sky.y0 = 150;
+    r = answer([&](const auto& done) { a.centre({}, done); });
+    CHECK_FALSE(r["ok"].toBool());
+    CHECK(r["error"].toString().contains("too near the sensor's edge"));
+    CHECK(r["roi"].toString().startsWith("320x240+0+"));
+    sky.there = false;
+    r = answer([&](const auto& done) { a.centre({}, done); });
+    CHECK(r["error"].toString() == "no disc found in the frame");
+    sky.there = true;
+    r = answer([&](const auto& done) { a.centre({{"by", "hand"}}, done); });
+    CHECK(r["error"].toString().startsWith("centre by=roi"));
+
+    // ---- by the mount: the whole sensor, the Moon 130 px from its middle
+    r = answer([&](const auto& done) { a.centre({{"by", "mount"}}, done); });
+    CHECK(r["error"].toString().startsWith("no mount"));
+    p.mount->setSpec("sim");
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sky.mount); });
+    REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
+    REQUIRE(w.setNamed("Roi", "full").isEmpty());
+    sky.x0 = 430, sky.y0 = 170;
+    r = answer([&](const auto& done) { a.centre({{"by", "mount"}, {"tolerance", 6}}, done); }, 120000);
+    REQUIRE(r["ok"].toBool());
+    CHECK(std::hypot(r["dx"].toDouble(), r["dy"].toDouble()) <= 6);
+    CHECK(r["pulses"].toInt() >= 1);
+    {
+        const auto [x, y] = sky.centre();   // where it really is
+        CHECK(x == Approx(320).margin(10));
+        CHECK(y == Approx(240).margin(10));
+    }
+    // again: there, and nothing is sent
+    r = answer([&](const auto& done) { a.centre({{"by", "mount"}}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["pulses"].toInt() == 0);
+    // moved off: brought back with what was learnt about the mount the first time (no east and north to try first)
+    sky.x0 = sky.x0 - 70;
+    r = answer([&](const auto& done) { a.centre({{"by", "mount"}}, done); }, 120000);
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["pulses"].toInt() >= 1);
+    CHECK(r["seconds"].toDouble() < 20);
+    {
+        const auto [x, y] = sky.centre();
+        CHECK(x == Approx(320).margin(12));
+        CHECK(y == Approx(240).margin(12));
+    }
+    // stopped in the middle of it
+    sky.x0 = sky.x0 + 150;
+    QJsonObject stopped;
+    a.centre({{"by", "mount"}}, [&](const QJsonObject& s) { stopped = s; });
+    CHECK(a.progress()["running"].toString() == "centre");
+    pump(700);
+    a.stop();
+    CHECK(stopped["error"].toString() == "stopped");
+    CHECK(a.progress().isEmpty());
+}
+
+TEST_CASE("automation: a sequence through the filters, and stopping one", "[app][automation]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    QSettings().remove("wheel");
+    {
+        QSettings st;
+        st.setValue("focuser/backlash", 20);
+    }
+    TempDir dir;
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.setOutputDir(dir.file("out"));
+    w.show();
+    ControlPort port(w);
+    const QString name = "slopcap-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    REQUIRE(port.listen(name));
+    auto ask = [&](const QJsonObject& request, int ms = 30000) {
+        const auto reply = [&] {
+            QLocalSocket sock;
+            sock.connectToServer(name);
+            QByteArray buffer;
+            if (!waitFor([&] { return sock.state() == QLocalSocket::ConnectedState; }, 3000)) return QJsonObject{};
+            sock.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
+            waitFor(
+                [&] {
+                    buffer += sock.readAll();
+                    return buffer.contains('\n');
+                },
+                ms);
+            return QJsonDocument::fromJson(buffer.left(buffer.indexOf('\n'))).object();
+        }();
+        return reply;
+    };
+
+    QJsonObject r = ask({{"cmd", "sequence"}, {"arg", "L:30"}});
+    CHECK(r["error"].toString() == "no camera");
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    r = ask({{"cmd", "sequence"}});
+    CHECK(r["error"].toString().startsWith("sequence wants FILTER:FRAMES"));
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30,R"}});
+    CHECK(r["error"].toString().contains("not 'R'"));
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30,R:10"}});
+    CHECK(r["error"].toString() == "no filter wheel, and more than one filter asked for");
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30"}});
+    CHECK(r["error"].toString().startsWith("no focuser"));
+    w.openWheel("sim:5");
+    w.startFocuser("sim", false, 0, 0, 0);
+    r = ask({{"cmd", "wait"}, {"arg", "wheel,focuser"}});
+    REQUIRE(r["ok"].toBool());
+    REQUIRE(w.setNamed("Slots", "L,R,G,B").isEmpty());
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30,Ha:10"}, {"sweep", "off"}});
+    CHECK(r["error"].toString().startsWith("the wheel has no filter 'Ha'"));
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30"}, {"sweep", "wide"}});
+    CHECK(r["error"].toString() == "sweep is RANGE/STEP/FRAMES (150/15/30) or off");
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30"}, {"centre", "mount"}, {"sweep", "off"}});
+    CHECK(r["error"].toString().startsWith("no mount"));
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30"}, {"sweep", "off"}, {"reserve", "100000000"}});
+    CHECK(r["error"].toString().startsWith("not enough disk: 30 frames need"));
+    CHECK(QDir(dir.file("out")).entryList({"*.ser"}).isEmpty());   // nothing was started by any of those
+
+    // two filters without a sweep: the wheel, the frame onto the disc, the exposure for the level, the frames
+    REQUIRE(w.setNamed("Target", "Moon").isEmpty());
+    REQUIRE(w.setNamed("Roi", "320x240").isEmpty());
+    REQUIRE(w.setNamed("Limit", "1").isEmpty());
+    r = ask({{"cmd", "sequence"}, {"arg", "R:120,B:40"}, {"level", "0.6"}, {"sweep", "off"}}, 90000);
+    REQUIRE(r["ok"].toBool());
+    QJsonArray filters = r["filters"].toArray();
+    REQUIRE(filters.size() == 2);
+    const QJsonObject red = filters[0].toObject(), blue = filters[1].toObject();
+    CHECK(red["filter"].toString() == "R");
+    CHECK(red["exposure"].toDouble() == Approx(15000).epsilon(0.06));
+    CHECK(red["peak"].toDouble() == Approx(0.6).margin(0.03));
+    CHECK(std::abs(red["dx"].toDouble()) <= 8);
+    CHECK(red["recording"].toObject()["frames"].toInt() == 120);   // by the count: past the 1 s limit
+    CHECK(red["recording"].toObject()["file"].toString().endsWith("-R-Moon.ser"));
+    CHECK(QFile::exists(red["recording"].toObject()["path"].toString()));
+    CHECK(blue["filter"].toString() == "B");
+    CHECK(blue["recording"].toObject()["frames"].toInt() == 40);
+    CHECK(blue["recording"].toObject()["file"].toString().endsWith("-B-Moon.ser"));
+    CHECK_FALSE(red.contains("focus"));
+    CHECK(p.wheel->position() == 3);
+    CHECK_FALSE(ask({{"cmd", "status"}}).contains("running"));
+
+    // one with a sweep, the exposure left alone, the frame where it is
+    const double exposure = *w.controlValue("Exposure");
+    r = ask({{"cmd", "sequence"}, {"filters", "G:25"}, {"level", "0"}, {"sweep", "40/20/3"}, {"centre", "off"}}, 120000);
+    REQUIRE(r["ok"].toBool());
+    filters = r["filters"].toArray();
+    REQUIRE(filters.size() == 1);
+    CHECK(filters[0].toObject()["focus"].toInt() == p.focus->focuser().position());
+    CHECK(filters[0].toObject()["recording"].toObject()["frames"].toInt() == 25);
+    CHECK_FALSE(filters[0].toObject().contains("exposure"));
+    CHECK(*w.controlValue("Exposure") == exposure);
+
+    // a long one, stopped from another connection: answered as stopped, with what it had; the recording is saved
+    QLocalSocket longOne;
+    longOne.connectToServer(name);
+    REQUIRE(waitFor([&] { return longOne.state() == QLocalSocket::ConnectedState; }, 3000));
+    longOne.write(R"({"cmd":"sequence","arg":"L:30,R:200000","level":"0","sweep":"off","centre":"off","reserve":"0"})" "\n");
+    REQUIRE(waitFor([&] { return ask({{"cmd", "status"}})["running"].toObject()["filter"].toString() == "R" && p.recording; }, 60000));
+    r = ask({{"cmd", "status"}});
+    CHECK(r["running"].toObject()["running"].toString() == "sequence");
+    CHECK(r["running"].toObject()["step"].toString() == "record");
+    CHECK(r["running"].toObject()["done"].toInt() == 1);
+    CHECK(r["running"].toObject()["of"].toInt() == 2);
+    r = ask({{"cmd", "sequence"}, {"arg", "L:30"}, {"sweep", "off"}});
+    CHECK(r["error"].toString() == "a sequence is already running (stop it first)");
+    pump(300);
+    r = ask({{"cmd", "stop"}});
+    CHECK(r["ok"].toBool());
+    QByteArray buffer;
+    REQUIRE(waitFor(
+        [&] {
+            buffer += longOne.readAll();
+            return buffer.contains('\n');
+        },
+        10000));
+    r = QJsonDocument::fromJson(buffer.left(buffer.indexOf('\n'))).object();
+    CHECK_FALSE(r["ok"].toBool());
+    CHECK(r["error"].toString() == "stopped");
+    CHECK(r["at"].toString() == "R: record");
+    REQUIRE(r["filters"].toArray().size() == 2);
+    CHECK(r["filters"].toArray()[0].toObject()["recording"].toObject()["frames"].toInt() == 30);
+    CHECK(waitFor([&] { return !p.recording && p.session; }, 5000));
+    CHECK_FALSE(ask({{"cmd", "status"}}).contains("running"));
+    // (what was being recorded when it was stopped is kept: 3 from the first two sequences, L, and the cut-short R)
+    CHECK(QDir(dir.file("out")).entryList({"*.ser"}).size() == 5);
+    CHECK(Modals::get().takeUnexpected().isEmpty());
+}
+
+#else
+
+TEST_CASE("automation: needs the fake ZWO SDK", "[app][automation]") { SKIP("no fake ZWO SDK in this build"); }
+
+#endif

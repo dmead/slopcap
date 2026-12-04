@@ -10,12 +10,19 @@
 //   filter | focus | roi | bits | target | slots | limit | out      arg: one of those by itself
 //   record   arg start | stop, or frames N and / or seconds S: the last waits and answers with the file as saved
 //   sweep    range, step, frames   a focus sweep around where the focuser is; answers with where it ended
+//   measure  frames                the frame's levels and the target's disc (analysis/disc.hpp)
+//   expose   level                 the exposure that puts the target's brightest part at that level
+//   centre   by roi | mount        the disc in the middle of the frame
+//   sequence arg L:10000,R:3334    filter by filter: wheel, centre, expose, focus, record (app/automation.hpp)
+//   stop                           end whatever of those is running
 //   wait     arg camera,wheel,...  until those are connected (seconds: how long at most, 20)
 //   snapshot arg FILE              a picture of the window
 //   args     args [...]            a second launch's command line (app/arguments.hpp)
 //   quit                           MainWindow::quitSafely()
 // `slopcap ctl COMMAND ...` (runClient) is the same from a command line: `slopcap ctl help`.
 #pragma once
+
+#include "app/automation.hpp"
 
 #include <QHash>
 #include <QJsonObject>
@@ -57,13 +64,7 @@ private:
     void accept();
     void read(QLocalSocket* s);
     void next(QLocalSocket* s);
-    void handle(QLocalSocket* s, const QJsonObject& request, const Done& done);
-    /// One named thing (setNamed), answered when it has finished: the wheel in place, the focuser arrived, the
-    /// recording saved.
-    void step(QLocalSocket* s, const QString& name, const QString& value, const Done& done);
-    void steps(QLocalSocket* s, QList<QPair<QString, QString>> todo, QJsonObject sofar, const Done& done);
-    void recordFor(QLocalSocket* s, quint64 frames, double seconds, const Done& done);
-    void sweep(QLocalSocket* s, const QJsonObject& request, const Done& done);
+    void handle(const QJsonObject& request, const Done& done);
 
     struct Conn {
         QByteArray buffer;
@@ -71,6 +72,7 @@ private:
         bool busy = false;   ///< a request is being done: the next waits for its answer
     };
     MainWindow& w_;
+    Automation auto_;
     QLocalServer server_;
     QHash<QLocalSocket*, Conn> conns_;
 };

@@ -383,9 +383,16 @@ slopcap ctl wait camera,wheel,focuser
 slopcap ctl set Slots=L,R,G,B Gain=60 Target=Moon Roi=1408x1408
 slopcap ctl filter R
 slopcap ctl sweep range=150 step=15 frames=30
-slopcap ctl set Exposure=16400
+slopcap ctl expose 0.8
+slopcap ctl centre
 slopcap ctl record frames=3334
 slopcap ctl quit
+```
+
+Or the whole night's set in one line, each filter centred, exposed, focused and recorded in turn:
+
+```
+slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 ```
 
 | Command | Does | The answer has |
@@ -398,6 +405,11 @@ slopcap ctl quit
 | `roi WxH`, `WxH+X+Y`, `full` · `bits 8` | the format | `roi`, `bits` |
 | `record frames=N` and / or `seconds=S` | records that much | `recording`: `file` and `path` as saved, `frames`, `seconds`, `fps`, `droppedCamera`, `droppedDisk` |
 | `record start` · `record stop` | | `stop`: the same |
+| `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, and `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor |
+| `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8) | `value`, `peak`, `clipped` |
+| `centre` · `centre by=mount` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
+| `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
+| `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved) | |
 | `limit SECONDS` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit (0: none), the names, the folder | |
 | `wait camera,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s) | |
 | `snapshot FILE` | a picture of the window | |
@@ -407,6 +419,20 @@ slopcap ctl quit
   `Record`, `RecordFrames`, `Limit`, `Filter`, `Roi`, `Bits`, `Focus`, `Target`, `Slots`, `Out`. `--set
   NAME=VALUE@SECONDS` takes the same names when SlopCap is started.
 - A recording asked for by its frame count ends at that count; the Capture tab's limit does not cut it short.
+- `measure`'s disc is the whole Moon's or planet's, from the circle of its limb: a crescent's centre is the Moon's
+  centre, not the middle of the lit part. `peak` is the level the brightest 0.01% of the pixels reach, so a hot pixel
+  does not count.
+- `centre` needs a frame smaller than the sensor (`roi 1408x1408`) and moves it; near the sensor's edge it says it
+  cannot follow. `centre by=mount` needs the mount on SlopCap's own connection (`--mount`), and that it takes guide
+  pulses: it first pulses east and north to see which way the picture moves, then corrects, looking again at least
+  every 10 seconds; `tolerance=8` (pixels) and `seconds=180` (the longest it may take) can be given. At a guide rate of
+  half the sidereal rate the picture moves about 7 arcseconds a second.
+- `sequence` takes `level=0.8` (`0`: leave the exposure), `sweep=150/15/30` (range, step, frames; `off`: no
+  focusing), `centre=roi`, `mount` or `off` (unless said: the frame follows the disc when it is smaller than the
+  sensor) and `reserve=10` (GB). Before anything moves it checks the filters are on the wheel and that the frames fit
+  on the disk with the reserve left. It carries on if the script that asked goes away; `slopcap ctl status` shows
+  `running` (the filter, the step), and `slopcap ctl stop` ends it. If a step fails it stops there and says which
+  (`at`).
 - A recording is renamed to its mid-time when it ends. The answer and the log's `record: saved` line have the name
   it kept.
 - The exit code is 0 when done, 1 when refused or failed (`"ok": false` and `"error"` say why), 2 when no SlopCap is

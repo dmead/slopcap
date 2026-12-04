@@ -10,6 +10,7 @@
 //   Align, Sequence: in the design, not built yet (shown disabled)
 #pragma once
 
+#include "analysis/disc.hpp"
 #include "app/settings.hpp"
 #include "camera/camera.hpp"
 #include "pipeline/capture_session.hpp"
@@ -126,6 +127,16 @@ public:
     /// A focus sweep of +-range steps around where the focuser is (0s: the defaults), as --sweep runs it.
     QString sweep(int range, int step, int frames);
     QJsonObject status() const;                  ///< the camera, the recording and the devices, for a script
+    /// A frame's levels and the target's disc (analysis/disc.hpp), and the part of the sensor the frame was.
+    struct Measured {
+        analysis::FrameMeasure m;
+        Roi roi;
+    };
+    /// Measure the next `frames` frames the live view takes from `afterMs` on (frames exposed before a change just made
+    /// are let go by, and the two that were already on their way when this was asked). Fewer than asked, or none: no more came within 10 s after that.
+    void measureFrames(int frames, int afterMs, std::function<void(const std::vector<Measured>&)> done);
+    std::optional<ControlInfo> controlInfo(const QString& name) const;   ///< a camera control's range
+    std::optional<double> controlValue(const QString& name) const;       ///< ... and what it is set to
     bool deviceReady(const QString& device) const;   ///< camera, wheel, focuser or mount
     /// No boxes that wait for an answer: what they would say goes to the footer and the log, and counts in failures().
     void setUnattended(bool on) { unattended_ = on; }
@@ -233,6 +244,16 @@ private:
     bool unattended_ = false;
     int failures_ = 0;
     bool quitting_ = false;          ///< quitSafely() is waiting for the focuser
+    struct MeasureRequest {
+        int id = 0, frames = 0, afterMs = 0;
+        int letGo = 2;   ///< frames still to pass over: the one waiting to be shown and the one on its way were exposed before
+        QElapsedTimer clock;
+        std::vector<Measured> got;
+        std::function<void(const std::vector<Measured>&)> done;
+    };
+    std::vector<MeasureRequest> measures_;   ///< measureFrames() still waiting for their frames
+    int measureIds_ = 0;
+    void takeMeasures(const LatestFrame::Frame& f);
     QString recordingPath_, outDir_;
     QDateTime recStartUtc_;
     std::map<std::string, double> recControls_;
