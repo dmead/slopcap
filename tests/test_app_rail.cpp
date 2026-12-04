@@ -761,10 +761,15 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
 
     // INDI's mount until one of SlopCap's own is named; a name is taken when it's finished
     w.showPane("mount");
-    auto* driver = named<QLineEdit>(p.mountPane, "Mount driver");
+    auto* driver = named<QComboBox>(p.mountPane, "Mount driver");
+    auto* port = named<QComboBox>(p.mountPane, "Mount port");
     REQUIRE(driver);
+    REQUIRE(port);
     CHECK(driver->isVisible());
-    CHECK(driver->text().isEmpty());
+    CHECK(driver->currentText() == "INDI server's mount");
+    CHECK(driver->currentData().toString().isEmpty());
+    CHECK_FALSE(driver->isEditable());   // picked, not typed
+    CHECK_FALSE(port->isVisible());      // INDI's mount has no port of SlopCap's
     CHECK(labelWith(p.mountPane, "Not connected · INDI at localhost:7624"));
     // the page has the connection, the mount's own settings and the log side by side
     QLabel* own = labelWith(p.mountPane, "THE MOUNT'S OWN SETTINGS");
@@ -778,9 +783,24 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     CHECK(own->mapTo(p.mountPane, QPoint(0, 0)).y() == logTitle->mapTo(p.mountPane, QPoint(0, 0)).y());
     CHECK(checkBox(p.mountPane, "Hide status polls")->isVisible());
     CHECK(labelWith(p.mountPane, "Connect the mount to see its settings")->isVisible());
-    driver->setText("si");
-    CHECK(p.settings.mountSpec.isEmpty());
-    type(driver, " sim ");
+    // one of SlopCap's own drivers: its port is picked from the ones found or typed, and none is put there for the
+    // user (a port is written to only once it was chosen)
+    REQUIRE(pick(driver, "OnStep"));
+    CHECK(port->isVisible());
+    CHECK(port->currentText().isEmpty());
+    CHECK(port->currentIndex() == -1);
+    CHECK(p.settings.mountSpec == "onstep");
+    CHECK_FALSE(p.mount->builtIn());   // named, not opened
+    port->lineEdit()->setText("tcp://scope.la");   // (being typed: not taken yet)
+    CHECK(p.settings.mountSpec == "onstep");
+    type(port->lineEdit(), " tcp://scope.lan ");
+    CHECK(p.settings.mountSpec == "onstep:tcp://scope.lan");
+    CHECK(p.mountPane->spec() == "onstep:tcp://scope.lan");
+    CHECK_FALSE(p.mount->builtIn());
+    named<QPushButton>(p.mountPane, "Refresh")->click();   // the ports again: what was typed stays
+    CHECK(port->currentText().trimmed() == "tcp://scope.lan");
+    REQUIRE(pick(driver, "Simulated mount"));
+    CHECK_FALSE(port->isVisible());
     CHECK(p.settings.mountSpec == "sim");
     CHECK(QSettings().value("mount/spec").toString() == "sim");
     CHECK(p.mount->builtInSpec());
@@ -849,12 +869,12 @@ TEST_CASE("rail: the Mount pane: which mount, Connect, connect at start, and the
     // the next start: the panes show what was kept, and the mount connects
     MainWindow next;
     MainWindowProbe p2(next);
-    CHECK(named<QLineEdit>(p2.mountPane, "Mount driver")->text() == "sim");
+    CHECK(named<QComboBox>(p2.mountPane, "Mount driver")->currentData().toString() == "sim");
     CHECK(checkBox(p2.mountPane, "Connect at start")->isChecked());
     CHECK(named<QSpinBox>(p2.focuserPane, "Backlash")->value() == 321);
     CHECK(waitFor([&] { return p2.mount->ready() && p2.rail->connected("mount"); }, 5000));
     // no mount named again: INDI's, and nothing of SlopCap's own left open
-    type(named<QLineEdit>(p2.mountPane, "Mount driver"), "");
+    REQUIRE(pick(named<QComboBox>(p2.mountPane, "Mount driver"), "INDI server's mount"));
     CHECK(p2.settings.mountSpec.isEmpty());
     CHECK_FALSE(p2.mount->builtIn());
     CHECK_FALSE(QSettings().value("mount/spec").toString() == "sim");

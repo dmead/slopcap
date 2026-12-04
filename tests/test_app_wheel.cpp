@@ -62,6 +62,14 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     CHECK(p.rail->connected("wheel"));
     CHECK(labelWith(p.wheelPane, "Simulated wheel (5 slots) · 1 in place"));
     CHECK(named<QLineEdit>(p.wheelPane, "Filter wheel")->text() == "sim:5");   // which wheel, as --wheel named it
+    // ... in a box as the Cameras and Focuser pages have, with a refresh beside it; not to be changed while connected
+    REQUIRE(p.wheelPane->box());
+    CHECK(p.wheelPane->box()->isEditable());
+    CHECK(p.wheelPane->chosen() == "sim:5");
+    CHECK_FALSE(p.wheelPane->box()->isEnabled());
+    CHECK(named<QPushButton>(p.wheelPane, "Refresh"));
+    CHECK(button(p.wheelPane, "Disconnect")->isVisible());
+    CHECK_FALSE(button(p.wheelPane, "Connect"));
 
     // names, typed into the pane's fields, each taken when it's finished; blanks stay numbers
     auto& m = Modals::get();

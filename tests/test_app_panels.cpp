@@ -456,10 +456,30 @@ TEST_CASE("panels: the settings panes' round trip", "[app][panels]") {
     focuserPane.writeTo(back);
     CHECK(back.indiServer == "scope.lan:7624");
     CHECK(back.backlash == 300);
-    named<QLineEdit>(&mountPane, "Mount driver")->setText("si");
+    CHECK(named<QComboBox>(&mountPane, "Mount driver")->currentData().toString() == "lx200");
+    CHECK(named<QComboBox>(&mountPane, "Mount port")->currentText() == "/dev/ttyUSB7");
+    named<QLineEdit>(&mountPane, "Mount port")->setText("/dev/ttyU");
     CHECK(e2.count() == 0);
-    type(named<QLineEdit>(&mountPane, "Mount driver"), "sim");
+    type(named<QLineEdit>(&mountPane, "Mount port"), "/dev/ttyUSB3@19200");
     CHECK(e2.count() == 1);
+    mountPane.writeTo(back);
+    CHECK(back.mountSpec == "lx200:/dev/ttyUSB3@19200");
+    REQUIRE(pick(named<QComboBox>(&mountPane, "Mount driver"), "Simulated mount"));
+    CHECK(e2.count() == 2);
+    mountPane.writeTo(back);
+    CHECK(back.mountSpec == "sim");
+    // a spec that is none of SlopCap's own is INDI's, and is kept as it was written
+    Settings other = s;
+    other.mountSpec = "indi";
+    mountPane.setFrom(other);
+    mountPane.writeTo(back);
+    CHECK(back.mountSpec == "indi");
+    other.mountSpec = "";
+    mountPane.setFrom(other);
+    mountPane.writeTo(back);
+    CHECK(back.mountSpec.isEmpty());
+    CHECK(named<QComboBox>(&mountPane, "Mount driver")->count() == 10);
+    CHECK(e2.count() == 2);
     named<QDoubleSpinBox>(&optionsPane, "Focal length")->setValue(3000);
     CHECK(e3.count() == 1);
     // a value kept more exactly than its box shows isn't changed by another field's change

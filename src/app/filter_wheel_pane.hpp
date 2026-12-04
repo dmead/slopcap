@@ -1,13 +1,16 @@
 // The rail's Filter wheel pane (app/device_rail.hpp): which wheel and Connect / Disconnect, one button per slot (the
 // one in the light path lit; a click turns the wheel there), and the slots' names, edited in place and kept per
-// wheel. The header's Filter box follows the wheel and turns it too (MainWindow). Connect opens the wheel named (the
-// first ZWO EFW unless another is); once connected it connects again at the next start.
+// wheel. The header's Filter box follows the wheel and turns it too (MainWindow). Which wheel is a box as the Cameras
+// and Focuser pages have: it lists the wheels found on this computer (looked for when the page opens and at the
+// refresh button), and a name can be typed (sim:5). Connect opens the one in the box (none there: the first one
+// found); once connected it connects again at the next start.
 #pragma once
 
 #include <QWidget>
 
 #include <vector>
 
+class QComboBox;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
@@ -25,6 +28,9 @@ public:
     explicit FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent = nullptr);
     QPushButton* slotButton(int slot) const { return slot >= 0 && slot < static_cast<int>(slots_.size()) ? slots_[slot] : nullptr; }
     QLineEdit* nameEdit(int slot) const { return slot >= 0 && slot < static_cast<int>(names_.size()) ? names_[slot] : nullptr; }
+    void refreshList();                    ///< look for wheels again: what the box lists
+    QString chosen() const;                ///< the wheel in the box, as --wheel takes it ("" none)
+    QComboBox* box() const { return box_; }
 
 signals:
     void message(const QString& text);   ///< for the status footer
@@ -33,10 +39,13 @@ private:
     void rebuild();     ///< the slot buttons and name fields, after the wheel comes or goes
     void rename();      ///< the names, into the buttons and fields that are there
     void refresh();
+    void setChoices(bool look);            ///< the box's lines; `look`: ask the SDK what is plugged in
+    void choose(const QString& spec);
     devices::FilterWheel& wheel_;
-    QWidget* offline_ = nullptr;
-    QLabel* offlineText_ = nullptr;
-    QLineEdit* spec_ = nullptr;
+    QComboBox* box_ = nullptr;
+    QPushButton* again_ = nullptr;
+    QPushButton* connect_ = nullptr;
+    QString why_;                          ///< what went wrong last, shown while no wheel is connected
     QWidget* online_ = nullptr;
     QWidget* namesBox_ = nullptr;   ///< the slots' names, beside the wheel
     QLabel* state_ = nullptr;

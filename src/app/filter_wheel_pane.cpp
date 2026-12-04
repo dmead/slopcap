@@ -2,7 +2,9 @@
 
 #include "app/theme.hpp"
 #include "devices/filter_wheel.hpp"
+#include "devices/wheel.hpp"
 
+#include <QComboBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -30,53 +32,71 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     v->addWidget(theme::section("Filter wheel"));
     h->addWidget(left, 1);
 
-    offline_ = new QWidget;
-    auto* ol = new QVBoxLayout(offline_);
-    ol->setContentsMargins(0, 0, 0, 0);
-    ol->setSpacing(8);
-    auto* top = new QHBoxLayout;
-    top->setSpacing(8);
-    offlineText_ = theme::label("Not connected", "muted");
-    offlineText_->setWordWrap(true);
-    auto* on = theme::button("Connect");
-    on->setToolTip("Open the wheel (another program using it has to let go of it first)");
-    top->addWidget(offlineText_, 1);
-    top->addWidget(on, 0, Qt::AlignTop);
-    ol->addLayout(top);
-    ol->addWidget(theme::label("Wheel", "muted"));
-    spec_ = new QLineEdit(QSettings().value("wheel/spec").toString());
-    spec_->setProperty("role", "mono");
-    spec_->setPlaceholderText("efw");
-    spec_->setAccessibleName("Filter wheel");
-    ol->addWidget(spec_);
-    auto* specNote = theme::label("efw: the ZWO EFW; efw:1 the second one when two are plugged in; sim:5 a simulated wheel with five slots.", "dim");
-    specNote->setWordWrap(true);
-    ol->addWidget(specNote);
-    v->addWidget(offline_);
-    // (kept when the name is finished, so Connect and the next start open the same wheel)
-    connect(spec_, &QLineEdit::editingFinished, this, [this] {
-        const QString spec = spec_->text().trimmed();
+    // which wheel, as the Cameras and Focuser pages say which camera and focuser: a box listing the ones found, a
+    // refresh, and one button that connects or lets go
+    auto* pickRow = new QHBoxLayout;
+    pickRow->setSpacing(8);
+    box_ = new QComboBox;
+    box_->setEditable(true);
+    box_->setInsertPolicy(QComboBox::NoInsert);
+    box_->setAccessibleName("Filter wheel");
+    box_->lineEdit()->setAccessibleName("Filter wheel");
+    box_->lineEdit()->setPlaceholderText("Pick a wheel, or type one: sim:5");
+    box_->setToolTip("The list has the filter wheels found on this computer's USB (a ZWO EFW). sim:5 can be typed: a simulated "
+                     "wheel with five slots");
+    pickRow->addWidget(box_, 1);
+    again_ = theme::button("");
+    again_->setIcon(theme::refreshIcon());
+    again_->setIconSize(QSize(18, 18));
+    again_->setFixedWidth(40);
+    again_->setAccessibleName("Refresh");
+    again_->setToolTip("Refresh: list the filter wheels again, e.g. after plugging one in");
+    pickRow->addWidget(again_);
+    v->addLayout(pickRow);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(8);
+    state_ = theme::label("Not connected", "muted");
+    state_->setWordWrap(true);
+    connect_ = theme::button("Connect");
+    connect_->setMinimumWidth(110);
+    row->addWidget(state_, 1);
+    row->addWidget(connect_, 0, Qt::AlignTop);
+    v->addLayout(row);
+    // (kept when the name is finished or picked, so Connect and the next start open the same wheel)
+    auto keep = [this] {
+        const QString spec = chosen();
         if (spec.isEmpty()) QSettings().remove("wheel/spec");
         else QSettings().setValue("wheel/spec", spec);
-    });
-    connect(on, &QPushButton::clicked, this, [this] {
+    };
+    connect(box_->lineEdit(), &QLineEdit::editingFinished, this, keep);
+    connect(box_, &QComboBox::activated, this, keep);
+    connect(again_, &QPushButton::clicked, this, &FilterWheelPane::refreshList);
+    connect(connect_, &QPushButton::clicked, this, [this] {
         QSettings st;
-        if (wheel_.open(st.value("wheel/spec", "efw").toString())) st.setValue("wheel/autoConnect", true);
+        if (wheel_.ready()) {
+            st.setValue("wheel/autoConnect", false);
+            wheel_.close();
+            return;
+        }
+        if (chosen().isEmpty()) {   // none named: the one that is plugged in, when there is one
+            setChoices(true);
+            if (box_->count() > 0) box_->setCurrentIndex(0);
+        }
+        const QString spec = chosen();
+        if (spec.isEmpty()) {
+            why_ = "No filter wheel found. Plug one in and refresh, or type one.";
+            refresh();
+            return;
+        }
+        st.setValue("wheel/spec", spec);
+        why_.clear();
+        if (wheel_.open(spec)) st.setValue("wheel/autoConnect", true);
     });
 
     online_ = new QWidget;
     auto* ov = new QVBoxLayout(online_);
     ov->setContentsMargins(0, 0, 0, 0);
     ov->setSpacing(10);
-    auto* row = new QHBoxLayout;
-    row->setSpacing(8);
-    state_ = theme::label("", "muted");
-    state_->setWordWrap(true);
-    auto* off = theme::button("Disconnect");
-    off->setToolTip("Let go of the wheel (so another program can use it); SlopCap won't connect it at the next start");
-    row->addWidget(state_, 1);
-    row->addWidget(off, 0, Qt::AlignTop);
-    ov->addLayout(row);
     grid_ = new QGridLayout;
     grid_->setSpacing(6);
     ov->addLayout(grid_);
@@ -102,17 +122,12 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     nv->addStretch(1);
     h->addWidget(namesBox_, 1);
     h->addStretch(1);
-    connect(off, &QPushButton::clicked, this, [this] {
-        QSettings().setValue("wheel/autoConnect", false);
-        wheel_.close();
-    });
-
     connect(&wheel_, &devices::FilterWheel::readyChanged, this, &FilterWheelPane::rebuild);
     connect(&wheel_, &devices::FilterWheel::namesChanged, this, &FilterWheelPane::rename);
     connect(&wheel_, &devices::FilterWheel::positionChanged, this, &FilterWheelPane::refresh);
     connect(&wheel_, &devices::FilterWheel::arrived, this, [this](int slot) { emit message("Filter " + wheel_.name(slot)); });
     connect(&wheel_, &devices::FilterWheel::failed, this, [this](const QString& why) {
-        offlineText_->setText(QTime::currentTime().toString("HH:mm") + "  " + why);
+        why_ = QTime::currentTime().toString("HH:mm") + "  " + why;
         emit message("Filter wheel: " + why);
         refresh();
     });
@@ -154,8 +169,43 @@ void FilterWheelPane::rebuild() {
         }
     }
     // the wheel named last, also when --wheel named it
-    if (const QString saved = QSettings().value("wheel/spec").toString(); spec_->text().trimmed() != saved) spec_->setText(saved);
+    if (const QString saved = QSettings().value("wheel/spec").toString(); chosen() != saved) choose(saved);
     refresh();
+}
+
+void FilterWheelPane::setChoices(bool look) {
+    const QString held = chosen();
+    const QSignalBlocker block(box_);
+    box_->clear();
+    // Only what was found: the wheels the SDK reports as plugged in (asked when the list is looked at, and not while
+    // one is open). A simulated one is typed. The one named before stays in the box as its text.
+    if (look && !wheel_.ready())
+        for (const auto& l : listWheels()) {
+            const QString line = QString::fromStdString(l);
+            const QString spec = line.section(' ', 0, 0, QString::SectionSkipEmpty);
+            if (spec.startsWith("(") || spec.startsWith("sim")) continue;   // "(no ZWO filter wheel found)": not a device
+            box_->addItem(line.simplified(), spec);
+        }
+    choose(held);
+}
+
+void FilterWheelPane::refreshList() { setChoices(true); }
+
+void FilterWheelPane::choose(const QString& spec) {
+    const QSignalBlocker block(box_);
+    const QString s = spec.trimmed();
+    int at = -1;
+    for (int i = 0; i < box_->count() && at < 0; ++i)
+        if (const QString item = box_->itemData(i).toString(); item == s || (item == "efw" && s == "efw:0")) at = i;
+    box_->setCurrentIndex(at);
+    if (at < 0) box_->setEditText(s);
+}
+
+QString FilterWheelPane::chosen() const {
+    const QString text = box_->currentText().trimmed();
+    for (int i = 0; i < box_->count(); ++i)
+        if (box_->itemText(i) == text) return box_->itemData(i).toString();
+    return text;
 }
 
 void FilterWheelPane::rename() {
@@ -173,10 +223,18 @@ void FilterWheelPane::rename() {
 }
 
 void FilterWheelPane::refresh() {
-    offline_->setVisible(!wheel_.ready());
     online_->setVisible(wheel_.ready());
     namesBox_->setVisible(wheel_.ready());
-    if (!wheel_.ready()) return;
+    box_->setEnabled(!wheel_.ready());
+    again_->setEnabled(!wheel_.ready());
+    connect_->setText(wheel_.ready() ? "Disconnect" : "Connect");
+    connect_->setToolTip(wheel_.ready() ? "Let go of the wheel (so another program can use it); SlopCap won't connect it at the next start"
+                                        : "Open the wheel (another program using it has to let go of it first)");
+    if (!wheel_.ready()) {
+        state_->setText(why_.isEmpty() ? QString("Not connected") : why_);
+        return;
+    }
+    why_.clear();
     const int at = wheel_.position(), to = wheel_.target();
     for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
         slots_[static_cast<std::size_t>(i)]->setChecked(i == (at >= 0 ? at : to));

@@ -255,9 +255,10 @@ knows what's above the horizon). South and west are negative.
 Pick the target yourself when you know better; the name can't change during a recording either way. **Filter** adds
 the filter to the file name (L, R, G, B, IR, CH4, UV): `2026-10-17-0315_4-L-Saturn.ser`.
 
-With a **filter wheel** (a ZWO EFW), click **Filter wheel** in the rail and **Connect**. The pane has a button per
-slot, which turns the wheel there, and the slots' names, typed in place and kept for that wheel. The **Filter** box
-then lists those names and turns the wheel too.
+With a **filter wheel** (a ZWO EFW), click **Filter wheel** in the rail, pick the wheel in the box (it lists the
+wheels found on this computer; the button beside it looks again) and **Connect**. With nothing picked, Connect opens
+the first wheel found. The pane has a button per slot, which turns the wheel there, and the slots' names, typed in
+place and kept for that wheel. The **Filter** box then lists those names and turns the wheel too.
 
 ## 8. Record
 
@@ -286,9 +287,12 @@ SlopCap sent the mount and every reply and error). When something goes wrong, th
 **Log** button that opens the page. Two ways to reach the mount:
 
 - **Through INDI**, with a mount driver running on the same INDI server as the focuser (for a Meade LX200,
-  `indi_lx200classic`). Leave the Mount pane's **Driver** empty.
-- **Directly**, with nothing else installed: SlopCap has its own drivers for the common protocols. Put the mount in
-  the Mount pane's **Driver** (and tick Connect at start), or start SlopCap with `--mount SPEC`:
+  `indi_lx200classic`). Leave the Mount pane's **Driver** on *INDI server's mount*.
+- **Directly**, with nothing else installed: SlopCap has its own drivers for the common protocols. Pick the mount's
+  kind in the Mount pane's **Driver** and its serial port in **Port** (the box lists this computer's ports; a network
+  address such as `tcp://HOST`, or `COM6@230400` for another speed, can be typed there), and tick Connect at start.
+  SlopCap never picks a port for you, and writes to none before you connect. Or start SlopCap with `--mount SPEC`,
+  the driver and the port with a colon between:
 
   | Mount | Spec |
   |---|---|

@@ -513,6 +513,7 @@ void MainWindow::buildRail() {
         }
         if (key == "mount") mountPane_->opened();   // its settings, as the mount has them now
         if (key == "focuser") focuserPane_->refreshList();   // what is plugged in now
+        if (key == "wheel") wheelPane_->refreshList();
     });
     connect(&camTimer_, &QTimer::timeout, this, [this] {
         if (camerasPage_->isVisible()) updateCameraFacts();
