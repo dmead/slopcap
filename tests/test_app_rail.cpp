@@ -146,7 +146,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
         CHECK(b->isCheckable());
         CHECK(b->y() > under);
         under = b->y();
-        CHECK(b->isEnabled() == (id != MainWindow::Align && id != MainWindow::Sequence));
+        CHECK(b->isEnabled() == (id != MainWindow::Align));   // (the one not built yet: shown, not to be picked)
         CHECK_FALSE(b->toolTip().isEmpty());
         tabs << b->text();
     }

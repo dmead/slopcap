@@ -197,6 +197,7 @@ struct MainWindowProbe {
     CollimationPanel*& collim{w.collim_};
     AdcPanel*& adc{w.adc_};
     BinocularPanel*& bino{w.bino_};
+    SequencePanel*& sequence{w.sequence_};
     TipsWindow*& tips{w.tips_};
     MountSection*& mountSection{w.mountSection_};
     devices::FilterWheel*& wheel{w.wheel_};

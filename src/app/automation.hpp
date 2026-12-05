@@ -4,7 +4,8 @@
 //   expose    the exposure for which the target's brightest part is at a given level
 //   centre    the target's disc in the middle of the frame, by moving the frame on the sensor or the mount under it
 //             ("auto": the frame where it can move, the mount under a frame that is the whole sensor)
-//   sequence  filter by filter: turn the wheel, centre, expose, focus, expose, centre, record so many frames
+//   sequence  filter by filter: turn the wheel, centre, expose, focus, expose, centre, record so many frames or so
+//             long; the whole list so many times, a round every so many seconds (timed sets for WinJUPOS)
 //   goto      the mount to a body by its name (or to a place), refused below the horizon; sync: "you point at this
 //             body now"; track: tracking on and off, the mount's rates, and a body's own motion against the stars
 //             followed with the mount's rate offsets, kept up to date while it goes on
@@ -59,8 +60,11 @@ public:
     /// request: by ("roi", "mount": guide pulses, or "auto"), tolerance (pixels: 8), seconds (the most a mount may
     /// take: 180).
     void centre(const QJsonObject& request, const Done& done);
-    /// request: arg or filters ("L:10000,R:3334"), level (0.8; 0: leave the exposure), sweep ("150/15/30"; "off"),
-    /// centre ("roi", "mount", "off"), reserve (GB of disk to leave free: 10).
+    /// request: arg or filters ("L:10000,R:3334": frames; "R:30s": seconds; the filter "-": none asked for, the
+    /// Filter box is left alone), level (0.8; 0: leave the exposure), sweep ("150/15/30"; "off"), centre ("roi",
+    /// "mount", "off"), reserve (GB of disk to leave free: 10), rounds (times through the filters: 1), every
+    /// (seconds from one round's start to the next's; 0: one after the other), again ("yes": each round finds the
+    /// exposure and the focus anew; else the first round's are put back for each filter, which takes a moment).
     void sequence(const QJsonObject& request, const Done& done);
     /// request: arg "on" or "off" (none: how it is doing), by ("auto": the frame where it can move and no recording
     /// runs, else the mount; "roi"; "mount"), tolerance (pixels off the middle that are let be; 0: 4 % of the frame's

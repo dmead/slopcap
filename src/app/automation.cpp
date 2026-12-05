@@ -9,6 +9,7 @@
 #include "devices/focuser.hpp"
 #include "devices/mount.hpp"
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QPointer>
@@ -882,16 +883,24 @@ void Automation::holdByMount(double dx, double dy, double error, double toleranc
 
 struct Automation::Sequence {
     struct Filter {
-        QString name;
-        quint64 frames = 0;
+        QString name;         ///< "-": no filter is asked for (the Filter box is left as it is)
+        quint64 frames = 0;   ///< so many frames, or
+        double seconds = 0;   ///< ... so long
     };
     QList<Filter> filters;
     double level = 0.8;
     bool sweepOn = true;
     int range = 150, step = 15, frames = 30;
     QString centre = "auto";
-    int at = 0;       ///< which filter
-    int stage = 0;    ///< which step of it
+    int rounds = 1;       ///< times through the filters
+    double every = 0;     ///< seconds from one round's start to the next's (0: one after the other)
+    bool again = false;   ///< each round finds the exposure and the focus anew (else the first round's are used again)
+    int round = 0;        ///< which round
+    int at = 0;           ///< which filter
+    int stage = 0;        ///< which step of it
+    QElapsedTimer roundClock;          ///< since the round began
+    QHash<QString, double> exposure;   ///< as found for each filter
+    QHash<QString, int> focus;
     QJsonArray results;
     QJsonObject current;
     Done done;
@@ -901,16 +910,30 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
     if (progress_.value("running").toString() == "sequence") return done(refused("a sequence is already running (stop it first)"));
     auto sq = std::make_shared<Sequence>();
     const QString spec = request.contains("filters") ? text(request["filters"]) : text(request["arg"]);
-    quint64 total = 0;
+    quint64 frameTotal = 0;
+    double secondTotal = 0;
     for (const QString& part : spec.split(',', Qt::SkipEmptyParts)) {
+        // so many frames ("R:3334"), or so long ("R:30s")
+        const QString amount = part.section(':', 1).trimmed();
         bool ok = false;
-        const quint64 frames = part.section(':', 1).toULongLong(&ok);
-        if (!ok || frames == 0 || part.section(':', 0, 0).trimmed().isEmpty())
-            return done(refused("sequence wants FILTER:FRAMES,... (L:10000,R:3334,G:3334,B:3334), not '" + part + "'"));
-        sq->filters.append({part.section(':', 0, 0).trimmed(), frames});
-        total += frames;
+        quint64 frames = 0;
+        double seconds = 0;
+        if (amount.endsWith('s', Qt::CaseInsensitive)) seconds = amount.chopped(1).toDouble(&ok), ok = ok && seconds > 0;
+        else frames = amount.toULongLong(&ok), ok = ok && frames > 0;
+        if (!ok || part.section(':', 0, 0).trimmed().isEmpty())
+            return done(refused("sequence wants FILTER:FRAMES,... (L:10000,R:3334,G:3334,B:3334; R:30s records for 30 seconds), not '" + part + "'"));
+        sq->filters.append({part.section(':', 0, 0).trimmed(), frames, seconds});
+        frameTotal += frames;
+        secondTotal += seconds;
     }
-    if (sq->filters.isEmpty()) return done(refused("sequence wants FILTER:FRAMES,... (L:10000,R:3334,G:3334,B:3334)"));
+    if (sq->filters.isEmpty()) return done(refused("sequence wants FILTER:FRAMES,... (L:10000,R:3334,G:3334,B:3334; R:30s records for 30 seconds)"));
+    sq->rounds = static_cast<int>(number(request, "rounds", 1));
+    if (sq->rounds < 1 || sq->rounds > 10000) return done(refused("rounds is how many times through the filters: 1 to 10000"));
+    sq->every = number(request, "every", 0);
+    if (sq->every < 0 || sq->every > 86400) return done(refused("every is the seconds from one round's start to the next's: 0 (one after the other) to 86400"));
+    const QString againSpec = request.contains("again") ? text(request["again"]).toLower() : QString("no");
+    if (!QStringList{"yes", "no", "1", "0", "true", "false"}.contains(againSpec)) return done(refused("again is yes (each round finds the exposure and the focus anew) or no"));
+    sq->again = againSpec == "yes" || againSpec == "1" || againSpec == "true";
     sq->level = number(request, "level", 0.8);
     if (sq->level != 0 && (sq->level <= 0.02 || sq->level >= 0.98)) return done(refused("level is between 0.02 and 0.98 of full scale (0: leave the exposure)"));
     const QString sweepSpec = request.contains("sweep") ? text(request["sweep"]) : QString("150/15/30");
@@ -931,6 +954,7 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
     if (!w_.filterWheel().ready() && sq->filters.size() > 1) return done(refused("no filter wheel, and more than one filter asked for"));
     if (w_.filterWheel().ready())
         for (const auto& f : sq->filters) {
+            if (f.name == "-") continue;   // (no filter asked for: the wheel stays where it is)
             bool isNumber = false;
             const int slot = f.name.toInt(&isNumber);
             if (w_.filterWheel().slotNamed(f.name) < 0 && !(isNumber && slot >= 1 && slot <= w_.filterWheel().slotCount()))
@@ -942,6 +966,8 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
         const QString roi = cam["roi"].toString().section('+', 0, 0);
         sq->centre = roi == cam["sensor"].toString() ? "off" : "roi";
     }
+    // (what is recorded by the clock is counted at the rate the camera runs at now)
+    const quint64 total = static_cast<quint64>(sq->rounds) * (frameTotal + static_cast<quint64>(std::ceil(secondTotal * status["fps"].toDouble())));
     const double needGB = static_cast<double>(total) * cam["frameBytes"].toDouble() / 1e9;
     const double freeGB = status["freeGB"].toDouble(), reserve = std::max(0.0, number(request, "reserve", 10));
     if (needGB + reserve > freeGB)
@@ -950,8 +976,10 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
                                 .arg(round1(needGB))
                                 .arg(round1(freeGB))
                                 .arg(round1(reserve))));
-    qInfo().noquote() << "sequence:" << spec << "· level" << sq->level << "· sweep" << (sq->sweepOn ? sweepSpec : QString("off")) << "· centre" << sq->centre
+    qInfo().noquote() << "sequence:" << spec << "·" << sq->rounds << "round(s)" << (sq->every > 0 ? QString("every %1 s").arg(sq->every) : QString())
+                      << "· level" << sq->level << "· sweep" << (sq->sweepOn ? sweepSpec : QString("off")) << "· centre" << sq->centre
                       << QString("· %1 GB of %2 free").arg(round1(needGB)).arg(round1(freeGB));
+    sq->roundClock.start();
     sq->done = [this, done](const QJsonObject& r) {
         setProgress({});
         done(r);
@@ -960,19 +988,53 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
 }
 
 void Automation::sequenceStep(const std::shared_ptr<Sequence>& sq) {
-    if (sq->at >= sq->filters.size()) return sq->done({{"ok", true}, {"filters", sq->results}});
+    if (sq->at >= sq->filters.size()) {
+        // a round is through: the next one, when its time has come
+        if (sq->round + 1 >= sq->rounds) return sq->done({{"ok", true}, {"filters", sq->results}, {"rounds", sq->rounds}});
+        ++sq->round, sq->at = 0, sq->stage = 0;
+        const qint64 wait = std::llround(sq->every * 1000) - sq->roundClock.elapsed();
+        if (wait > 0) {
+            setProgress(QJsonObject{{"running", "sequence"},
+                                    {"step", "wait"},
+                                    {"round", sq->round},
+                                    {"rounds", sq->rounds},
+                                    {"at", QDateTime::currentDateTime().addMSecs(wait).toString("HH:mm:ss")}});
+            const Op op = Op::begin(this, [this, sq](const QJsonObject& r) {
+                if (!r["ok"].toBool()) {   // stopped while it waited
+                    QJsonObject failed = r;
+                    failed["at"] = QString("waiting for round %1").arg(sq->round + 1);
+                    failed["filters"] = sq->results;
+                    return sq->done(failed);
+                }
+                sq->roundClock.restart();
+                sequenceStep(sq);
+            });
+            QTimer::singleShot(wait, op.ctx, [op] { op.finish({{"ok", true}}); });
+            return;
+        }
+        sq->roundClock.restart();
+    }
     const auto& f = sq->filters[sq->at];
     // filter, centre, expose, sweep, expose (focus sharpens the limb), centre, record
     static const char* const kStages[] = {"filter", "centre", "expose", "sweep", "expose", "centre", "record"};
     const int stage = sq->stage;
-    if (stage == 0) sq->current = QJsonObject{{"filter", f.name}};
+    if (stage == 0) {
+        sq->current = QJsonObject{{"filter", f.name}};
+        if (sq->rounds > 1) sq->current["round"] = sq->round + 1;
+    }
     if (stage >= 7) {
         sq->results.append(sq->current);
         ++sq->at, sq->stage = 0;
         return sequenceStep(sq);
     }
     const QString what = kStages[stage];
-    setProgress(QJsonObject{{"running", "sequence"}, {"filter", f.name}, {"step", what}, {"done", sq->at}, {"of", static_cast<int>(sq->filters.size())}});
+    setProgress(QJsonObject{{"running", "sequence"},
+                            {"filter", f.name},
+                            {"step", what},
+                            {"done", sq->at},
+                            {"of", static_cast<int>(sq->filters.size())},
+                            {"round", sq->round},
+                            {"rounds", sq->rounds}});
     auto next = [this, sq, what, name = f.name](const QJsonObject& r) {
         if (!r["ok"].toBool()) {
             QJsonObject failed = r;
@@ -981,19 +1043,31 @@ void Automation::sequenceStep(const std::shared_ptr<Sequence>& sq) {
             failed["filters"] = sq->results;
             return sq->done(failed);
         }
-        if (what == "expose") sq->current["exposure"] = r["value"], sq->current["peak"] = r["peak"];
-        if (what == "sweep") sq->current["focus"] = r["position"];
+        if (what == "expose" && r.contains("value")) sq->current["exposure"] = r["value"], sq->current["peak"] = r["peak"], sq->exposure[name] = r["value"].toDouble();
+        if (what == "sweep" && r.contains("position")) sq->current["focus"] = r["position"], sq->focus[name] = r["position"].toInt();
         if (what == "centre" && r.contains("dx")) sq->current["dx"] = r["dx"], sq->current["dy"] = r["dy"];
         if (what == "record") sq->current["recording"] = r["recording"];
         ++sq->stage;
         sequenceStep(sq);
     };
     const QJsonObject skipped{{"ok", true}};
-    if (what == "filter") return set("Filter", f.name, next);
+    // After the first round the exposure and the focus found for a filter are put back as they were found, which
+    // takes a moment where finding them takes a minute: a round every so many seconds can then be kept to.
+    const bool known = sq->round > 0 && !sq->again;
+    if (what == "filter") return f.name == "-" ? next(skipped) : set("Filter", f.name, next);
     if (what == "centre") return sq->centre == "off" ? next(skipped) : centre({{"by", sq->centre}}, next);
-    if (what == "expose") return sq->level == 0 ? next(skipped) : expose({{"level", sq->level}}, next);
-    if (what == "sweep") return sq->sweepOn ? sweep(sq->range, sq->step, sq->frames, next) : next(skipped);
-    record(f.frames, 0, next);
+    if (what == "expose") {
+        if (sq->level == 0) return next(skipped);
+        if (known && sq->exposure.contains(f.name))
+            return stage == 2 ? set("Exposure", QString::number(sq->exposure[f.name], 'f', 0), next) : next(skipped);
+        return expose({{"level", sq->level}}, next);
+    }
+    if (what == "sweep") {
+        if (!sq->sweepOn) return next(skipped);
+        if (known && sq->focus.contains(f.name)) return set("Focus", QString::number(sq->focus[f.name]), next);
+        return sweep(sq->range, sq->step, sq->frames, next);
+    }
+    record(f.frames, f.seconds, next);
 }
 
 // ================================================================ stopping
@@ -1040,14 +1114,19 @@ QString Automation::describe() const {
     if (what == "centre") return progress_.value("by").toString() == "mount" ? "Centring the target with the mount" : "Centring the frame on the target";
     if (what == "sequence") {
         const QString step = progress_.value("step").toString();
+        const int rounds = progress_.value("rounds").toInt(1), round = progress_.value("round").toInt();
+        if (step == "wait")
+            return QString("Sequence · round %1 of %2 starts at %3").arg(round + 1).arg(rounds).arg(progress_.value("at").toString());
         const QString doing = step == "filter"   ? "turning the wheel"
                               : step == "centre" ? "centring"
                               : step == "expose" ? "setting the exposure"
                               : step == "sweep"  ? "focusing"
                               : step == "record" ? "recording"
                                                  : step;
-        return QString("Sequence · %1 (%2 of %3) · %4")
-            .arg(progress_.value("filter").toString())
+        const QString filter = progress_.value("filter").toString();
+        return QString("Sequence · %1%2 (%3 of %4) · %5")
+            .arg(rounds > 1 ? QString("round %1 of %2 · ").arg(round + 1).arg(rounds) : QString())
+            .arg(filter == "-" ? QString("recording") : filter)
             .arg(progress_.value("done").toInt() + 1)
             .arg(progress_.value("of").toInt())
             .arg(doing);

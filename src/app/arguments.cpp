@@ -12,7 +12,7 @@ void addOptions(QCommandLineParser& args) {
     args.addOption({"out", "Recording folder.", "DIR"});
     args.addOption({"record", "Start recording as soon as the camera is connected."});
     args.addOption({"window", "Window size WIDTHxHEIGHT.", "WxH"});
-    args.addOption({"tab", "Open this tab: capture, focus, collimate, adc or livestack.", "NAME"});
+    args.addOption({"tab", "Open this tab: capture, focus, collimate, adc, livestack or sequence.", "NAME"});
     args.addOption({"pane", "Open this pane of the rail on the left: cameras, wheel, focuser, mount or options.", "NAME"});
     args.addOption({"focuser", "Connect the focuser: HOST:PORT or indi[:HOST:PORT] (an INDI server's), eaf or eaf:N (a ZWO EAF plugged into "
                     "this computer), myfp2:PORT (myFocuserPro2, Gemini EAF), moonlite:PORT, qfocuser:PORT (QHY Q-Focuser), sim "

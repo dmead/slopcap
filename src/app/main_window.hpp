@@ -8,7 +8,8 @@
 //   ADC        steps | live preview with the colour channels' offset | residual, guidance, what the air does
 //   Live stack (Binocular in the code: it began as two cameras on a binocular) the two cameras and the stack | the
 //              live stack of both, fused | the picture's controls
-//   Align, Sequence: in the design, not built yet (shown disabled)
+//   Sequence   the plan: filters, amounts, rounds | live preview | how the run is going (app/sequence_panel.hpp)
+//   Align: in the design, not built yet (shown disabled)
 #pragma once
 
 #include "analysis/disc.hpp"
@@ -84,6 +85,7 @@ class MountPane;
 class MountSection;
 class OptionsPane;
 class RawHistogramSection;
+class SequencePanel;
 class SessionPage;
 class SweepPanel;
 class TonightPage;
@@ -101,7 +103,7 @@ public:
     void toggleRecording();
     void stopCapture() { stopSession(); }
     void printSummary() const;                   ///< status to stdout (smoke tests)
-    void showTab(const QString& name);           ///< capture / focus / collimate / adc / livestack (or binocular)
+    void showTab(const QString& name);           ///< capture / focus / collimate / adc / livestack (or binocular) / sequence
     /// Open one of the rail's panes: cameras, wheel, focuser, mount or options; empty: close the open one.
     /// mount:settings and mount:log open the Mount pane at that part.
     void showPane(const QString& name);
@@ -364,6 +366,7 @@ private:
     CollimationPanel* collim_ = nullptr;
     AdcPanel* adc_ = nullptr;
     BinocularPanel* bino_ = nullptr;
+    SequencePanel* sequence_ = nullptr;
     TipsWindow* tips_ = nullptr;                ///< made when first shown
     LiveInset* liveInset_ = nullptr;            ///< Focus tab: the camera, while the chart has the middle
     FocusCurveInset* curveInset_ = nullptr;     ///< the other tabs: the sweep's curves over a corner of the preview

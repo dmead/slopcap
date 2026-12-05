@@ -19,6 +19,7 @@
 #include "app/mount_pane.hpp"
 #include "app/mount_section.hpp"
 #include "app/raw_histogram.hpp"
+#include "app/sequence_panel.hpp"
 #include "app/session_page.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
@@ -201,6 +202,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     focus_ = new FocusController(this);
     mount_ = new devices::Mount(focus_->indi(), this);   // same INDI server as the focuser
     wheel_ = new devices::FilterWheel(this);
+    automation_ = new Automation(*this, this);   // (asked nothing until the window is built)
     logDevices();
     preview_ = new preview::PreviewWidget;
     collim_ = new CollimationPanel(preview_, this);
@@ -239,6 +241,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     left_->addWidget(sideColumn(collim_->left(), 260, 300));      // Collimate
     left_->addWidget(sideColumn(adc_->left(), 260, 300));         // ADC
     left_->addWidget(sideColumn(bino_->left(), 260, 300));        // Binocular
+    left_->addWidget(sideColumn(new QWidget, 260, 300));          // Align: not built yet (its entry is disabled)
+    sequence_ = new SequencePanel(*this, this);                   // (it asks the window's status: after the Capture column is there)
+    left_->addWidget(sideColumn(sequence_->left(), 300, 340));    // Sequence
     centre_->addWidget(buildPreviewPage());
     centre_->addWidget(chartPanel_);
     {   // Binocular: the stacked picture where the live preview is, with the same margins
@@ -257,6 +262,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     right_->addWidget(sideColumn(withFocuser(collim_->right()), 280, 320));
     right_->addWidget(sideColumn(withFocuser(adc_->right()), 280, 320));
     right_->addWidget(sideColumn(bino_->right(), 280, 320));
+    right_->addWidget(sideColumn(new QWidget, 280, 320));         // Align
+    right_->addWidget(sideColumn(withFocuser(sequence_->right()), 280, 320));
     for (auto* s : {left_, right_}) s->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     h->addWidget(rail_);
     h->addWidget(rail_->panes(), 1);
@@ -267,7 +274,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     footer_ = buildFooter();
     v->addWidget(footer_);
     setCentralWidget(root);
-    automation_ = new Automation(*this, this);
     connect(automation_, &Automation::changed, this, &MainWindow::showAutomation);
     connect(automation_, &Automation::holdChanged, this, &MainWindow::showHold);
     connect(automation_, &Automation::followChanged, this, [this] { mountSection_->setFollowing(automation_->following()); });
@@ -538,7 +544,7 @@ void MainWindow::buildRail() {
     rail_->addGroup("Image");
     tab(Capture, "Capture", "The live picture, the camera's settings and recording");
     tab(Binocular, "Live stack", "A live stack of the camera's frames, and one picture from two cameras on two telescopes side by side");
-    tab(Sequence, "Sequence", "Timed WinJUPOS sets: designed, not built yet")->setEnabled(false);
+    tab(Sequence, "Sequence", "A recording per filter, and the whole list round after round: timed colour sets, a time-lapse");
     sessionPage_ = new SessionPage;
     rail_->addGroup("Review");
     rail_->addPane("session", "Session", page(sessionPage_, false), false);   // (its list scrolls by itself)
@@ -1414,7 +1420,7 @@ QWidget* MainWindow::buildPreviewPage() {
 // ================================================================ modes
 
 void MainWindow::setMode(Mode m) {
-    if (m >= Align) return;
+    if (m == Align) return;   // (designed, not built yet)
     mode_ = m;
     if (!rail_ || rail_->open().isEmpty()) modes_->button(m)->setChecked(true);   // (a rail page showing: its entry is the one lit)
     left_->setCurrentIndex(m);
@@ -1428,6 +1434,7 @@ void MainWindow::setMode(Mode m) {
     if (m != Collimate) collim_->setAnalysing(false);
     adc_->setActive(m == Adc);
     bino_->setActive(m == Binocular);
+    sequence_->setActive(m == Sequence);
     updateFocusMode();
     updateStats();
 }
@@ -1440,6 +1447,7 @@ void MainWindow::showTab(const QString& name) {
         collim_->setAnalysing(true);
     } else if (name.compare("adc", Qt::CaseInsensitive) == 0) setMode(Adc);
     else if (QStringList{"binocular", "livestack", "stack"}.contains(QString(name).remove(' ').remove('-').toLower())) setMode(Binocular);
+    else if (name.compare("sequence", Qt::CaseInsensitive) == 0) setMode(Sequence);
     else setMode(Capture);
 }
 
@@ -2376,6 +2384,7 @@ void MainWindow::updateStats() {
                          : mode_ == Collimate ? "Defocused-star collimation"
                          : mode_ == Adc       ? "Atmospheric dispersion: line up red and blue"
                          : mode_ == Binocular ? "Live stack · two cameras, one picture"
+                         : mode_ == Sequence  ? "Sequence · a recording per filter, round after round"
                                               : "");
     if (mode_ == Adc) updateAdcContext();
     updateRemoteUi();
