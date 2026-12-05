@@ -81,6 +81,10 @@ public:
     void startMove(Direction d);
     void stopMove();
     void goTo(double raHours, double decDegrees);   ///< slew there (JNow), then track
+    /// "You are pointing here" (JNow): what a goto lands on from then on. For a mount that has just had something
+    /// centred in the camera whose place is known.
+    void sync(double raHours, double decDegrees);
+    bool canSync() const;                  ///< (every built-in driver; INDI's where the driver has it)
     void abort();                          ///< stop every motion (slews, moves)
     void park();
     void unpark();

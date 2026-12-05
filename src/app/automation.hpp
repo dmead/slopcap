@@ -5,6 +5,9 @@
 //   centre    the target's disc in the middle of the frame, by moving the frame on the sensor or the mount under it
 //             ("auto": the frame where it can move, the mount under a frame that is the whole sensor)
 //   sequence  filter by filter: turn the wheel, centre, expose, focus, expose, centre, record so many frames
+//   goto      the mount to a body by its name (or to a place), refused below the horizon; sync: "you point at this
+//             body now"; track: tracking on and off, the mount's rates, and a body's own motion against the stars
+//             followed with the mount's rate offsets, kept up to date while it goes on
 //   hold      the target kept in the middle from then on: looked at every couple of seconds and brought back when it
 //             has drifted off, by the frame moved on the sensor (between recordings) or by the mount's guide pulses
 //             (during them too). Not one of the things that end: it goes on beside the others until it is turned
@@ -24,6 +27,8 @@
 
 #include <functional>
 #include <memory>
+
+class QTimer;
 
 namespace slopcap::app {
 
@@ -60,6 +65,18 @@ public:
     /// smaller side, 8 at least), period (seconds between looks: 2). Answered at once, or, where the mount's way
     /// with the picture has to be learnt first, after it has centred the target once.
     void hold(const QJsonObject& request, const Done& done);
+    /// request: arg, a body's name as the sky list has them ("Jupiter"; app/sky.hpp), or ra= (hours) and dec=
+    /// (degrees) of date. Refused while parked, below the horizon where the site is known, and for the Sun unless
+    /// sun=yes says a solar filter is on. Answered when the slew has ended; the tracking rate is then the body's kind
+    /// where the mount has it (lunar for the Moon, solar for the Sun, sidereal for the rest).
+    void goTo(const QJsonObject& request, const Done& done);
+    /// request: arg, a body's name: "the mount points at it now" (it was just centred in the camera).
+    void sync(const QJsonObject& request, const Done& done);
+    /// request: arg "on" or "off", one of the mount's rates ("sidereal", "lunar", "solar", "king"), or "target": the own
+    /// motion against the stars of body= (else the body last gone to or synced on) followed with the mount's rate
+    /// offsets, sent again every half minute. None: how it is tracking.
+    void track(const QJsonObject& request, const Done& done);
+    QString following() const;       ///< the body whose own motion the mount follows ("" none)
     bool holding() const;
     QJsonObject holdState() const;   ///< {} while off: else by, state, dx, dy, corrections
     QString describeHold() const;    ///< ... in words, for the window ("" while off)
@@ -73,6 +90,7 @@ public:
 signals:
     void changed();                 ///< what is running changed: it began, a sequence went a step on, it ended
     void holdChanged();             ///< the hold was turned on or off, or has something else to say
+    void followChanged();           ///< the mount began or stopped following a body's own motion
 
 private:
     friend struct AutomationOp;
@@ -82,6 +100,8 @@ private:
     };
     struct MountCentre;   ///< one centring by the mount, as it goes
     struct Hold;          ///< the hold, while it is on
+    void followNow();     ///< the followed body's rates, to the mount
+    void followOff();
     void holdOff(const QString& why);
     void holdLook();                                             ///< one look, and what it calls for
     void holdEnd(const QString& state);                          ///< a look is over
@@ -109,6 +129,9 @@ private:
     Calibration calibration_;
     QJsonObject progress_;
     std::unique_ptr<Hold> hold_;
+    QString followBody_;             ///< the body whose motion the mount follows ("" none)
+    QString lastBody_;               ///< the body last gone to or synced on
+    QTimer* followTimer_ = nullptr;
 };
 
 }  // namespace slopcap::app

@@ -353,8 +353,21 @@ The **Mount** panel on the right shows where the telescope points and what it's 
 the mount. **N**, **E**, **W** and **S** nudge it: with **Speed** on *Guide pulse*, each tap sends a guide pulse of
 the chosen length to bring the planet back into the ROI; with one of the mount's own speeds picked, it moves while
 you hold the button. **Stop** halts every motion. What only some mounts have shows only on those: **Park** (it asks
-first), **Unpark**, **Start tracking**, and **Tracking rate** with the rates that mount has (lunar for the Moon, solar
-for the Sun).
+first), **Unpark**, **Start tracking** and **Stop tracking**, and **Tracking rate** with the rates that mount has
+(lunar for the Moon, solar for the Sun).
+
+**Going to a body.** Under the tracking rate, a box lists the Moon and the planets with how high each stands now
+(with the site entered in Options; one below the horizon is listed but can't be picked). Pick one and press **Go
+to**: the mount slews there and tracks, at the lunar rate for the Moon where it has one. The strip under the header
+says where it is going, and its **Stop** halts the slew. How close it lands depends on the mount's own alignment and
+on its clock and site. When the body is in the camera and centred, **Sync** tells the mount that it points at it
+now (it asks first), and the next gotos land truer.
+
+**A body's own motion.** The planets and the Moon move against the stars, the Moon by half a degree an hour. On a
+mount that can track a little faster or slower than a rate (OnStepX), the tracking rate's list has **The body's own
+motion**: the mount then follows the body picked in the box, and SlopCap keeps its rates up to date every half
+minute. Picking one of the mount's own rates ends it. With **Hold** (section 2) on top, what is left of the drift
+is taken out by looking at the picture.
 
 **Mount** in the rail has the rest, in three columns across its page: the connection (which mount, Connect at start,
 Connect and Disconnect), the mount's own settings where SlopCap can change them (OnStep), and the log (every command
@@ -489,6 +502,9 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, and `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor |
 | `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8) | `value`, `peak`, `clipped` |
 | `centre` · `centre by=mount` · `centre by=auto` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses (auto: the frame where it can move, else the mount) | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
+| `goto NAME` · `goto ra=HOURS dec=DEGREES` | sends the mount to a body (Moon, Mars, Jupiter, Saturn, Uranus, Neptune) or a place of date, and answers when it is there. Refused below the horizon (with the site set), and while parked | `to`, `ra`, `dec`, `altitude`, `seconds` |
+| `sync NAME` | tells the mount that it points at that body now | `body`, `ra`, `dec` |
+| `track on` · `off` · `sidereal` · `lunar` · `solar` · `target [body=NAME]` | tracking on and off, the mount's rates, or a body's own motion followed (where the mount can); alone, says how it tracks | `tracking`, `rate`, `following` |
 | `hold on` · `hold off` · `hold` | keeps the target in the middle from now on (`by=auto`, `roi` or `mount`; `tolerance=` pixels; `period=` seconds between looks); alone, says how it is doing. Answered at once, or after the mount has centred the target once to learn its pulses | `holding`, `by`, `state`, `dx`, `dy`, `corrections` |
 | `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
 | `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved). A hold stays on | |

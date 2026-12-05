@@ -46,6 +46,11 @@ void SimMount::advance() {
                          : s_.rate == TrackRate::King  ? 1.0 - 15.0369 / 15.041067
                                                        : 0.0;
     s_.ra += drift * kSiderealHoursPerSecond * dt;
+    // tracking faster than its rate: further west on the sky as time goes (RA falls), and in Dec as asked
+    if (s_.tracking && !s_.parked && !s_.slewing) {
+        s_.ra -= s_.raOffset / 3600.0 / 15.0 * dt;
+        s_.dec = std::clamp(s_.dec + s_.decOffset / 3600.0 * dt, -90.0, 90.0);
+    }
     if (s_.slewing) {
         const double step = slewRate * dt;
         const double dRa = raStep(s_.ra, targetRa_) * 15.0, dDec = targetDec_ - s_.dec;
@@ -124,6 +129,12 @@ void SimMount::setTrackRate(TrackRate r) {
     s_.rate = r;
 }
 
+void SimMount::setRateOffsets(double raArcsecPerSec, double decArcsecPerSec) {
+    std::lock_guard lock(m_);
+    advance();
+    s_.raOffset = raArcsecPerSec, s_.decOffset = decArcsecPerSec;
+}
+
 void SimMount::park() {
     std::lock_guard lock(m_);
     advance();
@@ -155,7 +166,7 @@ MountInfo SimDriver::connect() {
     info.backend = "sim";
     info.model = "Simulator";
     info.rates = {"Guide", "Centre", "Find", "Max"};
-    info.caps.pulse = info.caps.park = info.caps.unpark = info.caps.tracking = true;
+    info.caps.pulse = info.caps.park = info.caps.unpark = info.caps.tracking = info.caps.rateOffsets = true;
     info.trackRates = {TrackRate::Sidereal, TrackRate::Lunar, TrackRate::Solar, TrackRate::King};
     return info;
 }

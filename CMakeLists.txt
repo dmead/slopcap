@@ -354,7 +354,7 @@ if(SLOPCAP_BUILD_GUI)
       src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
       src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_box.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
-      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp)
+      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)
     target_link_libraries(slopcap_app PUBLIC slopcap_gui slopcap_net PRIVATE slopcap_warnings)
     # qt_add_executable: with a static Qt it also links the platform plugin (qwindows) into the exe

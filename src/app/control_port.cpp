@@ -51,6 +51,12 @@ const char* const kUsage =
     "  measure [frames=N]            the frame's levels (peak, clipped, background: 0 to 1) and the target's disc\n"
     "  expose [LEVEL]                set the exposure so that the brightest part is at LEVEL of full scale (0.8)\n"
     "  centre [by=roi|mount|auto]    the disc to the middle: the frame moved on the sensor, or the mount by guide pulses\n"
+    "  goto NAME | goto ra=HOURS dec=DEGREES\n"
+    "                                the mount to a body (Moon, Jupiter, ...) or a place of date; answered when it\n"
+    "                                is there. Refused below the horizon (with the site in Options)\n"
+    "  sync NAME                     the mount points at this body now (it was just centred)\n"
+    "  track on|off|sidereal|lunar|solar|target [body=NAME]\n"
+    "                                tracking; target: the body's own motion followed, where the mount can\n"
     "  hold on|off [by=auto|roi|mount] [tolerance=PX] [period=2]\n"
     "                                keep the target in the middle from now on: the frame follows it between\n"
     "                                recordings, the mount is nudged during them (hold alone: how it is doing)\n"
@@ -199,6 +205,9 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
     if (cmd == "expose") return auto_.expose(request, done);
     if (cmd == "centre" || cmd == "center") return auto_.centre(request, done);
     if (cmd == "hold") return auto_.hold(request, done);
+    if (cmd == "goto") return auto_.goTo(request, done);
+    if (cmd == "sync") return auto_.sync(request, done);
+    if (cmd == "track") return auto_.track(request, done);
     if (cmd == "sequence") return auto_.sequence(request, done);
     if (cmd == "stop") {
         auto_.stop();
@@ -227,7 +236,7 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
         QTimer::singleShot(50, &w_, [this] { w_.quitSafely(); });
         return;
     }
-    done(refused("no command '" + cmd + "' (status, set, filter, focus, sweep, roi, bits, record, measure, expose, centre, hold, sequence, stop, limit, "
+    done(refused("no command '" + cmd + "' (status, set, filter, focus, sweep, roi, bits, record, measure, expose, centre, hold, goto, sync, track, sequence, stop, limit, "
                                          "target, slots, out, wait, snapshot, quit)"));
 }
 

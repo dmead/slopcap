@@ -21,6 +21,7 @@ public:
         bool tracking = true, slewing = false, parked = false, pulsing = false;
         TrackRate rate = TrackRate::Sidereal;
         PierSide pier = PierSide::Unknown;
+        double raOffset = 0, decOffset = 0;   ///< arcsec per second faster than the rate, as setRateOffsets() takes them
     };
     State state();   ///< as of now
 
@@ -31,6 +32,7 @@ public:
     void pulse(Dir d, int ms);          ///< at guideRate
     void setTracking(bool on);
     void setTrackRate(TrackRate r);
+    void setRateOffsets(double raArcsecPerSec, double decArcsecPerSec);
     void park();                        ///< slews to the pole, then stops tracking
     void unpark();
     void sync(double ra, double dec);
@@ -64,6 +66,7 @@ public:
     void pulse(Dir d, int ms) override { m_->pulse(d, ms); }
     void setTracking(bool on) override { m_->setTracking(on); }
     void setTrackRate(TrackRate r) override { m_->setTrackRate(r); }
+    void setRateOffsets(double ra, double dec) override { m_->setRateOffsets(ra, dec); }
     void park() override { m_->park(); }
     void unpark() override { m_->unpark(); }
     void sync(double ra, double dec) override { m_->sync(ra, dec); }

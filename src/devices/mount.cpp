@@ -386,6 +386,32 @@ void Mount::goTo(double raHours, double decDegrees) {
     client_.sendNumbers(device_, kCoords, {{"RA", raHours}, {"DEC", decDegrees}});
 }
 
+void Mount::sync(double raHours, double decDegrees) {
+    if (!ready()) {
+        emit failed("no mount");
+        return;
+    }
+    qInfo().noquote() << "mount: sync to RA" << raHours << "h Dec" << decDegrees;
+    if (worker_) {
+        worker_->sync(raHours, decDegrees);
+        return;
+    }
+    if (!canSync()) {
+        emit failed("this mount's INDI driver has no sync");
+        return;
+    }
+    // INDI: what the coordinates sent next mean is a switch; back to "go there and track" afterwards
+    client_.sendSwitch(device_, "ON_COORD_SET", "SYNC");
+    client_.sendNumbers(device_, kCoords, {{"RA", raHours}, {"DEC", decDegrees}});
+    client_.sendSwitch(device_, "ON_COORD_SET", "TRACK");
+}
+
+bool Mount::canSync() const {
+    if (worker_) return ready();
+    const auto* p = ready() ? client_.property(device_, "ON_COORD_SET") : nullptr;
+    return p && p->elements.count("SYNC") > 0;
+}
+
 void Mount::abort() {
     qInfo() << "mount: abort";
     if (worker_) worker_->abort();

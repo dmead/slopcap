@@ -4,7 +4,10 @@
 #include "app/automation.hpp"
 #include "app/control_port.hpp"
 #include "app/focus_controller.hpp"
+#include "app/mount_section.hpp"
 #include "app_harness.hpp"
+#include "analysis/ephemeris.hpp"
+#include "app/sky.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/focuser.hpp"
 #include "devices/mount.hpp"
@@ -713,6 +716,142 @@ TEST_CASE("hold: the target kept in the middle, by the frame and by the mount", 
     REQUIRE(w.setNamed("Record", "0").isEmpty());
     CHECK(hold({{"arg", "off"}})["ok"].toBool());
     CHECK_FALSE(a.holding());
+    CHECK(Modals::get().takeUnexpected().isEmpty());
+}
+
+TEST_CASE("mount: to a body by its name, told where it points, following its own motion", "[app][automation][mountgoto]") {
+    clearSettings();
+    {   // the site: almost the north pole, where a body stands as high as its declination
+        QSettings st;
+        st.setValue("site/latitude", 89.9);
+        st.setValue("site/longitude", 0.0);
+    }
+    auto sim = std::make_shared<mounts::SimMount>();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.resize(1600, 1000);
+    w.show();
+    auto& a = w.automation();
+    auto go = [&](const QJsonObject& request, int ms = 60000) { return answer([&](const auto& done) { a.goTo(request, done); }, ms); };
+    auto track = [&](const QJsonObject& request) { return answer([&](const auto& done) { a.track(request, done); }); };
+    CHECK(go({{"arg", "Jupiter"}})["error"].toString() == "no mount");
+    p.mount->setSpec("sim");
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sim); });
+    REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
+    const double jd = analysis::julianDate(std::chrono::system_clock::now());
+    // a body that is up at the pole now (one with a northern declination: there is always one among the six)
+    QString up;
+    for (const QString& name : sky::bodies())
+        if (const auto at = sky::place(name, jd, 89.9, 0.0); at && *at->altitude > 3 && name != "Moon") up = name;
+    REQUIRE_FALSE(up.isEmpty());
+    const auto there = *sky::place(up, jd, 89.9, 0.0);
+    auto near = [&](double ra, double dec, double within) { return analysis::separationDeg(p.mount->ra(), p.mount->dec(), ra, dec) < within; };
+
+    // ---- what it refuses
+    CHECK(go({{"arg", "Pluto"}})["error"].toString().startsWith("no body 'Pluto' (Moon, Mars, Jupiter"));
+    CHECK(go({})["error"].toString().startsWith("goto NAME"));
+    CHECK(go({{"ra", 30}, {"dec", 10}})["error"].toString().startsWith("goto wants ra= in hours"));
+    CHECK(go({{"ra", 3.0}, {"dec", -45.0}})["error"].toString().contains("degrees below the horizon"));
+    p.mount->park();
+    REQUIRE(waitFor([&] { return p.mount->parked() == true; }, 30000));
+    CHECK(go({{"arg", up}})["error"].toString() == "the mount is parked: unpark it first");
+    p.mount->unpark();
+    REQUIRE(waitFor([&] { return p.mount->parked() == false; }, 5000));
+
+    // ---- to a body: the strip says where to, and it is answered when the mount is there
+    QJsonObject r;
+    a.goTo({{"arg", up.toLower()}}, [&](const QJsonObject& reply) { r = reply; });
+    CHECK(a.busy());
+    CHECK(labelWith(w.findChild<QFrame*>("autoBar"), "Going to " + up));
+    REQUIRE(waitFor([&] { return !r.isEmpty(); }, 60000));
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["to"].toString() == up);
+    CHECK(r["altitude"].toDouble() > 3);
+    CHECK(near(there.ra, there.dec, 0.05));
+    CHECK(p.mount->trackRate() == mounts::TrackRate::Sidereal);
+    // ... and to a place
+    r = go({{"ra", 5.5}, {"dec", 40.0}});
+    REQUIRE(r["ok"].toBool());
+    CHECK(near(5.5, 40.0, 0.05));
+    CHECK(r["to"].toString().startsWith("RA 05h 30m 00s"));
+
+    // ---- sync: the mount is told that it points at the body
+    r = answer([&](const auto& done) { a.sync({{"arg", "Pluto"}}, done); });
+    CHECK(r["error"].toString().startsWith("sync NAME"));
+    r = answer([&](const auto& done) { a.sync({{"arg", up}}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["body"].toString() == up);
+    CHECK(waitFor([&] { return near(there.ra, there.dec, 0.05); }, 5000));
+
+    // ---- tracking: off and on, the mount's rates, and the body's own motion followed
+    CHECK(track({})["tracking"].toBool());
+    CHECK(track({{"arg", "off"}})["ok"].toBool());
+    CHECK(waitFor([&] { return p.mount->tracking() == false; }, 5000));
+    CHECK(track({{"arg", "on"}})["ok"].toBool());
+    CHECK(waitFor([&] { return p.mount->tracking() == true; }, 5000));
+    CHECK(track({{"arg", "lunar"}})["rate"].toString() == "lunar");
+    CHECK(waitFor([&] { return p.mount->trackRate() == mounts::TrackRate::Lunar; }, 5000));
+    CHECK(track({{"arg", "sideways"}})["error"].toString().startsWith("track on, off, target, or one of this mount's rates: sidereal, lunar"));
+    r = track({{"arg", "target"}});   // (the body last gone to or synced on)
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["following"].toString() == up);
+    CHECK(a.following() == up);
+    CHECK(waitFor([&] { return p.mount->trackRate() == mounts::TrackRate::Sidereal; }, 5000));   // on top of the stars' rate
+    // the mount tracks faster by minus the body's eastward motion, and by its motion in declination
+    REQUIRE(waitFor([&] { return sim->state().raOffset != 0 || sim->state().decOffset != 0; }, 5000));
+    CHECK(sim->state().raOffset == Approx(-there.raRate).margin(0.002));
+    CHECK(sim->state().decOffset == Approx(there.decRate).margin(0.002));
+    CHECK(w.status()["mount"].toObject()["following"].toString() == up);
+    auto* rate = named<QComboBox>(p.mountSection, "Tracking rate");
+    REQUIRE(rate);
+    CHECK(waitFor([&] { return rate->currentText() == "The body's own motion"; }, 3000));
+    // one of the mount's rates picked in the panel: the following ends
+    REQUIRE(pick(rate, "Sidereal"));
+    CHECK(a.following().isEmpty());
+    CHECK(waitFor([&] { return sim->state().raOffset == 0 && sim->state().decOffset == 0; }, 5000));
+    CHECK_FALSE(w.status()["mount"].toObject().contains("following"));
+
+    // ---- the panel: the bodies with how high they stand, Go to, Sync, Stop and Start tracking
+    auto* bodies = named<QComboBox>(p.mountSection, "Go to body");
+    REQUIRE(bodies);
+    CHECK(bodies->count() == sky::bodies().size());
+    CHECK(bodies->currentIndex() == -1);
+    CHECK_FALSE(bodies->isEditable());
+    CHECK(bodies->itemText(bodies->findData(up)).startsWith(up + " · "));
+    CHECK(bodies->itemText(bodies->findData(up)).endsWith("° up"));
+    button(p.mountSection, "Go to")->click();   // nothing picked: it says so
+    CHECK(p.fMessage->text() == "Mount: pick a body to go to first");
+    r = go({{"ra", 1.0}, {"dec", 60.0}});
+    REQUIRE(r["ok"].toBool());
+    REQUIRE(pick(bodies, up));
+    button(p.mountSection, "Go to")->click();
+    REQUIRE(waitFor([&] { return !a.busy() && near(there.ra, there.dec, 0.05); }, 60000));
+    CHECK(p.fMessage->text() == "The mount is at " + up);
+    r = go({{"ra", 1.0}, {"dec", 60.0}});
+    REQUIRE(r["ok"].toBool());
+    button(p.mountSection, "Sync")->click();
+    CHECK(waitFor([&] { return near(there.ra, there.dec, 0.05); }, 5000));
+    auto* stopTracking = button(p.mountSection, "Stop tracking");
+    auto* startTracking = button(p.mountSection, "Start tracking");
+    REQUIRE(stopTracking);
+    REQUIRE(waitFor([&] { return stopTracking->isVisible(); }, 3000));
+    CHECK_FALSE(startTracking->isVisible());
+    stopTracking->click();
+    REQUIRE(waitFor([&] { return p.mount->tracking() == false && startTracking->isVisible(); }, 5000));
+    CHECK_FALSE(stopTracking->isVisible());
+    startTracking->click();
+    REQUIRE(waitFor([&] { return p.mount->tracking() == true; }, 5000));
+
+    // ---- Stop in the middle of a goto: the mount stops where it is
+    sim->slewRate = 0.5;
+    QJsonObject stopped;
+    a.goTo({{"ra", 13.0}, {"dec", 30.0}}, [&](const QJsonObject& reply) { stopped = reply; });
+    REQUIRE(waitFor([&] { return p.mount->slewing(); }, 10000));
+    a.stop();
+    CHECK(stopped["error"].toString() == "stopped");
+    CHECK(waitFor([&] { return !p.mount->slewing(); }, 5000));
+    CHECK_FALSE(near(13.0, 30.0, 5));
     CHECK(Modals::get().takeUnexpected().isEmpty());
 }
 

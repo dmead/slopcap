@@ -22,6 +22,8 @@ namespace slopcap::app {
 
 namespace {
 
+constexpr int kOwnRate = -1;   ///< the rate box's line for a body's own motion (no rate of the mount's)
+
 using Direction = devices::Mount::Direction;
 
 // 44 × 44 pad buttons. The size goes in the style sheet: a widget style sheet re-applies the theme's min-height and
@@ -78,8 +80,11 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
     park_ = theme::button("Park");
     park_->setToolTip("Slew to the park position and stop tracking (asks first)");
     track_ = theme::button("Start tracking");
+    stopTrack_ = theme::button("Stop tracking");
+    stopTrack_->setToolTip("The mount stands still and the sky goes by (to let a target drift across, or before closing up)");
     fixes->addWidget(unpark_);
     fixes->addWidget(track_);
+    fixes->addWidget(stopTrack_);
     fixes->addStretch(1);
     fixes->addWidget(park_);
     on->addLayout(fixes);
@@ -93,15 +98,52 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
     trackRate_->setToolTip("Lunar for the Moon, solar for the Sun; sidereal for planets and stars");
     tr->addWidget(trackRate_);
     on->addWidget(trackRow_);
+    // where to: a body picked from the list, and the mount sent there, or told that it is there
+    goRow_ = new QWidget;
+    auto* go = new QHBoxLayout(goRow_);
+    go->setContentsMargins(0, 4, 0, 0);
+    go->setSpacing(6);
+    goBody_ = new QComboBox;
+    goBody_->setPlaceholderText("Pick a body");
+    // (as wide as the column leaves it: its longest line, "below the horizon", must not widen the panel)
+    goBody_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    goBody_->setMinimumContentsLength(8);
+    goBody_->setAccessibleName("Go to body");
+    goBody_->setToolTip("The Moon and the planets, with how high each stands now (the site is in Options). One below the horizon "
+                        "can't be picked");
+    goBody_->setCurrentIndex(-1);
+    goTo_ = theme::button("Go to");
+    goTo_->setToolTip("Slew the mount to the body picked, and track it");
+    sync_ = theme::button("Sync");
+    sync_->setToolTip("Tell the mount that it points at the body picked now: with it centred in the camera. Its gotos land on "
+                      "what it is told here (asks first)");
+    go->addWidget(goBody_, 1);
+    go->addWidget(goTo_);
+    go->addWidget(sync_);
+    on->addWidget(goRow_);
     v->addWidget(online_);
+    connect(goTo_, &QPushButton::clicked, this, [this] {
+        if (!body().isEmpty()) emit goToRequested(body());
+        else emit message("Mount: pick a body to go to first");
+    });
+    connect(sync_, &QPushButton::clicked, this, [this] {
+        if (!body().isEmpty()) emit syncRequested(body());
+        else emit message("Mount: pick the body the mount points at first");
+    });
+    connect(stopTrack_, &QPushButton::clicked, this, [this] { mount_.setTracking(false); });
     connect(unpark_, &QPushButton::clicked, this, [this] { mount_.unpark(); });
     connect(park_, &QPushButton::clicked, this, [this] {
         if (QMessageBox::question(this, "Mount", "Park the mount?\n\nIt slews to its park position and stops tracking.") == QMessageBox::Yes)
             mount_.park();
     });
     connect(track_, &QPushButton::clicked, this, [this] { mount_.setTracking(true); });
-    connect(trackRate_, &QComboBox::activated, this,
-            [this](int i) { mount_.setTrackRate(static_cast<mounts::TrackRate>(trackRate_->itemData(i).toInt())); });
+    connect(trackRate_, &QComboBox::activated, this, [this](int i) {
+        const int rate = trackRate_->itemData(i).toInt();
+        if (rate == kOwnRate) return emit followRequested(body());   // (the window: it knows how the body moves)
+        // a body was being followed: the window ends that, and sets the rate
+        if (!following_.isEmpty()) return emit rateRequested(QString(mounts::trackRateName(static_cast<mounts::TrackRate>(rate))).toLower());
+        mount_.setTrackRate(static_cast<mounts::TrackRate>(rate));
+    });
 
     // The pad, laid out as seen on the sky: north up, east left.
     pad_ = new QWidget;
@@ -211,6 +253,25 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
 
 int MountSection::pulseMs() const { return pulse_->currentData().toInt(); }
 
+void MountSection::setBodies(const QList<Body>& bodies) {
+    const QString was = body();
+    const QSignalBlocker block(goBody_);
+    goBody_->clear();
+    for (const auto& b : bodies) {
+        goBody_->addItem(b.text, b.name);
+        // (listed, not to be picked: below the horizon)
+        goBody_->setItemData(goBody_->count() - 1, b.up ? QVariant(Qt::ItemIsSelectable | Qt::ItemIsEnabled) : QVariant(0), Qt::UserRole - 1);
+    }
+    goBody_->setCurrentIndex(was.isEmpty() ? -1 : goBody_->findData(was));
+}
+
+QString MountSection::body() const { return goBody_->currentIndex() < 0 ? QString() : goBody_->currentData().toString(); }
+
+void MountSection::setFollowing(const QString& body) {
+    following_ = body;
+    refresh();
+}
+
 void MountSection::clearError() {
     lastError_->setVisible(false);
     log_->setVisible(false);
@@ -294,21 +355,32 @@ void MountSection::refresh() {
     park_->setVisible(caps.park && parked != true);
     park_->setEnabled(!mount_.slewing());
     track_->setVisible(caps.tracking && parked != true && tracking == false);
-    if (const auto rates = mount_.trackRates(); rates != trackRates_) {
+    stopTrack_->setVisible(caps.tracking && parked != true && tracking == true && !mount_.slewing());
+    goTo_->setEnabled(parked != true && !mount_.slewing());
+    sync_->setVisible(mount_.canSync());
+    sync_->setEnabled(!mount_.slewing());
+    if (const auto rates = mount_.trackRates(); rates != trackRates_ || mount_.canTrackOwnRate() != ownRate_) {
         const QSignalBlocker block(trackRate_);
         trackRates_ = rates;
+        ownRate_ = mount_.canTrackOwnRate();
         trackRate_->clear();
         for (const auto r : trackRates_) {
             QString name = mounts::trackRateName(r);
             name[0] = name[0].toUpper();
             trackRate_->addItem(name, static_cast<int>(r));
         }
+        // a mount that can track a little faster or slower than a rate: the body's own motion against the stars
+        if (ownRate_) trackRate_->addItem("The body's own motion", kOwnRate);
     }
-    trackRow_->setVisible(trackRates_.size() > 1);
-    if (const int at = trackRate_->findData(static_cast<int>(mount_.trackRate())); at >= 0 && at != trackRate_->currentIndex()) {
+    trackRow_->setVisible(trackRates_.size() > 1 || ownRate_);
+    const int shown = !following_.isEmpty() && ownRate_ ? kOwnRate : static_cast<int>(mount_.trackRate());
+    if (const int at = trackRate_->findData(shown); at >= 0 && at != trackRate_->currentIndex()) {
         const QSignalBlocker block(trackRate_);
         trackRate_->setCurrentIndex(at);
     }
+    trackRate_->setToolTip(following_.isEmpty() ? QString("Lunar for the Moon, solar for the Sun; sidereal for planets and stars. The body's own "
+                                                          "motion (where the mount can): the body picked below, followed as it moves against the stars")
+                                                : "Following " + following_ + " as it moves against the stars");
     pad_->setEnabled(mount_.canPulse() && parked != true);
 }
 

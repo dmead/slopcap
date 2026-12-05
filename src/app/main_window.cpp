@@ -1,6 +1,7 @@
 #include "app/main_window.hpp"
 
 #include "app/automation.hpp"
+#include "app/sky.hpp"
 
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
@@ -266,6 +267,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     automation_ = new Automation(*this, this);
     connect(automation_, &Automation::changed, this, &MainWindow::showAutomation);
     connect(automation_, &Automation::holdChanged, this, &MainWindow::showHold);
+    connect(automation_, &Automation::followChanged, this, [this] { mountSection_->setFollowing(automation_->following()); });
 
     // full view: the preview over a whole screen, with a reduced control bar that hides while the mouse rests
     fullBar_ = new FullViewBar(preview_);
@@ -451,6 +453,7 @@ void MainWindow::applySettings(const Settings& s) {
     const bool connectMount = s.mountAutoConnect && (!settings_.mountAutoConnect || s.mountSpec != settings_.mountSpec ||
                                                   s.latitude != settings_.latitude || s.longitude != settings_.longitude);
     settings_ = s;
+    if (mountSection_) showBodies();   // (how high each stands is the site's to say)
     qInfo().noquote() << "settings: INDI" << s.indiServer << (s.focuserAutoConnect ? "(connect at start)" : "") << "· backlash" << s.backlash
                       << (s.approachOutward ? "outward" : "inward") << "· f/" << s.focalRatio << "·" << s.micronsPerStep << "um/step ·"
                       << s.focalLengthMm << "mm · site" << (s.latitude ? QString("%1, %2").arg(*s.latitude).arg(*s.longitude) : QString("unset"))
@@ -1171,6 +1174,47 @@ QWidget* MainWindow::buildCaptureRight() {
     });
     connect(mountPane_, &MountPane::logShown, mountSection_, &MountSection::clearError);
     v->addWidget(mountSection_);
+    // where to: the window knows the sky (app/sky.hpp) and asks before what can't be taken back
+    connect(mountSection_, &MountSection::goToRequested, this, [this](const QString& body) {
+        QJsonObject request{{"arg", body}};
+        if (body == "Sun") {
+            if (unattended_ || QMessageBox::question(this, "SlopCap", "Go to the Sun?\n\nOnly with a solar filter over the whole aperture, and the finder "
+                                                                       "covered or filtered too.") != QMessageBox::Yes)
+                return;
+            request["sun"] = "yes";
+        }
+        automation_->goTo(request, [this](const QJsonObject& r) {
+            message(r["ok"].toBool() ? QString("The mount is at %1").arg(r["to"].toString()) : "Go to: " + r["error"].toString());
+        });
+    });
+    connect(mountSection_, &MountSection::syncRequested, this, [this](const QString& body) {
+        if (!unattended_ && QMessageBox::question(this, "SlopCap",
+                                                  QString("Tell the mount that it points at %1 now?\n\nWith %1 centred in the camera: the mount's gotos "
+                                                          "land on what it is told here.")
+                                                      .arg(body)) != QMessageBox::Yes)
+            return;
+        automation_->sync({{"arg", body}}, [this](const QJsonObject& r) {
+            message(r["ok"].toBool() ? QString("The mount was told that it points at %1").arg(r["body"].toString()) : "Sync: " + r["error"].toString());
+        });
+    });
+    connect(mountSection_, &MountSection::followRequested, this, [this](const QString& body) {
+        QJsonObject request{{"arg", "target"}};
+        if (!body.isEmpty()) request["body"] = body;
+        automation_->track(request, [this](const QJsonObject& r) {
+            message(r["ok"].toBool() ? QString("The mount follows %1 as it moves against the stars").arg(r["following"].toString())
+                                     : "Tracking: " + r["error"].toString());
+            mountSection_->setFollowing(automation_->following());
+        });
+    });
+    connect(mountSection_, &MountSection::rateRequested, this, [this](const QString& rate) {
+        automation_->track({{"arg", rate}}, [this](const QJsonObject& r) {
+            if (!r["ok"].toBool()) message("Tracking: " + r["error"].toString());
+        });
+    });
+    auto* skyTimer = new QTimer(this);
+    connect(skyTimer, &QTimer::timeout, this, &MainWindow::showBodies);
+    skyTimer->start(30000);
+    showBodies();
     rawHist_ = new RawHistogramSection;
     v->addWidget(rawHist_);
     v->addStretch(1);
@@ -1753,6 +1797,22 @@ void MainWindow::showAutomation() {
     autoExpose_->setEnabled(!busy);
     centreTarget_->setEnabled(!busy);
     if (busy) qInfo().noquote() << "automation:" << automation_->describe();
+}
+
+void MainWindow::showBodies() {
+    const double jd = analysis::julianDate(std::chrono::system_clock::now());
+    QList<MountSection::Body> lines;
+    for (const QString& name : sky::bodies()) {
+        const auto p = sky::place(name, jd, settings_.latitude, settings_.longitude);
+        if (!p) continue;
+        MountSection::Body b{name, name, true};
+        if (p->altitude) {
+            b.up = *p->altitude > 0;
+            b.text = b.up ? QString("%1 · %2° up").arg(name).arg(std::lround(*p->altitude)) : QString("%1 · below the horizon").arg(name);
+        }
+        lines << b;
+    }
+    mountSection_->setBodies(lines);
 }
 
 void MainWindow::showHold() {
@@ -2618,6 +2678,12 @@ QJsonObject MainWindow::status() const {
     QJsonObject mount{{"ready", mount_->ready()}};
     if (mount_->ready()) mount["device"] = mount_->device();
     if (mount_->hasCoords()) mount["ra"] = mount_->ra(), mount["dec"] = mount_->dec();
+    if (mount_->ready()) {
+        if (const auto tracking = mount_->tracking()) mount["tracking"] = *tracking;
+        mount["slewing"] = mount_->slewing();
+        mount["rate"] = mounts::trackRateName(mount_->trackRate());
+        if (automation_ && !automation_->following().isEmpty()) mount["following"] = automation_->following();
+    }
     o["mount"] = mount;
     return o;
 }

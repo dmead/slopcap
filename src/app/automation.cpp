@@ -2,6 +2,9 @@
 
 #include "app/focus_controller.hpp"
 #include "app/main_window.hpp"
+#include "app/settings.hpp"
+#include "app/sky.hpp"
+#include "analysis/ephemeris.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/focuser.hpp"
 #include "devices/mount.hpp"
@@ -81,6 +84,8 @@ struct Automation::Hold {
 
 Automation::Automation(MainWindow& window, QObject* parent) : QObject(parent), w_(window), hold_(std::make_unique<Hold>()) {
     connect(&hold_->timer, &QTimer::timeout, this, &Automation::holdLook);
+    followTimer_ = new QTimer(this);
+    connect(followTimer_, &QTimer::timeout, this, &Automation::followNow);
 }
 
 Automation::~Automation() = default;
@@ -475,6 +480,179 @@ void Automation::mountCorrect(const std::shared_ptr<MountCentre>& st) {
     });
 }
 
+// ================================================================ the mount: to a body, and with it
+
+namespace {
+
+double jdNow() { return analysis::julianDate(std::chrono::system_clock::now()); }
+
+bool hasRate(const devices::Mount& mount, mounts::TrackRate r) {
+    const auto rates = mount.trackRates();
+    return std::find(rates.begin(), rates.end(), r) != rates.end();
+}
+
+}  // namespace
+
+void Automation::goTo(const QJsonObject& request, const Done& done) {
+    auto& mount = w_.mountDevice();
+    if (!mount.ready()) return done(refused("no mount"));
+    if (mount.parked() == true) return done(refused("the mount is parked: unpark it first"));
+    if (mount.slewing()) return done(refused("the mount is slewing"));
+    const double jd = jdNow();
+    const Settings& site = w_.settings();
+    QString name = request.contains("arg") ? text(request["arg"]).trimmed() : QString();
+    double ra = 0, dec = 0;
+    std::optional<double> altitude;
+    if (!name.isEmpty()) {
+        const auto p = sky::place(name, jd, site.latitude, site.longitude);
+        if (!p) return done(refused(QString("no body '%1' (%2)").arg(name, sky::bodies().join(", "))));
+        name = p->name;
+        if (name == "Sun" && text(request["sun"]).compare("yes", Qt::CaseInsensitive) != 0)
+            return done(refused("the Sun only with a solar filter over the whole aperture: goto Sun sun=yes says that it is on"));
+        ra = p->ra, dec = p->dec, altitude = p->altitude;
+    } else if (request.contains("ra") && request.contains("dec")) {
+        ra = number(request, "ra", -1), dec = number(request, "dec", 999);
+        if (ra < 0 || ra >= 24 || dec < -90 || dec > 90) return done(refused("goto wants ra= in hours (0 to 24) and dec= in degrees (-90 to 90), of date"));
+        if (site.latitude && site.longitude) altitude = analysis::altitudeDeg(ra, dec, jd, *site.latitude, *site.longitude);
+    } else {
+        return done(refused(QString("goto NAME (%1), or goto ra=HOURS dec=DEGREES").arg(sky::bodies().join(", "))));
+    }
+    const QString to = name.isEmpty() ? QString("RA %1 Dec %2").arg(sky::raText(ra), sky::decText(dec)) : name;
+    if (altitude && *altitude < 0) return done(refused(QString("%1 is %2 degrees below the horizon").arg(to).arg(round1(-*altitude))));
+    followOff();   // (another body's motion is not this one's)
+    const Op op = Op::begin(this, shown({{"running", "goto"}, {"to", to}}, done));
+    auto started = std::make_shared<bool>(false);
+    auto clock = std::make_shared<QElapsedTimer>();
+    clock->start();
+    auto there = [this, op, name, to, ra, dec, altitude, clock, &mount] {
+        if (!op.live()) return;
+        // the rate for what it is, where the mount has rates to choose from
+        if (!name.isEmpty()) {
+            const auto want = name == "Moon" ? mounts::TrackRate::Lunar : name == "Sun" ? mounts::TrackRate::Solar : mounts::TrackRate::Sidereal;
+            if (mount.trackRates().size() > 1 && hasRate(mount, want) && mount.trackRate() != want) mount.setTrackRate(want);
+            lastBody_ = name;
+        }
+        QJsonObject r{{"ok", true}, {"to", to}, {"ra", std::round(ra * 1e5) / 1e5}, {"dec", std::round(dec * 1e4) / 1e4}, {"seconds", round1(static_cast<double>(clock->elapsed()) / 1000)}};
+        if (altitude) r["altitude"] = round1(*altitude);
+        op.finish(r);
+    };
+    connect(&mount, &devices::Mount::failed, op.ctx, [op](const QString& why) { op.fail("mount: " + why); });
+    // (a slew too short to be seen as one counts when the mount says it is there)
+    auto* poll = new QTimer(op.ctx);
+    connect(poll, &QTimer::timeout, op.ctx, [op, started, clock, there, ra, dec, &mount] {
+        if (!mount.ready()) return op.fail("the mount went away");
+        if (mount.slewing()) {
+            *started = true;
+            return;
+        }
+        const bool near = mount.hasCoords() && analysis::separationDeg(mount.ra(), mount.dec(), ra, dec) < 0.05;
+        if (*started || (clock->elapsed() > 1500 && near)) return there();
+        if (clock->elapsed() > 15000) op.fail("the mount did not start to slew");
+    });
+    poll->start(200);
+    QTimer::singleShot(600000, op.ctx, [op] { op.fail("the mount did not arrive within 10 min"); });
+    qInfo().noquote() << "goto:" << to << "· RA" << sky::raText(ra) << "Dec" << sky::decText(dec)
+                      << (altitude ? QString("· %1 degrees up").arg(round1(*altitude)) : QString("· site unknown: the horizon is not checked"));
+    mount.goTo(ra, dec);
+}
+
+void Automation::sync(const QJsonObject& request, const Done& done) {
+    auto& mount = w_.mountDevice();
+    if (!mount.ready()) return done(refused("no mount"));
+    if (!mount.canSync()) return done(refused("this mount's driver has no sync"));
+    if (mount.slewing()) return done(refused("the mount is slewing"));
+    const QString name = request.contains("arg") ? text(request["arg"]).trimmed() : QString();
+    const Settings& site = w_.settings();
+    const auto p = sky::place(name, jdNow(), site.latitude, site.longitude);
+    if (!p) return done(refused(QString("sync NAME: the body the mount points at now (%1)").arg(sky::bodies().join(", "))));
+    mount.sync(p->ra, p->dec);
+    lastBody_ = p->name;
+    done({{"ok", true}, {"body", p->name}, {"ra", std::round(p->ra * 1e5) / 1e5}, {"dec", std::round(p->dec * 1e4) / 1e4}});
+}
+
+QString Automation::following() const { return followBody_; }
+
+void Automation::followOff() {
+    if (followBody_.isEmpty()) return;
+    qInfo().noquote() << "track: no longer following" << followBody_;
+    followBody_.clear();
+    followTimer_->stop();
+    auto& mount = w_.mountDevice();
+    if (mount.ready() && mount.canTrackOwnRate()) mount.setRateOffsets(0, 0);
+    emit followChanged();
+}
+
+void Automation::followNow() {
+    if (followBody_.isEmpty()) return;
+    auto& mount = w_.mountDevice();
+    const Settings& site = w_.settings();
+    const auto p = sky::place(followBody_, jdNow(), site.latitude, site.longitude);
+    if (!mount.ready() || !mount.canTrackOwnRate() || !p || mount.parked() == true || mount.tracking() == false) {
+        // (the mount is gone, parked or stopped: nothing to follow with)
+        followBody_.clear();
+        followTimer_->stop();
+        emit followChanged();
+        return;
+    }
+    // The mount's offsets are how much faster than its rate it tracks, which on the sky is westward: a body moving
+    // east against the stars (its RA rising) wants it slower.
+    mount.setRateOffsets(-p->raRate, p->decRate);
+}
+
+void Automation::track(const QJsonObject& request, const Done& done) {
+    auto& mount = w_.mountDevice();
+    if (!mount.ready()) return done(refused("no mount"));
+    const QString arg = request.contains("arg") ? text(request["arg"]).trimmed().toLower() : QString();
+    auto reply = [this, &mount] {
+        QJsonObject r{{"ok", true}, {"rate", mounts::trackRateName(mount.trackRate())}};
+        if (const auto t = mount.tracking()) r["tracking"] = *t;
+        if (!followBody_.isEmpty()) r["following"] = followBody_;
+        return r;
+    };
+    if (arg.isEmpty()) return done(reply());
+    const auto caps = mount.capabilities();
+    if (arg == "off" || arg == "on") {
+        if (!caps.tracking) return done(refused("this mount's tracking can't be switched from here"));
+        if (arg == "off") followOff();
+        mount.setTracking(arg == "on");
+        QJsonObject r = reply();
+        r["tracking"] = arg == "on";   // (as asked: the mount says so with its next status)
+        return done(r);
+    }
+    if (arg == "target") {
+        if (!mount.canTrackOwnRate()) return done(refused("this mount can't track at a rate of its own (lunar and solar are in its list of rates, where it has them)"));
+        if (mount.parked() == true) return done(refused("the mount is parked"));
+        QString name = request.contains("body") ? text(request["body"]).trimmed() : lastBody_;
+        if (name.isEmpty()) name = w_.status()["target"].toString();
+        const Settings& site = w_.settings();
+        const auto p = sky::place(name, jdNow(), site.latitude, site.longitude);
+        if (!p) return done(refused(QString("track target body=NAME: whose motion (%1)").arg(sky::bodies().join(", "))));
+        // on top of the stars' rate: the Moon's own motion is all of its difference from them
+        if (mount.trackRate() != mounts::TrackRate::Sidereal && hasRate(mount, mounts::TrackRate::Sidereal)) mount.setTrackRate(mounts::TrackRate::Sidereal);
+        if (mount.tracking() == false && caps.tracking) mount.setTracking(true);
+        followBody_ = p->name;
+        lastBody_ = p->name;
+        qInfo().noquote() << QString("track: following %1 · %2 arcsec/s in RA, %3 in Dec against the stars").arg(p->name).arg(round3(p->raRate)).arg(round3(p->decRate));
+        mount.setRateOffsets(-p->raRate, p->decRate);
+        followTimer_->start(30000);
+        emit followChanged();
+        QJsonObject r = reply();
+        r["rate"] = "sidereal", r["raRate"] = round3(p->raRate), r["decRate"] = round3(p->decRate);
+        return done(r);
+    }
+    for (const auto rate : mount.trackRates())
+        if (arg == QString(mounts::trackRateName(rate)).toLower()) {
+            followOff();
+            mount.setTrackRate(rate);
+            QJsonObject r = reply();
+            r["rate"] = mounts::trackRateName(rate);
+            return done(r);
+        }
+    QStringList rates;
+    for (const auto rate : mount.trackRates()) rates << QString(mounts::trackRateName(rate)).toLower();
+    done(refused(QString("track on, off, target%1").arg(rates.isEmpty() ? QString() : ", or one of this mount's rates: " + rates.join(", "))));
+}
+
 // ================================================================ the hold
 
 bool Automation::holding() const { return hold_->on; }
@@ -800,6 +978,7 @@ void Automation::sequenceStep(const std::shared_ptr<Sequence>& sq) {
 // ================================================================ stopping
 
 void Automation::stop() {
+    const bool slewing = progress_.value("running").toString() == "goto";
     // what waits is answered first, so that nothing built from it goes on to its next step...
     const QList<quint64> waiting = active_.keys();
     for (const quint64 id : waiting)
@@ -813,6 +992,7 @@ void Automation::stop() {
     // ... then the things themselves
     if (w_.focusControl().sweeping()) w_.focusControl().stopSweep();
     if (w_.status()["state"].toString() == "recording") w_.setNamed("Record", "0");
+    if (slewing && w_.mountDevice().ready()) w_.mountDevice().abort();   // (a goto: the mount stops where it is)
 }
 
 QJsonObject Automation::progress() const { return progress_; }
@@ -835,6 +1015,7 @@ Automation::Done Automation::shown(const QJsonObject& what, const Done& done) {
 QString Automation::describe() const {
     const QString what = progress_.value("running").toString();
     if (what == "expose") return "Setting the exposure";
+    if (what == "goto") return "Going to " + progress_.value("to").toString();
     if (what == "centre") return progress_.value("by").toString() == "mount" ? "Centring the target with the mount" : "Centring the frame on the target";
     if (what == "sequence") {
         const QString step = progress_.value("step").toString();

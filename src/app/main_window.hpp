@@ -132,6 +132,7 @@ public:
     /// What takes a while and runs by itself (the exposure for a level, centring, a sequence): the window's own
     /// buttons and the control port both ask this one, and the strip under the header says what it is doing.
     Automation& automation() { return *automation_; }
+    const Settings& settings() const { return settings_; }   ///< (the site, for what is above the horizon)
     /// A frame's levels and the target's disc (analysis/disc.hpp), and the part of the sensor the frame was.
     struct Measured {
         analysis::FrameMeasure m;
@@ -214,6 +215,7 @@ private:
     QWidget* buildAutomationBar();
     void showAutomation();           ///< the strip: what runs by itself, or nothing
     void showHold();                 ///< the Target panel's Hold button and its line
+    void showBodies();               ///< the mount panel's list: the bodies, and how high each stands now
     void updateTargetInfo();
     void logDevices();                           ///< INDI, focuser, mount and sweep events into the session log
     bool isAutoTarget() const;

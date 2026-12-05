@@ -372,7 +372,7 @@ TEST_CASE("panels: the same mount panel for every mount, and what only some have
         });
         CHECK(waitFor([&] { return shown(button(&ms, "Park"), &ms); }, 3000));
         core(ms);
-        CHECK(trackRates(ms) == QStringList{"Sidereal", "Lunar", "Solar", "King"});
+        CHECK(trackRates(ms) == QStringList{"Sidereal", "Lunar", "Solar", "King", "The body's own motion"});   // (the last: a mount with rate offsets)
         // a tracking rate picked here, and what the mount then says
         QComboBox* rate = nullptr;
         for (auto* c : ms.findChildren<QComboBox*>())

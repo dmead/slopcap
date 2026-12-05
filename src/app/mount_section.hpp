@@ -32,11 +32,24 @@ public:
     QString speed() const;
     void setSpeed(const QString& rate);
     void clearError();   ///< the log was looked at: what went wrong last goes from the panel
+    /// The bodies the mount can be sent to: each a line of the list (its name, and how high it stands where the site
+    /// is known); one below the horizon is listed and can't be picked.
+    struct Body {
+        QString name, text;
+        bool up = true;
+    };
+    void setBodies(const QList<Body>& bodies);
+    QString body() const;                   ///< the body picked ("" none)
+    void setFollowing(const QString& body); ///< the mount follows this body's own motion ("" none): the rate box says so
 
 signals:
     void pulseLengthChanged(int ms);
     void message(const QString& text);   ///< for the status footer
     void logRequested();                 ///< the button beside what went wrong: the Mount pane's log
+    void goToRequested(const QString& body);    ///< Go to, with a body picked
+    void syncRequested(const QString& body);    ///< Sync on it
+    void followRequested(const QString& body);  ///< the rate box's "target's own motion" ("" was picked: none)
+    void rateRequested(const QString& rate);    ///< one of the mount's rates picked while a body was being followed
 
 private:
     void refresh();
@@ -55,6 +68,13 @@ private:
     QPushButton* unpark_ = nullptr;
     QPushButton* park_ = nullptr;
     QPushButton* track_ = nullptr;
+    QPushButton* stopTrack_ = nullptr;
+    QWidget* goRow_ = nullptr;                           ///< where to: a body, Go to, Sync
+    QComboBox* goBody_ = nullptr;
+    QPushButton* goTo_ = nullptr;
+    QPushButton* sync_ = nullptr;
+    QString following_;                                  ///< the body whose motion the mount follows
+    bool ownRate_ = false;                               ///< the rate box has the line for that
     QWidget* trackRow_ = nullptr;
     QComboBox* trackRate_ = nullptr;
     std::vector<mounts::TrackRate> trackRates_;          ///< as last put in trackRate_
