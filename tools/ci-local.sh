@@ -118,8 +118,9 @@ if [ $SERIAL = 0 ]; then
     export SLOPCAP_BUILD_JOBS=${SLOPCAP_BUILD_JOBS:-$(( (cores + 1) / 2 ))}
 fi
 
-linux_release() {   # build, pack, and start the zip in a bare Ubuntu (no Qt, only what a desktop has); the Sony probe too
-    docker/build.sh linux-release && tools/package.sh linux && tools/package.sh sonyprobe-linux || return 1
+linux_release() {   # build, pack, and start the zip in a bare Ubuntu (no Qt, only what a desktop has); the camera probes too
+    docker/build.sh linux-release && tools/package.sh linux && tools/package.sh sonyprobe-linux &&
+        tools/package.sh nikonprobe-linux || return 1
     if ! docker image inspect ubuntu:26.04 >/dev/null 2>&1; then
         echo "no ubuntu:26.04 image: the start in a bare Ubuntu was skipped (docker pull ubuntu:26.04 to include it)"
         return 0
@@ -136,8 +137,8 @@ linux_release() {   # build, pack, and start the zip in a bare Ubuntu (no Qt, on
         ls -l /tmp/rec/*.ser /tmp/shot.png'
 }
 
-windows_exe() {   # also the Sony probe on its own (build/package/tools/: not a release zip)
-    docker/build.sh windows-static && tools/package.sh windows && tools/package.sh sonyprobe
+windows_exe() {   # also the Sony and Nikon probes, each on its own (build/package/tools/: not release zips)
+    docker/build.sh windows-static && tools/package.sh windows && tools/package.sh sonyprobe && tools/package.sh nikonprobe
 }
 
 windows_tests() {   # every test program for Windows, run here when this is Windows (tools/windows-tests.sh)
@@ -200,7 +201,7 @@ echo "  in all: $((SECONDS - t_run)) s" | tee -a "$SUMMARY"
 for z in "$WT"/build/package/*.zip; do   # (the hash lets tools/release.sh check that it publishes this run's zip)
     [ -f "$z" ] && echo "  package: $z  sha256 $(sha256sum < "$z" | cut -c1-64)" | tee -a "$SUMMARY"
 done
-for z in "$WT"/build/package/tools/*.zip; do   # tools to hand out (the Sony probe), never part of a release
+for z in "$WT"/build/package/tools/*.zip; do   # tools to hand out (the camera probes), never part of a release
     [ -f "$z" ] && echo "  tool: $z  sha256 $(sha256sum < "$z" | cut -c1-64)" | tee -a "$SUMMARY"
 done
 echo "  logs: $RUN" | tee -a "$SUMMARY"

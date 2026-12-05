@@ -4,6 +4,9 @@
 //   "asi" / "asi:N" ZWO camera N (default 0)            "qhy" / "qhy:N"       QHY camera N
 //   "sony" / "sony:N" / "sony:NAME"  a Sony camera on USB in PC Remote mode (src/camera/sony_camera.hpp): the first,
 //                    the N-th, or the first whose model contains NAME
+//   "nikon" / "nikon:N" / "nikon:NAME"  a Nikon DSLR on USB, its live view as a video camera
+//   "nikon-stills" / "nikon-stills:N" / "nikon-stills:NAME"  the same Nikon, test pictures as frames, like the Sony
+//                    (src/camera/nikon_camera.hpp)
 #pragma once
 
 #include "camera/camera.hpp"

@@ -1,6 +1,9 @@
 #include "app/session_log.hpp"
 
+#include "camera/camera.hpp"
+
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QMutex>
@@ -47,6 +50,8 @@ QString start() {
         }
     }
     qInstallMessageHandler(handler);
+    // what a camera backend has to say that isn't a failure (a DSLR's live view started again) goes in with the rest
+    setCameraLog([](const std::string& line) { qInfo().noquote() << "camera:" << QString::fromStdString(line); });
     return filePath;
 }
 

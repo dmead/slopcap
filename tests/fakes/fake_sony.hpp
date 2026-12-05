@@ -1,15 +1,13 @@
 // A fake Sony camera in PC Remote mode, at the PTP level: device info, Sony's handshake, all properties in one dataset,
 // values set directly or a notch at a time, the shutter buttons, pictures (JPEG from tests/fakes/jpeg_writer, ARW too
 // when set to RAW+JPEG) appearing a little after the shutter is pressed, live view if it has it. Tests set it up and can
-// make it fail; it records what it was asked. It sits behind the same seams the real camera does: straight as a
-// ptp::Transport, as a WPD device (the MTP-extension commands' contexts and chunks), as USB bulk pipes (containers,
-// packets, empty packets), and as a SonyDeviceSource for openCamera("sony").
+// make it fail; it records what it was asked. It sits behind the same seams the real camera does (fake_ptp.hpp: straight
+// as a ptp::Transport, as a WPD device, as USB bulk pipes), and as a SonyDeviceSource for openCamera("sony").
 #pragma once
 
-#include "camera/ptp_usb.hpp"
-#include "camera/ptp_wpd.hpp"
 #include "camera/sony_camera.hpp"
 #include "camera/sony_ptp.hpp"
+#include "fakes/fake_ptp.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -23,10 +21,9 @@
 
 namespace fake {
 
-namespace ptp = slopcap::ptp;
 namespace sony = slopcap::sony;
 
-class SonyCam {
+class SonyCam final : public PtpCam {
 public:
     SonyCam();
 
@@ -66,9 +63,9 @@ public:
     void setDraw(std::function<void(uint8_t*, int, int, int)> draw);
     void setUnplugged(bool gone);       ///< every transaction from now on fails as if the cable were pulled
     /// The next event for the interrupt pipe (a whole PTP event container), if one waits; how many wait.
-    std::optional<std::vector<uint8_t>> takeEvent();
-    int eventsWaiting() const;
-    void resetPtp();                    ///< PTP's Device Reset request: the session and Sony's handshake are gone
+    std::optional<std::vector<uint8_t>> takeEvent() override;
+    int eventsWaiting() const override;
+    void resetPtp() override;           ///< PTP's Device Reset request: the session and Sony's handshake are gone
 
     // ---- what happened
     std::atomic<int> shots{0}, stepsTaken{0}, directSets{0};
@@ -79,7 +76,11 @@ public:
 
     /// One PTP transaction, as the camera answers it.
     ptp::Response handle(uint16_t op, std::span<const uint32_t> params, ptp::Data phase, std::span<const uint8_t> out,
-                         std::vector<uint8_t>* in);
+                         std::vector<uint8_t>* in) override;
+    bool hasDataOut(uint16_t op) const override { return op == sony::kSetControlDeviceA || op == sony::kSetControlDeviceB; }
+    std::vector<uint32_t> vendorOps() const override {
+        return {sony::kSdioConnect, sony::kGetSdioExtDeviceInfo, sony::kSetControlDeviceA, sony::kSetControlDeviceB, sony::kGetAllDevicePropData};
+    }
     std::vector<uint8_t> jpegOf(int w, int h, int n);   ///< a picture as it would send it
 
 private:
@@ -102,71 +103,6 @@ private:
     std::vector<uint16_t> ops_;
     std::deque<Object> objects_;
     int busyLeft_ = 0;
-};
-
-/// The camera straight as a transport.
-std::unique_ptr<ptp::Transport> directTransport(SonyCam& cam);
-
-/// The camera behind WPD's MTP-extension commands.
-class WpdDevice final : public ptp::wpd::Device {
-public:
-    explicit WpdDevice(SonyCam& cam, uint32_t optimal = 64 * 1024) : cam_(cam), optimal_(optimal) {}
-    ptp::wpd::Values send(ptp::wpd::Command c, const ptp::wpd::Values& in) override;
-    std::map<ptp::wpd::Command, int32_t> hresult;   ///< a command -> the HRESULT its result carries
-    std::set<ptp::wpd::Command> linkFail;           ///< commands whose SendCommand fails
-    int shortBy = 0;                                ///< reads deliver this many bytes less than announced
-    int openContexts() const { return static_cast<int>(contexts_.size()); }
-    std::vector<ptp::wpd::Command> log;
-
-private:
-    struct Context {
-        uint16_t op;
-        std::vector<uint32_t> params;
-        std::vector<uint8_t> data;
-        std::size_t at = 0;
-        bool write = false;
-        ptp::Response response;
-    };
-    SonyCam& cam_;
-    uint32_t optimal_;
-    std::map<std::string, Context> contexts_;
-    int next_ = 0;
-};
-
-/// The camera behind USB bulk pipes: PTP containers in packets.
-class UsbPipe final : public ptp::UsbPipe {
-public:
-    explicit UsbPipe(SonyCam& cam, std::size_t packet = 512) : cam_(cam), packet_(packet) {}
-    void write(std::span<const uint8_t> data) override;
-    std::size_t read(std::span<uint8_t> buf, std::chrono::milliseconds timeout) override;
-    std::size_t packetSize() const override { return packet_; }
-    bool zlp = true;            ///< ends a container of whole packets with an empty one (false: runs on into the next)
-    bool events = false;        ///< an event container before every response
-    bool staleResponse = false; ///< one answer to an old transaction before the next response
-    bool badContainer = false;  ///< the next answer is of an unknown container type
-    bool interruptPipe = true;  ///< has an interrupt pipe, for the camera's events
-    bool holdForEvents = false; ///< answers wait (up to half a second) while an event is unread, then never come
-    int breakDownloads = 0;           ///< the next this many GetObject data phases break after breakAfter bytes, the rest still queued
-    std::size_t breakAfter = 4096;
-    bool honorCancel = true;          ///< a Cancel request drops what is queued (false: ignored, as an a6000's seemed to be)
-    bool ignoreReset = false;         ///< a Device Reset leaves what is queued queued
-    int busyStatus = 0;               ///< Get Device Status says busy this many times
-    bool requestsFail = false;        ///< the class requests (cancel, status, reset) fail
-    bool hasEvents() const override { return interruptPipe; }
-    std::size_t readEvent(std::span<uint8_t> buf, std::chrono::milliseconds timeout) override;
-    void cancel(uint32_t tid) override;
-    uint16_t status() override;
-    void reset() override;
-    int writes = 0, emptyWrites = 0, resets = 0, cancels = 0;
-
-private:
-    void answer(uint16_t type, uint16_t code, uint32_t tid, std::span<const uint8_t> payload);
-    SonyCam& cam_;
-    std::size_t packet_;
-    std::vector<uint8_t> pendingCommand_;   ///< a command whose data phase is still to come
-    std::deque<std::vector<uint8_t>> out_;  ///< containers on their way to the host
-    std::size_t outAt_ = 0;
-    bool zlpDue_ = false;
 };
 
 /// Sony cameras for openCamera("sony"): these fakes, through one of the seams.

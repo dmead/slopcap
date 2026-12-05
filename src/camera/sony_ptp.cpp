@@ -1,5 +1,7 @@
 #include "camera/sony_ptp.hpp"
 
+#include "camera/jpeg_luma.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -238,17 +240,7 @@ double sensorWidthMm(std::string_view model) {
     return 0;
 }
 
-std::span<const uint8_t> findJpeg(std::span<const uint8_t> b) {
-    std::size_t soi = b.size();
-    for (std::size_t i = 0; i + 2 < b.size(); ++i)
-        if (b[i] == 0xFF && b[i + 1] == 0xD8 && b[i + 2] == 0xFF) {
-            soi = i;
-            break;
-        }
-    for (std::size_t i = b.size(); soi < b.size() && i >= soi + 4; --i)
-        if (b[i - 2] == 0xFF && b[i - 1] == 0xD9) return b.subspan(soi, i - soi);
-    return {};
-}
+std::span<const uint8_t> findJpeg(std::span<const uint8_t> b) { return jpeg::findIn(b); }
 
 const ShotObject* Shot::jpeg() const {
     for (const auto& o : objects)

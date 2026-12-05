@@ -39,7 +39,8 @@ alike: **Camera 1 · capture**, the camera everything below is about, and under 
 (optional)**, a second camera for the Binocular tab (section 6).
 
 In an area's top row, the box lists every camera that's plugged in, by maker (`asi:0 ASI585MC`, `qhy:0 QHY533M …`,
-`playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`). Pick yours and press **Connect**; the refresh button beside the box lists them
+`playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`; a Sony or a Nikon DSLR on USB too: see the two sections
+below). Pick yours and press **Connect**; the refresh button beside the box lists them
 afresh after you plug one in. The boxes on the device pages are picked from, never typed into: a click anywhere on
 one opens its list. The camera the other area has connected is listed too, marked *in use*, and can't be picked
 twice. A camera named on the command line that is none of the lines (`--camera sim-loop:FILE.ser`) has a line of its
@@ -110,6 +111,88 @@ operations and settings, whether it has live view over USB, whether the shutter 
 computer, and how long a picture takes to reach it. It takes one picture and moves the shutter speed and ISO one notch
 and back. It writes a report (`sonyprobe-<camera>-<time>.txt` and `.json`, no serial number in them) and the picture
 beside itself; with no camera found, still the report, with what Windows made of each Sony USB device (its driver,
+class and any Device Manager problem) and what to do about it.
+
+### A Nikon DSLR
+
+A Nikon DSLR on USB (a D5100 first) shows up as **two cameras**, because it can be used in two ways:
+
+- `nikon:0 D5100 live view`: the camera's **live view as video**. Frames come several to some tens a second, small
+  (640 pixels wide on a D5100, as far as is known) and compressed by the camera: good for finding a planet, centring
+  it and focusing on it, with **Zoom** to see it large.
+- `nikon-stills:0 D5100 test pictures`: **test pictures at full resolution**, as with a Sony camera: SlopCap takes a
+  picture, fetches it and scores it, one after another. For focusing, not for recording.
+
+One of the two at a time. **No real Nikon has run this yet**: it was written from public descriptions of Nikon's
+protocol and tested against a simulated camera, and what a real D5100 does in a few places (marked below) is still to
+be found out. If you have one, run the probe first (below) and send its report.
+
+**Your pictures are safe.** SlopCap never writes to the camera's memory card, deletes from it or formats it: it has
+nothing that could. Test pictures go into the camera's own memory and from there to the computer; a body that can
+only store pictures on its card is refused with a message saying so, and no picture is taken. (Should a body store a
+test picture on its card although told to keep it in memory, SlopCap stops after that one picture and leaves it
+where it is.) The card can stay in.
+
+On the camera, before connecting:
+
+- **Mode dial on M**, so SlopCap can set the shutter speed. On a telescope, with no lens the camera can talk to, M
+  is also the only mode in which a body of the D5100's class releases its shutter.
+- **Image quality: JPEG** (fine, normal or basic; basic travels fastest over USB), image size L. NEF + JPEG works but
+  every picture then takes much longer to fetch; NEF alone gives SlopCap nothing to score.
+- **Focus: manual** (the switch on the lens, or on the camera), so a picture is taken at once.
+- **Long exposure noise reduction: off**, or every long test picture takes twice its time.
+- Without a card in the camera: **Slot empty release lock → Enable release** (on a D5100 among the Custom Settings,
+  under f Controls; on some bodies in the Setup menu).
+- The time after which the camera switches live view off by itself (on a D5100: Custom Settings → c Timers/AE lock →
+  **Auto off timers** → Custom → Live view; the camera's manual has it for other bodies): the longest it has.
+- A full battery, or the mains adapter: live view uses the battery up and warms the sensor.
+
+Windows talks to the camera through its own driver: nothing to install. Close Nikon's own programs first (Camera
+Control Pro, NX Studio, Nikon Transfer) and the Photos app's import, as they take the camera over. If the camera
+doesn't show up, run the probe (below): it says what Windows made of it and what to do. On Linux, the desktop's camera
+service (gvfs) may hold the camera: if SlopCap says it is in use, unmount it in the file manager (or `gio mount -u
+gphoto2://*`).
+
+What to expect of the **live view** camera:
+
+- **Frames are the live view's own pictures**, their brightness only, black and white; a smaller **ROI** is a crop.
+  Live view is on, the mirror up, from the moment you connect until you disconnect. It can be recorded like any
+  camera, and a focus sweep takes several frames at each position as usual.
+- **Zoom** (under All controls) picks one of the camera's own magnifications: 0 is the whole frame, the highest
+  should be about one screen pixel for one sensor pixel, which is what focusing on a planet wants. The camera zooms in
+  on its focus point: move that with the camera's multi selector. *To be found out on the camera:* how many levels it
+  has and how much each magnifies (the probe saves a picture of each).
+- **Exposure** and **ISO** set the camera's shutter speed (the nearest it has) and ISO. *To be found out on the
+  camera:* many bodies of this class, the D5100 among them as far as is known, do not show the exposure in live view
+  in M mode: the live view picture keeps a brightness of the camera's own choosing whatever the shutter speed. If
+  yours does that, try **Compensation** (the camera's exposure compensation, in stops), which on such bodies is what
+  darkens and brightens live view, in modes P, S and A; a bright planet on black sky usually wants it well below
+  zero, and spot metering set on the camera.
+- **Aperture** appears with a lens that reports its f-number.
+- **Live view ends by itself** after the time set on the camera, and sooner when the sensor gets warm. SlopCap starts
+  it again: the frames pause for a moment, the mirror is heard, and the session log has one line saying so. A camera
+  too warm to start it again is given a minute; after that the stream stops, saying why.
+- With no card in the camera, SlopCap has to tell it to keep pictures in its memory before live view will start; that
+  is put back when you disconnect, and the log says it was done.
+
+What to expect of the **test pictures** camera (as with [a Sony](#a-sony-camera-for-focusing)):
+
+- **Every frame is a picture.** The shutter fires, the camera keeps the picture in its memory, SlopCap fetches it (a
+  second or two for a fine JPEG over the D5100's USB 2) and shows its luminance at full size. Pictures follow one
+  another while the camera is connected: **Interval** under All controls puts that many seconds between them. The
+  mirror and the shutter are mechanical and wear, so disconnect when you're done focusing.
+- **Controls:** Exposure, ISO, and where the camera has them Aperture and Compensation, as above.
+- **A sweep** takes one picture at each position and doesn't count one taken while the focuser was still moving.
+- **No recording** (the Record button is off), and one channel: the JPEG's luminance.
+
+**The probe.** `slopcap-nikonprobe` (a zip of its own, `slopcap-nikonprobe-windows-x64.zip`, with its README; for
+Ubuntu 22.04 or newer and WSL `slopcap-nikonprobe-linux-x64.zip`) asks the camera what it can do and tries each thing
+SlopCap needs: its operations, events and every setting with the values it can take; whether live view starts, how
+large its frames are and how many come a second, and a picture at each zoom level; the shutter speed and ISO moved
+one notch and put back; one test picture into the camera's memory, timed. It writes a report
+(`nikonprobe-<camera>-<time>.txt` and `.json`; the serial number and any text the camera holds, such as the owner's
+name, are left out) and the pictures beside itself. It deletes nothing, formats nothing and writes nothing to the
+card. With no camera found it still writes the report, with what Windows made of each Nikon USB device (its driver,
 class and any Device Manager problem) and what to do about it.
 
 ## 2. Get a good image
@@ -226,8 +309,8 @@ with the box focus is scored in (**Target** / **Frame**); double-click it for th
 while a sweep runs (and after it), its curves show small in a corner of the preview on the other tabs: click them for
 the Focus tab, or × to hide them until the next sweep.
 
-With a Sony camera every frame is a picture taken on purpose: a sweep takes one at each position (see
-[A Sony camera, for focusing](#a-sony-camera-for-focusing)).
+With a Sony camera, or a Nikon's test pictures, every frame is a picture taken on purpose: a sweep takes one at each
+position (see [A Sony camera, for focusing](#a-sony-camera-for-focusing) and [A Nikon DSLR](#a-nikon-dslr)).
 
 With the focal ratio (the rail's **Options → Optics**) and the focuser's microns per step (**Focuser → Step size**)
 entered, the chart also shows the
@@ -445,7 +528,7 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 
 | Option | Does |
 |---|---|
-| `--camera SPEC` | connect at start: `asi`, `asi:1`, `qhy`, `playerone`, `touptek`, `mallincam`, `sim:FILE.ser` (replay), `sim-loop:FILE.ser` (replay forever) |
+| `--camera SPEC` | connect at start: `asi`, `asi:1`, `qhy`, `playerone`, `touptek`, `mallincam`, `sony`, `nikon` (a Nikon's live view), `nikon-stills` (its test pictures), `sim:FILE.ser` (replay), `sim-loop:FILE.ser` (replay forever) |
 | `--out DIR` | recording folder |
 | `--record` | start recording as soon as the camera is connected |
 | `--focuser SPEC` | connect the focuser: `eaf`, `myfp2:PORT`, `moonlite:PORT`, `qfocuser:PORT`, `sim`, or `HOST:PORT` / `indi:HOST:PORT` for the one on an INDI server ([section 4](#4-focus-focus-tab)) |

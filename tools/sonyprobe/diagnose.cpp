@@ -22,10 +22,17 @@ const char* kPickMtp = "Device Manager > this device > Update driver > Browse my
 
 }  // namespace
 
-std::string advice(const UsbRow& r) {
+const Maker& sonyMaker() {
+    static const Maker m{"Sony", 0x054C, "Close Imaging Edge and the Photos app's import",
+                         "the camera is on and set to PC Remote (MENU > Setup > USB Connection)", nullptr};
+    return m;
+}
+
+std::string advice(const UsbRow& r, const Maker& maker) {
     const std::string svc = lower(r.service);
     std::string vendorClass = has(r.usbClass, "class_ff") ? " Its USB class is vendor-specific, so Windows has no driver of its own for it." : "";
     if (svc == "usbccgp") return "the USB composite device: its parts follow";
+    if (maker.massStorage && (svc == "usbstor" || has(r.usbClass, "class_08"))) return maker.massStorage;
     if (svc == "winusb") return "on the WinUSB driver: the probe talks to it through WinUSB.";
     if (svc == "libusbk" || svc == "libusb0")
         return std::format("on the {} driver (as Zadig installs it), which the probe can't use: give it back to Windows ({}), or "
@@ -42,12 +49,12 @@ std::string advice(const UsbRow& r) {
     if (svc == "usbscan" || has(r.setupClass, "image"))
         return std::format("on Windows' scanner and camera (WIA) driver, which the probe can't use: {}.", kPickMtp);
     if (has(svc, "wpd") || has(r.setupClass, "wpd"))
-        return "on Windows' portable-device driver: the probe should see it. Close Imaging Edge and the Photos app's import, "
-               "unplug, plug in again.";
+        return std::format("on Windows' portable-device driver: the probe should see it. {}, unplug, plug in again.", maker.closeFirst);
     return std::format("on the {} driver ({}), which the probe can't use: {}.", r.service, r.setupClass, kGiveBack);
 }
 
-std::vector<std::string> diagnose(const std::vector<UsbRow>& rows, const std::string& wpdProblem, const std::string& edition) {
+std::vector<std::string> diagnose(const std::vector<UsbRow>& rows, const std::string& wpdProblem, const std::string& edition,
+                                  const Maker& maker) {
     std::vector<std::string> out;
     if (!wpdProblem.empty()) out.push_back(wpdProblem + ".");
     const std::string ed = edition.substr(0, edition.find_first_of(", "));   // EditionID: "ProfessionalN", "EducationN"
@@ -56,12 +63,12 @@ std::vector<std::string> diagnose(const std::vector<UsbRow>& rows, const std::st
                                   "Pack is added (Settings > Apps > Optional features > Add a feature > Media Feature Pack), "
                                   "then restart.",
                                   edition));
-    const auto sony = std::ranges::count_if(rows, &UsbRow::sony);
-    if (sony == 0)
-        out.push_back("Windows sees no Sony USB device at all: check the camera is on and set to PC Remote (MENU > Setup > USB "
-                      "Connection), that the cable carries data (some only charge), and that WSL isn't holding it (usbipd list).");
+    if (std::ranges::count_if(rows, &UsbRow::ours) == 0)
+        out.push_back(std::format("Windows sees no {} USB device at all: check {}, that the cable carries data (some only charge), "
+                                  "and that WSL isn't holding it (usbipd list).",
+                                  maker.name, maker.noDevice));
     for (const auto& r : rows)
-        if (r.sony) out.push_back(std::format("{} {}: {}", r.ids, r.name, advice(r)));
+        if (r.ours) out.push_back(std::format("{} {}: {}", r.ids, r.name, advice(r, maker)));
     return out;
 }
 

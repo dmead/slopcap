@@ -55,20 +55,21 @@ std::wstring registry(const wchar_t* name) {
 
 }  // namespace
 
-std::vector<UsbRow> usbDevices(bool all) {
+std::vector<UsbRow> usbDevices(bool all, const Maker& maker) {
     std::vector<UsbRow> out;
     HDEVINFO set = SetupDiGetClassDevsW(nullptr, L"USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
     if (set == INVALID_HANDLE_VALUE) return out;
     SP_DEVINFO_DATA d{};
     d.cbSize = sizeof d;
+    const std::wstring vid = std::format(L"VID_{:04X}", maker.usbVendor);
     for (DWORD i = 0; SetupDiEnumDeviceInfo(set, i, &d); ++i) {
         const auto hw = property(set, d, SPDRP_HARDWAREID), compat = property(set, d, SPDRP_COMPATIBLEIDS);
-        const bool sony = std::ranges::any_of(hw, [](const std::wstring& h) { return upper(h).find(L"VID_054C") != std::wstring::npos; });
+        const bool ours = std::ranges::any_of(hw, [&](const std::wstring& h) { return upper(h).find(vid) != std::wstring::npos; });
         std::wstring cls;
         for (const auto& c : compat)
             if (const auto at = upper(c).find(L"CLASS_"); at != std::wstring::npos && (cls.empty() || c.size() > cls.size())) cls = c.substr(at);
         const bool image = upper(cls).starts_with(L"CLASS_06");
-        if (!sony && !image && !all) continue;
+        if (!ours && !image && !all) continue;
         UsbRow r;
         // the shortest hardware id: vendor and product (and interface), no revision; the instance id (with the serial)
         // is left out
@@ -82,7 +83,7 @@ std::vector<UsbRow> usbDevices(bool all) {
         r.usbClass = utf8(cls);
         ULONG status = 0, problem = 0;
         if (CM_Get_DevNode_Status(&status, &problem, d.DevInst, 0) == CR_SUCCESS && (status & DN_HAS_PROBLEM)) r.problem = problem;
-        r.sony = sony;
+        r.ours = ours;
         out.push_back(std::move(r));
     }
     SetupDiDestroyDeviceInfoList(set);

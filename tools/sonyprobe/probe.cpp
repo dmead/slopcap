@@ -97,14 +97,14 @@ std::string Json::dump(int indent) const {
 
 std::string hex4(uint32_t v) { return std::format("0x{:04X}", v); }
 
-// ---------------------------------------------------------------- the checks
-
 namespace {
 
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 double msSince(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+
+}  // namespace
 
 Json codes(const std::vector<uint16_t>& v) {
     Json a = Json::array();
@@ -119,6 +119,58 @@ std::string hexBytes(const std::vector<uint8_t>& d) {
     return s;
 }
 
+std::string kb(std::size_t bytes) { return bytes >= 1 << 20 ? std::format("{:.1f} MB", bytes / 1048576.0) : std::format("{:.0f} KB", bytes / 1024.0); }
+
+std::string objectSummary(const std::vector<uint8_t>& d) {
+    try {
+        const auto o = ptp::parseObjectInfo(d);
+        return std::format("{}, {}, {} x {}, {}", ptp::formatName(o.format), kb(o.compressedSize), o.imageWidth, o.imageHeight, o.filename);
+    } catch (const std::exception& e) {
+        return std::format("(unreadable: {})", e.what());
+    }
+}
+
+ptp::Response Tracer::transact(uint16_t op, std::span<const uint32_t> params, ptp::Data phase, std::span<const uint8_t> out,
+                               std::vector<uint8_t>* in) {
+    Json e = Json::object();
+    e["atMs"] = msSince(t0_);
+    e["op"] = hex4(op);
+    if (!params.empty()) {
+        Json p = Json::array();
+        for (auto x : params) p.push(std::format("0x{:X}", x));
+        e["params"] = std::move(p);
+    }
+    if (phase == ptp::Data::Out) e["out"] = out.size();
+    const auto t0 = Clock::now();
+    try {
+        auto r = t_.transact(op, params, phase, out, in);
+        e["ms"] = msSince(t0);
+        e["response"] = hex4(r.code);
+        if (!r.params.empty()) {
+            Json p = Json::array();
+            for (auto x : r.params) p.push(std::format("0x{:X}", x));
+            e["responseParams"] = std::move(p);
+        }
+        if (in && phase == ptp::Data::In) e["in"] = in->size();
+        if (op == ptp::kGetObjectInfo && r.ok() && in) e["object"] = objectSummary(*in);
+        add(std::move(e));
+        return r;
+    } catch (const std::exception& x) {
+        e["ms"] = msSince(t0);
+        e["error"] = x.what();
+        add(std::move(e));
+        throw;
+    }
+}
+
+void Tracer::add(Json e) {
+    if (count_++ < 3000) trace_.push(std::move(e));
+}
+
+// ---------------------------------------------------------------- the checks
+
+namespace {
+
 std::string name(uint16_t code) {
     const char* n = sony::propName(code);
     return n ? n : hex4(code);
@@ -127,8 +179,6 @@ std::string name(uint16_t code) {
 double shutterOrder(int64_t v) { return std::log(sony::shutterSeconds(v).value_or(1000.0)); }
 double isoOrder(int64_t v) { return std::log(static_cast<double>(sony::isoNumber(v).value_or(50))); }
 double asIs(int64_t v) { return static_cast<double>(v); }
-
-std::string kb(std::size_t bytes) { return bytes >= 1 << 20 ? std::format("{:.1f} MB", bytes / 1048576.0) : std::format("{:.0f} KB", bytes / 1024.0); }
 
 const char* formName(sony::Prop::Form f) {
     switch (f) {
@@ -166,67 +216,6 @@ Json listProps(const sony::Session& s) {
     }
     return props;
 }
-
-/// "JPEG, 6.1 MB, 6000 x 4000, DSC01234.JPG": an ObjectInfo dataset in a line.
-std::string objectSummary(const std::vector<uint8_t>& d) {
-    try {
-        const auto o = ptp::parseObjectInfo(d);
-        return std::format("{}, {}, {} x {}, {}", ptp::formatName(o.format), kb(o.compressedSize), o.imageWidth, o.imageHeight, o.filename);
-    } catch (const std::exception& e) {
-        return std::format("(unreadable: {})", e.what());
-    }
-}
-
-/// Every transaction through it, timed, into the report: where a camera got stuck shows in the last ones.
-class Tracer final : public ptp::Transport {
-public:
-    explicit Tracer(ptp::Transport& t) : t_(t) {}
-    ptp::Response transact(uint16_t op, std::span<const uint32_t> params, ptp::Data phase, std::span<const uint8_t> out,
-                           std::vector<uint8_t>* in) override {
-        Json e = Json::object();
-        e["atMs"] = msSince(t0_);
-        e["op"] = hex4(op);
-        if (!params.empty()) {
-            Json p = Json::array();
-            for (auto x : params) p.push(std::format("0x{:X}", x));
-            e["params"] = std::move(p);
-        }
-        if (phase == ptp::Data::Out) e["out"] = out.size();
-        const auto t0 = Clock::now();
-        try {
-            auto r = t_.transact(op, params, phase, out, in);
-            e["ms"] = msSince(t0);
-            e["response"] = hex4(r.code);
-            if (!r.params.empty()) {
-                Json p = Json::array();
-                for (auto x : r.params) p.push(std::format("0x{:X}", x));
-                e["responseParams"] = std::move(p);
-            }
-            if (in && phase == ptp::Data::In) e["in"] = in->size();
-            if (op == ptp::kGetObjectInfo && r.ok() && in) e["object"] = objectSummary(*in);
-            add(std::move(e));
-            return r;
-        } catch (const std::exception& x) {
-            e["ms"] = msSince(t0);
-            e["error"] = x.what();
-            add(std::move(e));
-            throw;
-        }
-    }
-    std::string kind() const override { return t_.kind(); }
-    std::vector<ptp::Event> events() const override { return t_.events(); }
-    bool recover(std::string* how = nullptr) override { return t_.recover(how); }
-    Json take() { return std::move(trace_); }
-
-private:
-    void add(Json e) {
-        if (count_++ < 3000) trace_.push(std::move(e));
-    }
-    ptp::Transport& t_;
-    Clock::time_point t0_ = Clock::now();
-    Json trace_ = Json::array();
-    int count_ = 0;
-};
 
 /// The handshake's operations one by one, their answers, for a camera that refused it.
 Json handshakeDiagnosis(ptp::Transport& t, std::ostream& log) {

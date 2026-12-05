@@ -390,4 +390,16 @@ Size size(std::span<const uint8_t> data) { return Decoder(data).run(nullptr); }
 
 Size decodeLuma(std::span<const uint8_t> data, std::vector<uint8_t>& out) { return Decoder(data).run(&out); }
 
+std::span<const uint8_t> findIn(std::span<const uint8_t> b) {
+    std::size_t soi = b.size();
+    for (std::size_t i = 0; i + 2 < b.size(); ++i)
+        if (b[i] == 0xFF && b[i + 1] == 0xD8 && b[i + 2] == 0xFF) {
+            soi = i;
+            break;
+        }
+    for (std::size_t i = b.size(); soi < b.size() && i >= soi + 4; --i)
+        if (b[i - 2] == 0xFF && b[i - 1] == 0xD9) return b.subspan(soi, i - soi);
+    return {};
+}
+
 }  // namespace slopcap::jpeg

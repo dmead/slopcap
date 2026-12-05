@@ -30,7 +30,7 @@ namespace slopcap::app {
 
 namespace {
 
-const char* const kMakers[] = {"asi", "qhy", "playerone", "touptek", "mallincam"};
+const char* const kMakers[] = {"asi", "qhy", "playerone", "touptek", "mallincam", "sony", "nikon", "nikon-stills"};
 const QString kDash = "—";
 const QString kReplay = "replay…";   ///< the box's "Replay a recording…" line, as its spec
 

@@ -1,6 +1,7 @@
-// Picture Transfer Protocol (ISO 15740), what the stills-camera backend needs of it: transactions over a Transport (USB
+// Picture Transfer Protocol (ISO 15740), what the stills-camera backends need of it: transactions over a Transport (USB
 // bulk pipes on Linux and macOS, Windows Portable Devices' MTP-extension commands on Windows), little-endian datasets,
-// and the DeviceInfo and ObjectInfo datasets. Vendor extensions (Sony's) build on this: src/camera/sony_ptp.hpp.
+// and the DeviceInfo, ObjectInfo and DevicePropDesc datasets. Vendor extensions build on this: Sony's in
+// src/camera/sony_ptp.hpp, Nikon's in src/camera/nikon_ptp.hpp.
 #pragma once
 
 #include "camera/camera.hpp"
@@ -16,16 +17,26 @@ namespace slopcap::ptp {
 
 // operations
 inline constexpr uint16_t kGetDeviceInfo = 0x1001, kOpenSession = 0x1002, kCloseSession = 0x1003, kGetObjectInfo = 0x1008,
-                          kGetObject = 0x1009, kGetDevicePropDesc = 0x1014, kGetPartialObject = 0x101B;
+                          kGetObject = 0x1009, kGetDevicePropDesc = 0x1014, kGetDevicePropValue = 0x1015,
+                          kSetDevicePropValue = 0x1016, kGetPartialObject = 0x101B;
+// Operations that change what a camera's card holds. Nothing here sends them; they are named so that code which must
+// never send them (src/camera/nikon_ptp.cpp) and the tests' fakes can say which they mean.
+inline constexpr uint16_t kDeleteObject = 0x100B, kSendObjectInfo = 0x100C, kSendObject = 0x100D, kInitiateCapture = 0x100E,
+                          kFormatStore = 0x100F, kSetObjectProtection = 0x1012, kMoveObject = 0x1019, kCopyObject = 0x101A,
+                          kInitiateOpenCapture = 0x101C;
 // responses
 inline constexpr uint16_t kOk = 0x2001, kGeneralError = 0x2002, kSessionNotOpen = 0x2003, kOperationNotSupported = 0x2005,
-                          kParameterNotSupported = 0x2006, kInvalidObjectHandle = 0x2009, kAccessDenied = 0x200F, kDeviceBusy = 0x2019,
+                          kParameterNotSupported = 0x2006, kInvalidObjectHandle = 0x2009, kDevicePropNotSupported = 0x200A,
+                          kAccessDenied = 0x200F, kDeviceBusy = 0x2019, kInvalidDevicePropValue = 0x201C,
                           kSessionAlreadyOpen = 0x201E;
-// data types of device properties
+// events
+inline constexpr uint16_t kEventObjectAdded = 0x4002, kEventDevicePropChanged = 0x4006, kEventStoreFull = 0x400A,
+                          kEventCaptureComplete = 0x400D;
+// data types of device properties (0x4000 added: an array of that type)
 inline constexpr uint16_t kInt8 = 1, kUint8 = 2, kInt16 = 3, kUint16 = 4, kInt32 = 5, kUint32 = 6, kInt64 = 7, kUint64 = 8,
-                          kString = 0xFFFF;
+                          kInt128 = 9, kUint128 = 10, kString = 0xFFFF;
 // object formats
-inline constexpr uint16_t kFormatJpeg = 0x3801, kFormatSonyArw = 0xB101;
+inline constexpr uint16_t kFormatUndefined = 0x3000, kFormatJpeg = 0x3801, kFormatSonyArw = 0xB101;
 /// More data than any picture: a length past it is a damaged answer, not something to make room for.
 inline constexpr uint64_t kMaxData = uint64_t{1} << 30;
 
@@ -151,5 +162,22 @@ struct ObjectInfo {
 };
 ObjectInfo parseObjectInfo(std::span<const uint8_t> data);
 std::vector<uint8_t> packObjectInfo(const ObjectInfo& info);
+
+/// One device property as the camera describes it (the DevicePropDesc dataset, GetDevicePropDesc's answer): its type,
+/// whether the computer may set it, its value and what values it can take.
+struct PropDesc {
+    enum class Form : uint8_t { None = 0, Range = 1, Enum = 2 };
+    uint16_t code = 0, type = 0;
+    uint8_t getSet = 0;               ///< 1: can be set
+    int64_t factory = 0, current = 0; ///< a string reads as 0 (its text is in `text`), an array as its length
+    Form form = Form::None;
+    int64_t min = 0, max = 0, step = 0;
+    std::vector<int64_t> values;      ///< Enum: what the camera offers
+    std::string text;                 ///< a string property's value
+    std::vector<std::string> texts;   ///< and, with Enum, the values it offers
+    bool settable() const { return getSet == 1; }
+};
+PropDesc parsePropDesc(std::span<const uint8_t> data);
+std::vector<uint8_t> packPropDesc(const PropDesc& p);   ///< for fakes and tests (arrays come out empty)
 
 }  // namespace slopcap::ptp

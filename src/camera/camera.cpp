@@ -1,6 +1,22 @@
 #include "camera/camera.hpp"
 
+#include <atomic>
+#include <cstdio>
+
 namespace slopcap {
+
+namespace {
+
+std::atomic<CameraLogSink> g_log{nullptr};
+
+}  // namespace
+
+void cameraLog(const std::string& line) {
+    if (const CameraLogSink sink = g_log.load()) sink(line);
+    else std::fprintf(stderr, "camera: %s\n", line.c_str());
+}
+
+void setCameraLog(CameraLogSink sink) { g_log = sink; }
 
 const char* bayerName(Bayer b) {
     switch (b) {

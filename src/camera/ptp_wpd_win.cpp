@@ -103,7 +103,7 @@ public:
         client->SetUnsignedIntegerValue(kClientQos, SECURITY_IMPERSONATION);
         hr = dev_->Open(wide(id).c_str(), client.get());
         if (hr == E_ACCESSDENIED)
-            throw CameraError(std::format("open {}: access denied (in use by another program, such as Imaging Edge or a photo importer?)", usbIdsOf(id)));
+            throw CameraError(std::format("open {}: access denied (in use by another program: the camera maker's own, or a photo importer?)", usbIdsOf(id)));
         if (FAILED(hr)) throw CameraError(std::format("open {}: {}", usbIdsOf(id), hresultText(hr)));
     }
     ~SystemDevice() override { dev_->Close(); }

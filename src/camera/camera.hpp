@@ -81,6 +81,13 @@ struct CameraError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+/// A line for the application's log from a camera backend: something whoever reads the log should know that is not a
+/// failure (a DSLR whose live view ended by itself and was started again). It goes to stderr until the application
+/// says where (the program sends it to its session log); called from the backends' own threads.
+void cameraLog(const std::string& line);
+using CameraLogSink = void (*)(const std::string& line);
+void setCameraLog(CameraLogSink sink);   ///< nullptr: stderr again
+
 /// A connected camera. Not thread-safe: one capture thread drives it; configuration happens while stopped
 /// unless a backend documents otherwise.
 class ICamera {

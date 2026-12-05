@@ -1,5 +1,6 @@
 #include "camera/open_camera.hpp"
 
+#include "camera/nikon_camera.hpp"
 #include "camera/sim_camera.hpp"
 #include "camera/sony_camera.hpp"
 #ifdef SLOPCAP_HAVE_ASI
@@ -99,8 +100,15 @@ std::unique_ptr<ICamera> openCamera(std::string_view spec) {
         if (spec.size() > 4 && spec[4] != ':') throw CameraError(std::format("bad camera spec '{}'", spec));
         return std::make_unique<SonyCamera>(spec.size() > 5 ? spec.substr(5) : std::string_view());
     }
+    if (spec.starts_with("nikon")) {   // the same; its live view, or (nikon-stills) its test pictures
+        const bool stills = spec.starts_with("nikon-stills");
+        const std::size_t n = stills ? 12 : 5;
+        if (spec.size() > n && spec[n] != ':') throw CameraError(std::format("bad camera spec '{}'", spec));
+        return std::make_unique<NikonCamera>(stills ? NikonCamera::Mode::Stills : NikonCamera::Mode::LiveView,
+                                             spec.size() > n + 1 ? spec.substr(n + 1) : std::string_view());
+    }
     throw CameraError(std::format("unknown camera spec '{}' (use asi[:N], qhy[:N], playerone[:N], touptek[:N], mallincam[:N], sony[:N], "
-                                  "sim:FILE.ser)",
+                                  "nikon[:N], nikon-stills[:N], sim:FILE.ser)",
                                   spec));
 }
 
@@ -138,6 +146,12 @@ std::vector<std::string> listCameras() {
     const auto sony = SonyCamera::list();
     for (std::size_t i = 0; i < sony.size(); ++i)
         out.push_back(std::format("sony:{}  {}{}", i, sony[i].model, sony[i].problem.empty() ? "" : "  (" + sony[i].problem + ")"));
+    // a Nikon that was found, as each of the two cameras it can be (which of them it really offers, opening it tells)
+    const auto nikon = NikonCamera::list();
+    for (const auto& [spec, what] : {std::pair{"nikon", "live view"}, std::pair{"nikon-stills", "test pictures"}})
+        for (std::size_t i = 0; i < nikon.size(); ++i)
+            out.push_back(
+                std::format("{}:{}  {}  {}{}", spec, i, nikon[i].model, what, nikon[i].problem.empty() ? "" : "  (" + nikon[i].problem + ")"));
     return out;
 }
 

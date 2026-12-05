@@ -75,6 +75,7 @@ One rail entry per kind of device. Each page has the connection and every settin
 | | Supported | How |
 |---|---|---|
 | **Cameras** | ZWO, QHY, Player One, ToupTek, MallinCam; a `.ser` file replayed | the makers' SDKs, included |
+| | a Nikon DSLR on USB: its live view as video, test pictures for focusing ([not yet run on a real one](docs/user-guide.md#a-nikon-dslr)) | Windows' own camera driver, or libusb |
 | **Focusers** | ZWO EAF | ZWO's SDK, included |
 | | myFocuserPro2 (Gemini EAF); MoonLite-compatible; QHY Q-Focuser | a serial port |
 | | any focuser on an INDI server | INDI |

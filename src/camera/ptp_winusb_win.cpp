@@ -274,8 +274,13 @@ std::vector<UsbCameraEntry> listUsbCameras(uint16_t vendor) {
     return out;
 }
 
-std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id) {
+std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id, uint16_t vendor, bool stillImageOnly) {
     if (!id.starts_with("winusb:") || id.size() == 7) throw CameraError(std::format("no WinUSB camera {}", id));
+    if (vendor) {   // (the path names the device itself: its vendor is in it)
+        uint16_t vid = 0, pid = 0;
+        idsOf(wide(id.substr(7)), vid, pid);
+        if (vid != vendor) throw CameraError(std::format("the WinUSB device is not that maker's (USB vendor {:04x})", vid));
+    }
     HANDLE file = CreateFileW(wide(id.substr(7)).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr);
     if (file == INVALID_HANDLE_VALUE) throw CameraError(lastError("open the camera"));
@@ -302,6 +307,12 @@ std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id) {
         WinUsb_Free(usb);
         CloseHandle(file);
         throw CameraError("the camera's USB interface has no pair of bulk pipes (not its PTP interface?)");
+    }
+    if (stillImageOnly && desc.bInterfaceClass != 6) {   // (before anything is sent to it)
+        WinUsb_Free(usb);
+        CloseHandle(file);
+        throw CameraError(
+            std::format("the WinUSB device's interface is not a camera's (USB class {})", static_cast<int>(desc.bInterfaceClass)));
     }
     WinUsb_ResetPipe(usb, in);   // (as libusb's clear_halt: a pipe left stalled by an earlier program)
     WinUsb_ResetPipe(usb, out);

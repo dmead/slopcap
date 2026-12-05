@@ -61,8 +61,10 @@ add_library(slopcap_core STATIC
 target_sources(slopcap_core PRIVATE src/camera/open_camera.cpp)
 # Sony cameras in PC Remote mode: PTP with Sony's extension, through Windows' own driver (WPD) or libusb (loaded at run
 # time), no vendor SDK; the pictures' JPEG decoded here.
-target_sources(slopcap_core PRIVATE src/camera/ptp.cpp src/camera/ptp_usb.cpp src/camera/ptp_wpd.cpp src/camera/sony_ptp.cpp
-  src/camera/sony_camera.cpp src/camera/jpeg_luma.cpp)
+target_sources(slopcap_core PRIVATE src/camera/ptp.cpp src/camera/ptp_usb.cpp src/camera/ptp_wpd.cpp src/camera/ptp_devices.cpp
+  src/camera/sony_ptp.cpp src/camera/sony_camera.cpp src/camera/jpeg_luma.cpp)
+# Nikon DSLRs the same way (PTP with Nikon's extension): the live view as a video camera, test pictures as a stills one.
+target_sources(slopcap_core PRIVATE src/camera/nikon_ptp.cpp src/camera/nikon_camera.cpp)
 if(WIN32)
   target_sources(slopcap_core PRIVATE src/camera/ptp_wpd_win.cpp src/camera/ptp_winusb_win.cpp)
   target_link_libraries(slopcap_core PUBLIC ole32 setupapi cfgmgr32 winusb)
@@ -315,6 +317,15 @@ if(WIN32)
   target_sources(slopcap-sonyprobe PRIVATE tools/sonyprobe/windevices.cpp)
 endif()
 target_link_libraries(slopcap-sonyprobe PRIVATE slopcap_core slopcap_warnings)
+# What a Nikon DSLR does over USB (live view, settings, a picture into its memory), the same way (tools/nikonprobe). It
+# shares the Sony probe's report writing and its account of what Windows made of a camera.
+add_executable(slopcap-nikonprobe tools/nikonprobe/main.cpp tools/nikonprobe/nikon_probe.cpp tools/sonyprobe/probe.cpp
+  tools/sonyprobe/diagnose.cpp)
+if(WIN32)
+  target_sources(slopcap-nikonprobe PRIVATE tools/sonyprobe/windevices.cpp)
+endif()
+target_include_directories(slopcap-nikonprobe PRIVATE tools/sonyprobe)
+target_link_libraries(slopcap-nikonprobe PRIVATE slopcap_core slopcap_warnings)
 
 if(SLOPCAP_BUILD_CAMPROBE)
   if(WIN32 AND NOT WIN_SDK_DLL_DIR)
@@ -389,6 +400,7 @@ if(SLOPCAP_BUILD_GUI)
     endif()
     target_compile_definitions(slopcap PRIVATE SLOPCAP_GIT="${SLOPCAP_GIT}")
     target_compile_definitions(slopcap-sonyprobe PRIVATE SLOPCAP_GIT="${SLOPCAP_GIT}")
+    target_compile_definitions(slopcap-nikonprobe PRIVATE SLOPCAP_GIT="${SLOPCAP_GIT}")
     # macOS: build/<preset>/SlopCap.app. tools/macos-app.sh makes it self-contained (Qt inside) and signs it.
     if(APPLE)
       set_target_properties(slopcap PROPERTIES
@@ -459,9 +471,11 @@ if(SLOPCAP_BUILD_TESTS)
       tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_dispersion.cpp tests/test_livestack.cpp)
     target_link_libraries(slopcap-tests PRIVATE slopcap_core slopcap_warnings Catch2::Catch2WithMain)
     # Sony cameras against a fake one (tests/fakes/fake_sony.*), the probe's checks included
-    target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/jpeg_writer.cpp tools/sonyprobe/probe.cpp
-      tools/sonyprobe/diagnose.cpp)
-    target_include_directories(slopcap-tests PRIVATE tests tools/sonyprobe)
+    target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
+      tools/sonyprobe/probe.cpp tools/sonyprobe/diagnose.cpp)
+    # and Nikon DSLRs against theirs (tests/fakes/fake_nikon.*), with their probe's
+    target_sources(slopcap-tests PRIVATE tests/test_nikon.cpp tests/fakes/fake_nikon.cpp tools/nikonprobe/nikon_probe.cpp)
+    target_include_directories(slopcap-tests PRIVATE tests tools/sonyprobe tools/nikonprobe)
     if(CMAKE_CROSSCOMPILING)
       add_test(NAME unit COMMAND slopcap-tests)   # the Windows build: discovery would have to run the exe here
     else()
@@ -520,7 +534,8 @@ if(SLOPCAP_BUILD_TESTS)
         add_executable(slopcap-app-tests tests/app_main.cpp tests/app_harness.cpp tests/test_app_window.cpp tests/test_app_focus.cpp
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_control.cpp tests/test_app_automation.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
           tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/test_app_focuser.cpp tests/fakes/fake_mounts.cpp tests/fakes/fake_focusers.cpp
-          tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/jpeg_writer.cpp)
+          tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
+          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)

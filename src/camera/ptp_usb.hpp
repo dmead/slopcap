@@ -107,8 +107,11 @@ struct UsbCameraEntry {
 /// interface is vendor-specific but has a pair of bulk pipes. Linux and macOS: through libusb (empty when it isn't
 /// installed: libusbProblem() says so). Windows: the devices on the WinUSB driver.
 std::vector<UsbCameraEntry> listUsbCameras(uint16_t vendor = 0);
-/// The camera's bulk pipes, its PTP interface claimed. Throws CameraError (in use, no permission, gone).
-std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id);
+/// The camera's bulk pipes, its PTP interface claimed. Throws CameraError (in use, no permission, gone). With
+/// `vendor`, only a device of that USB vendor is opened (the id names a place on the bus, where another device may
+/// since have been plugged in); with `stillImageOnly`, only through a Still Image interface, never a vendor-specific
+/// one. Nothing is sent to a device that fails either test.
+std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id, uint16_t vendor = 0, bool stillImageOnly = false);
 /// Why libusb couldn't be loaded; empty when it could (and on Windows).
 std::string libusbProblem();
 

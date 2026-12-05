@@ -274,7 +274,7 @@ std::vector<UsbCameraEntry> listUsbCameras(uint16_t vendor) {
     return out;
 }
 
-std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id) {
+std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id, uint16_t vendor, bool stillImageOnly) {
     Lib& l = lib();
     if (!l.problem.empty()) throw CameraError(l.problem);
     libusb_device** devs = nullptr;
@@ -283,7 +283,12 @@ std::unique_ptr<UsbPipe> openUsbCamera(const std::string& id) {
     std::string problem = std::format("no USB camera {} (unplugged?)", id);
     for (long i = 0; i < n && !pipe; ++i) {
         if (idOf(l, devs[i]) != id) continue;
-        const auto itf = findInterface(l, devs[i], true);
+        libusb_device_descriptor d{};
+        if (vendor && (l.get_device_descriptor(devs[i], &d) != 0 || d.idVendor != vendor)) {
+            problem = std::format("{} is no longer that camera (unplugged, and something else plugged in?)", id);
+            break;
+        }
+        const auto itf = findInterface(l, devs[i], !stillImageOnly);
         if (!itf) {
             problem = std::format("{} has no PTP interface (is the camera in PC Remote mode?)", id);
             break;
