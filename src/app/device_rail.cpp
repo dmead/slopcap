@@ -2,6 +2,7 @@
 
 #include "app/theme.hpp"
 
+#include <QLabel>
 #include <QPainter>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -42,9 +43,9 @@ private:
 DeviceRail::DeviceRail(QWidget* parent) : QFrame(parent) {
     setProperty("role", "panel");
     column_ = new QVBoxLayout(this);
-    column_->setContentsMargins(4, 10, 4, 10);
-    column_->setSpacing(4);
-    setFixedWidth(92);   // (two short lines for the longer names: the picture has the width)
+    column_->setContentsMargins(4, 6, 4, 8);
+    column_->setSpacing(2);
+    setFixedWidth(124);   // (the longest name on one line; some sixteen entries have to fit a small laptop's height)
     panes_ = new QStackedWidget;
     panes_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     panes_->hide();
@@ -60,6 +61,19 @@ void DeviceRail::addPane(const QString& key, const QString& title, QWidget* pane
     items_.push_back({key, b, pane});
     // a click on the open entry closes its pane
     connect(b, &QPushButton::clicked, this, [this, key](bool on) { setOpen(on ? key : QString()); });
+}
+
+QPushButton* DeviceRail::addTab(const QString& title) {
+    auto* b = new Entry(title, false);
+    b->setAccessibleName(title);
+    column_->addWidget(b);
+    return b;
+}
+
+void DeviceRail::addGroup(const QString& title) {
+    auto* l = theme::label(title.toUpper(), "railGroup");
+    l->setAccessibleName(title);
+    column_->addWidget(l);
 }
 
 void DeviceRail::addStretch() { column_->addStretch(1); }

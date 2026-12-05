@@ -1,12 +1,13 @@
-// SlopCap's main window, laid out as the "SlopCap UI" design canvas: a header (modes, target, filter, camera), the
-// device rail down the left edge (app/device_rail.hpp: a pane per device with its connection and all its settings,
-// and Options; an open pane is a page that takes the three columns' place), three columns whose side panels change
-// with the mode, and a status footer.
+// SlopCap's main window: a header (target, filter, camera), the rail down the left edge (app/device_rail.hpp: the one
+// menu, in the order of a night; a pane per device with its connection and all its settings, pages of their own such
+// as Options, and the tabs below; an open pane is a page that takes the three columns' place), three columns whose
+// side panels change with the tab, and a status footer. The tabs (the rail's "Set up" and "Image" entries):
 //   Capture    camera + capture settings | live preview with toolbar and histogram | target, focuser, mount, raw histogram
 //   Focus      sweep settings | per-channel focus curves | best focus per channel, strategy, go to
 //   Collimate  method | live preview with ring/shadow overlay | offset readouts
 //   ADC        steps | live preview with the colour channels' offset | residual, guidance, what the air does
-//   Binocular  the two cameras and the stack | the live stack of both, fused | the picture's controls
+//   Live stack (Binocular in the code: it began as two cameras on a binocular) the two cameras and the stack | the
+//              live stack of both, fused | the picture's controls
 //   Align, Sequence: in the design, not built yet (shown disabled)
 #pragma once
 
@@ -98,7 +99,7 @@ public:
     void toggleRecording();
     void stopCapture() { stopSession(); }
     void printSummary() const;                   ///< status to stdout (smoke tests)
-    void showTab(const QString& name);           ///< capture / focus / collimate / adc / binocular
+    void showTab(const QString& name);           ///< capture / focus / collimate / adc / livestack (or binocular)
     /// Open one of the rail's panes: cameras, wheel, focuser, mount or options; empty: close the open one.
     /// mount:settings and mount:log open the Mount pane at that part.
     void showPane(const QString& name);

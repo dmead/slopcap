@@ -447,10 +447,10 @@ void BinocularPanel::buildLeft() {
     auto* l = new QVBoxLayout(left_);
     l->setContentsMargins(16, 16, 16, 16);
     l->setSpacing(14);
-    l->addWidget(theme::section("Binocular"));
+    l->addWidget(theme::section("Live stack"));
     // what this is: in the tips window (app/tips_window.hpp), not in the controls' way
     auto* how = theme::button("How this works");
-    how->setToolTip("What Binocular mode does, in a window of its own");
+    how->setToolTip("What the live stack does, with one camera and with two, in a window of its own");
     connect(how, &QPushButton::clicked, this, &BinocularPanel::howRequested);
     l->addWidget(how);
 
@@ -697,7 +697,7 @@ CameraNow BinocularPanel::secondNow() {
         return now;
     }
     const auto stacked = second_->stack.stats().added;
-    now.state = !active_ ? QString("Connected · stacked on the Binocular tab")
+    now.state = !active_ ? QString("Connected · stacked on the Live stack tab")
                 : stacked ? QString("Stacking · %1 frames").arg(stacked)
                           : QString("Connected · no planet in view yet");
     now.roi = secondRoi_;

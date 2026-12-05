@@ -31,7 +31,7 @@ const std::vector<TipsWindow::Tip>& TipsWindow::tips() {
           "Rotate the ADC in its holder so the levers are <b>level with the horizon</b> (or spread them a little and turn "
           "the ADC until the arrow only shrinks).",
           "Spread the levers evenly until the arrow is gone. Too far reverses it. Check again as the planet climbs or sinks."}},
-        {"binocular", "Binocular · two cameras, one picture",
+        {"binocular", "Live stack · one camera, or two on a binocular",
          "Two cameras on two telescopes side by side, one picture. Each camera's frames are lined up and added as they "
          "arrive; the colour camera gives the colours, a mono camera behind a red or infrared filter adds the fine detail "
          "the seeing leaves it. With one camera, this is its live stack.",

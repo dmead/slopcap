@@ -1,5 +1,6 @@
-// The device rail down the window's left edge (app/device_rail.hpp): its entries, a pane open at a time as a page in
-// the tab's columns' place, full view; the Cameras page with its two areas (app/cameras_page.hpp: the same cameras in
+// The rail down the window's left edge (app/device_rail.hpp): its headings and entries (the devices' pages, the
+// window's tabs, Options), a pane open at a time as a page in the tab's columns' place, full view; the Cameras page
+// with its two areas (app/cameras_page.hpp: the same cameras in
 // both boxes, connecting each, why one didn't open, the facts, the settings); and the Mount pane through the window
 // (which mount, connect at start, the way from the Capture tab's mount panel to the log). What the other panes' fields
 // set is with the thing they set: the focuser's and the optics in test_app_window.cpp and test_app_focus.cpp, the
@@ -81,11 +82,18 @@ private:
     QPointer<QTcpSocket> client_;
 };
 
+/// The window's header: the bar the Target box is in.
+QWidget* header(MainWindow& w) {
+    for (auto* f : w.findChildren<QFrame*>())
+        if (f->property("role").toString() == "header") return f;
+    return nullptr;
+}
+
 bool pickable(CameraArea* area, int line) { return static_cast<bool>(area->box()->model()->flags(area->box()->model()->index(line, 0)) & Qt::ItemIsEnabled); }
 
 }  // namespace
 
-TEST_CASE("rail: an entry per kind of device, one pane open at a time as a page, hidden in full view", "[app][rail]") {
+TEST_CASE("rail: the one menu under its headings, one pane open at a time as a page, hidden in full view", "[app][rail]") {
     clearSettings();
     auto& m = Modals::get();
     m.clear();
@@ -119,9 +127,45 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time as a page,
         CHECK_FALSE(rail->connected(key));   // nothing is connected yet
     }
     CHECK(names == QStringList{"Cameras", "Filter wheel", "Focuser", "Mount", "Options"});
-    for (auto* b : rail->findChildren<QPushButton*>()) CHECK_FALSE(b->text().contains("Second"));   // one entry for both cameras
-    CHECK(rail->entry("options")->y() - (rail->entry("mount")->y() + rail->entry("mount")->height()) > 100);
+    for (auto* b : rail->findChildren<QPushButton*>()) {
+        CHECK_FALSE(b->text().contains("Second"));   // one entry for both cameras
+        CHECK_FALSE(b->text().contains('\n'));       // each name on one line
+        CHECK(b->x() + b->width() <= rail->width());
+    }
     CHECK_FALSE(rail->entry("nothing"));
+    // the tabs are entries of the rail too (the header has none): in the order of a night under their headings, the
+    // ones not built yet shown but not to be picked; Options at the foot, apart from the rest
+    QStringList tabs;
+    int under = rail->entry("mount")->y();
+    for (const int id : {MainWindow::Collimate, MainWindow::Adc, MainWindow::Focus, MainWindow::Align, MainWindow::Capture,
+                         MainWindow::Binocular, MainWindow::Sequence}) {
+        auto* b = p.modes->button(id);
+        REQUIRE(b);
+        CHECK(rail->isAncestorOf(b));
+        CHECK(b->isVisible());
+        CHECK(b->isCheckable());
+        CHECK(b->y() > under);
+        under = b->y();
+        CHECK(b->isEnabled() == (id != MainWindow::Align && id != MainWindow::Sequence));
+        CHECK_FALSE(b->toolTip().isEmpty());
+        tabs << b->text();
+    }
+    CHECK(tabs == QStringList{"Collimate", "ADC", "Focus", "Align", "Capture", "Live stack", "Sequence"});
+    CHECK_FALSE(header(w)->isAncestorOf(p.modes->button(MainWindow::Capture)));
+    QStringList headings;
+    int last = -1;
+    for (auto* l : rail->findChildren<QLabel*>()) {
+        CHECK(l->isVisible());
+        CHECK(l->y() > last);
+        last = l->y();
+        headings << l->accessibleName();
+    }
+    CHECK(headings == QStringList{"Equipment", "Set up", "Image"});
+    CHECK(rail->findChildren<QLabel*>().at(0)->y() < rail->entry("cameras")->y());
+    CHECK(rail->findChildren<QLabel*>().at(1)->y() > rail->entry("mount")->y());
+    CHECK(rail->findChildren<QLabel*>().at(2)->y() > p.modes->button(MainWindow::Align)->y());
+    CHECK(rail->entry("options")->y() - (under + p.modes->button(MainWindow::Sequence)->height()) > 60);
+    CHECK(rail->entry("options")->y() + rail->entry("options")->height() <= rail->height());
     // the gear and its dialog are gone from the header
     CHECK_FALSE(button(&w, "⚙"));
     for (auto* b : w.findChildren<QPushButton*>()) CHECK(b->toolTip() != "Settings");
@@ -145,7 +189,8 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time as a page,
         CHECK_FALSE(p.left->isVisible());
         CHECK_FALSE(p.right->isVisible());
         CHECK_FALSE(p.preview->isVisible());
-        CHECK(p.modes->button(MainWindow::Capture)->isVisible());   // the header stays
+        CHECK(p.modes->button(MainWindow::Capture)->isVisible());   // the rail stays, with the way back to the tabs
+        CHECK(p.target->isVisible());                               // and the header
         CHECK(p.fState->isVisible());                               // and the bar at the foot
         for (int j = 0; j < keys.size(); ++j) {
             CHECK(rail->entry(keys[j])->isChecked() == (i == j));
@@ -208,7 +253,7 @@ TEST_CASE("rail: an entry per kind of device, one pane open at a time as a page,
     for (const QString& key : rail->keys()) CHECK_FALSE(rail->entry(key)->isChecked());
     w.setMode(MainWindow::Capture);
 
-    // a tab picked at the top goes back to the tabs, at that one; also the tab that was showing
+    // a tab picked in the rail goes back to the tabs, at that one; also the tab that was showing
     w.showPane("focuser");
     p.modes->button(MainWindow::Binocular)->click();
     CHECK(rail->open().isEmpty());
@@ -408,7 +453,7 @@ TEST_CASE("rail: the Cameras page: two areas alike, each with its box, why a cam
     CHECK(one->fact("In use") == "320 × 240 at 0, 0 · 8-bit");
     CHECK(two->fact("In use") == "160 × 120 at 0, 0 · 8-bit");
     CHECK(one->fact("State") == "Previewing");
-    CHECK(two->fact("State") == "Connected · stacked on the Binocular tab");
+    CHECK(two->fact("State") == "Connected · stacked on the Live stack tab");
     // the live ones come with the timer, while the page shows
     CHECK(waitFor([&] { return one->fact("Frame rate").endsWith(" fps") && two->fact("Frame rate").endsWith(" fps"); }, 5000));
     CHECK(one->fact("Dropped") == "0");

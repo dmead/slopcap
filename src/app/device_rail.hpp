@@ -1,9 +1,13 @@
-// The rail down the window's left edge: one entry per kind of device (cameras, filter wheel, focuser, mount)
-// and Options at the foot. An entry opens that device's pane: a page with the whole window to the right of the rail,
-// with the device's connection and every setting it has in one place, so nothing is set in a dialog. The open entry
-// closes it again (as picking one of the tabs at the top does), and one pane shows at a time.
-// A device's entry carries a dot: green while it is connected. The rail is for connecting and setting up; what is
-// used while observing (gain, exposure, the focuser's and the mount's buttons) stays in the tabs' own columns.
+// The rail down the window's left edge: the one menu, in the order of a night, under small headings: Plan (what is
+// up tonight), Equipment (a page per kind of device), Set up (collimating, the ADC, focusing), Image (capturing, the
+// live stack, sequences), Review (what was recorded), and Options at the foot.
+// Its entries are of two kinds. A pane's entry (addPane) opens a page with the whole window to the right of the rail:
+// a device's connection and every setting it has in one place, so nothing is set in a dialog; or a page of its own
+// such as Tonight. The open entry closes it again, and one pane shows at a time. A tab's entry (addTab) is one of the
+// window's own screens, the ones with the live picture between two columns: the rail only holds its button, and the
+// window says what a click does (it closes the open pane and shows that screen).
+// A device's entry carries a dot: green while it is connected. What is used while observing (gain, exposure, the
+// focuser's and the mount's buttons) stays in the tabs' own columns.
 #pragma once
 
 #include <QFrame>
@@ -25,6 +29,9 @@ public:
     /// An entry called `title` (a line break where the name wraps) that opens `pane`, a page. `key` names it for
     /// setOpen() and --pane. `device`: it has a connection, shown as a dot.
     void addPane(const QString& key, const QString& title, QWidget* pane, bool device = true);
+    /// An entry for one of the window's own screens: checkable, lit by whoever owns it (the window's group of tabs).
+    QPushButton* addTab(const QString& title);
+    void addGroup(const QString& title);   ///< a small heading over the entries that follow
     void addStretch();   ///< what is added after it sits at the foot
     /// The open pane, to go beside the rail in the place of everything else; hidden while none is open.
     QWidget* panes() const;

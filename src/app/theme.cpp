@@ -85,6 +85,7 @@ QFrame[role="nav"] { background: %2; border: 1px solid %6; border-radius: 8px; }
 QFrame[role="pill"] { border: 1px solid %6; border-radius: 12px; }
 
 QLabel[role="section"] { color: %10; font-size: 11px; font-weight: 600; letter-spacing: 1px; }
+QLabel[role="railGroup"] { color: %11; font-size: 10px; font-weight: 600; letter-spacing: 1px; padding: 8px 0 1px 8px; }
 QLabel[role="muted"] { color: %10; }
 QLabel[role="dim"] { color: %11; font-size: 11px; }
 QLabel[role="mono"] { font-family: "%12"; }
@@ -116,9 +117,10 @@ QPushButton[variant="segment"] { background: transparent; color: %10; border: no
 QPushButton[variant="segment"]:checked { background: %6; color: %1; font-weight: 400; }
 QPushButton[variant="mono"] { font-family: "%12"; }
 QPushButton[variant="option"] { text-align: left; padding: 6px 10px; }
-QPushButton[variant="rail"] { background: transparent; color: %10; border: none; border-radius: 6px; padding: 9px 4px 9px 24px; text-align: left; }
+QPushButton[variant="rail"] { background: transparent; color: %10; border: none; border-radius: 6px; padding: 4px 4px 4px 24px; min-height: 18px; text-align: left; }
 QPushButton[variant="rail"]:hover { background: %4; }
 QPushButton[variant="rail"]:checked { background: %8; color: %7; font-weight: 600; }
+QPushButton[variant="rail"]:disabled { color: #4a525b; }
 
 QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox { background: %4; color: %1; border: 1px solid %5; border-radius: 6px; padding: 5px 8px; selection-background-color: %7; selection-color: #1a1205; }
 QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: %9; }

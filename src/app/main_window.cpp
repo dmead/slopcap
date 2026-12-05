@@ -502,15 +502,38 @@ void MainWindow::buildRail() {
     wheelPane_ = new FilterWheelPane(*wheel_);
     optionsPane_ = new OptionsPane;
     buildCamerasPage();
-    // Each a page with the window to the right of the rail to itself (the tab's columns give way to it).
+    // The one menu, in the order of a night. A pane is a page with the window to the right of the rail to itself (the
+    // tab's columns give way to it); a tab is one of the window's own screens, the live picture between two columns.
+    modes_ = new QButtonGroup(this);
+    auto tab = [this](Mode m, const QString& title, const QString& tip) {
+        auto* b = rail_->addTab(title);
+        b->setToolTip(tip);
+        modes_->addButton(b, m);
+        return b;
+    };
+    rail_->addGroup("Equipment");
     rail_->addPane("cameras", "Cameras", page(camerasPage_, false));   // (it scrolls by itself)
-    rail_->addPane("wheel", "Filter\nwheel", page(wheelPane_));
+    rail_->addPane("wheel", "Filter wheel", page(wheelPane_));
     rail_->addPane("focuser", "Focuser", page(focuserPane_));
     rail_->addPane("mount", "Mount", page(mountPane_, false));   // (its settings and its log scroll, each in its column)
+    rail_->addGroup("Set up");
+    tab(Collimate, "Collimate", "Line up the telescope's mirrors on a defocused star");
+    tab(Adc, "ADC", "Atmospheric dispersion corrector: line up the planet's red and blue images");
+    tab(Focus, "Focus", "A focus sweep, colour by colour, and the best focus from its curves");
+    tab(Align, "Align", "Drift alignment with the target outline: designed, not built yet")->setEnabled(false);
+    rail_->addGroup("Image");
+    tab(Capture, "Capture", "The live picture, the camera's settings and recording");
+    tab(Binocular, "Live stack", "A live stack of the camera's frames, and one picture from two cameras on two telescopes side by side");
+    tab(Sequence, "Sequence", "Timed WinJUPOS sets: designed, not built yet")->setEnabled(false);
     rail_->addStretch();
     rail_->addPane("options", "Options", page(optionsPane_), false);
-    rail_->entry("cameras")->setToolTip("The camera the Capture tab runs, and the second one Binocular mode can add (the dot: the first)");
+    rail_->entry("cameras")->setToolTip("The camera the Capture tab runs, and the second one the Live stack tab can add (the dot: the first)");
     rail_->entry("options")->setToolTip("The optics and the site");
+    // (a tab picked while one of the rail's pages shows: back to the tabs, at that one)
+    connect(modes_, &QButtonGroup::idClicked, this, [this](int id) {
+        showPane({});
+        setMode(static_cast<Mode>(id));
+    });
 
     connect(rail_, &DeviceRail::openChanged, this, [this](const QString& key) {
         updateColumns();
@@ -654,8 +677,8 @@ void MainWindow::updateCameraPane() {
     if (bino_->hasSecond()) two->choose(bino_->secondSpec());
     two->setConnected(bino_->hasSecond());
     two->setMessage(bino_->secondError());
-    two->setSettingsNote(bino_->hasSecond() ? "Its controls, kept for this camera. It is stacked with camera 1 on the Binocular tab, and never recorded."
-                                            : "Optional: the camera on Binocular mode's other telescope. Its controls are here once it is connected.");
+    two->setSettingsNote(bino_->hasSecond() ? "Its controls, kept for this camera. It is stacked with camera 1 on the Live stack tab, and never recorded."
+                                            : "Optional: the camera on a binocular's other telescope, for the Live stack tab. Its controls are here once it is connected.");
     updateCameraFacts();
     updateRail();
 }
@@ -749,31 +772,7 @@ QWidget* MainWindow::buildHeader() {
     brand->addWidget(theme::label("SlopCap", "brand"));
     h->addLayout(brand);
 
-    auto* nav = new QFrame;
-    nav->setProperty("role", "nav");
-    auto* nl = new QHBoxLayout(nav);
-    nl->setContentsMargins(3, 3, 3, 3);
-    nl->setSpacing(4);
-    modes_ = new QButtonGroup(this);
-    const char* names[] = {"Capture", "Focus", "Collimate", "ADC", "Binocular", "Align", "Sequence"};
-    for (int i = 0; i <= Sequence; ++i) {
-        auto* b = theme::button(names[i], "nav");
-        b->setCheckable(true);
-        if (i == Adc) b->setToolTip("Atmospheric dispersion corrector: line up the planet's red and blue images");
-        if (i == Binocular) b->setToolTip("A live stack, and one picture from two cameras on two telescopes side by side");
-        if (i >= Align) {
-            b->setEnabled(false);
-            b->setToolTip(i == Align ? "Drift alignment with the target outline: designed, not built yet" : "Timed WinJUPOS sets: designed, not built yet");
-        }
-        modes_->addButton(b, i);
-        nl->addWidget(b);
-    }
-    // (a tab picked while one of the rail's pages shows: back to the tabs, at that one)
-    connect(modes_, &QButtonGroup::idClicked, this, [this](int id) {
-        showPane({});
-        setMode(static_cast<Mode>(id));
-    });
-    h->addWidget(nav);
+    // (the tabs were here once: they are in the rail now, with everything else there is to go to)
     headerInfo_ = theme::label("", "muted");
     h->addWidget(headerInfo_, 1);
 
@@ -1424,7 +1423,7 @@ void MainWindow::showTab(const QString& name) {
         setMode(Collimate);
         collim_->setAnalysing(true);
     } else if (name.compare("adc", Qt::CaseInsensitive) == 0) setMode(Adc);
-    else if (name.compare("binocular", Qt::CaseInsensitive) == 0) setMode(Binocular);
+    else if (QStringList{"binocular", "livestack", "stack"}.contains(QString(name).remove(' ').remove('-').toLower())) setMode(Binocular);
     else setMode(Capture);
 }
 
