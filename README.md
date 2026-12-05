@@ -134,5 +134,5 @@ still to come: [PLAN.md](PLAN.md).
 ## License
 
 SlopCap is free software under the [GNU General Public License, version 3](LICENSE). Copyright (C) 2026 Daniel Mead.
-The camera SDKs, Qt and the IBM Plex fonts that come with it are other people's work under their own licenses; each
-download has them in `licenses/` ([what's there](tools/package/licenses/README.md)).
+The camera SDKs, Qt, Astronomy Engine and the IBM Plex fonts that come with it are other people's work under their own
+licenses; each download has them in `licenses/` ([what's there](tools/package/licenses/README.md)).

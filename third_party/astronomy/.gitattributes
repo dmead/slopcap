@@ -1,0 +1,4 @@
+# upstream's files, byte for byte (README.md lists their hashes)
+astronomy.c -text
+astronomy.h -text
+LICENSE -text

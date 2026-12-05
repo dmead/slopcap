@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SlopCap VERSION 0.1.3 LANGUAGES CXX)
+project(SlopCap VERSION 0.1.3 LANGUAGES C CXX)   # C: third_party/astronomy only
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,16 @@ else()
   target_compile_options(slopcap_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor
                          -Woverloaded-virtual -Wimplicit-fallthrough $<$<BOOL:${SLOPCAP_WERROR}>:-Werror>)
 endif()
+
+# ---------------------------------------------------------------- third-party code
+# Astronomy Engine (third_party/astronomy: MIT, its README names the release): where the Sun, the Moon and the planets
+# are, for analysis/ephemeris. Upstream's C source as it is, built as C99 without the warning flags above; its clock
+# function, the one part that needs a system header, is left out. C compiles with CMAKE_C_FLAGS, so a preset's
+# CMAKE_CXX_FLAGS (sanitizers, coverage, -march) don't reach it.
+add_library(slopcap_astronomy STATIC third_party/astronomy/astronomy.c)
+set_target_properties(slopcap_astronomy PROPERTIES C_STANDARD 99)
+target_compile_definitions(slopcap_astronomy PRIVATE ASTRONOMY_ENGINE_NO_CURRENT_TIME)
+target_include_directories(slopcap_astronomy SYSTEM PUBLIC third_party/astronomy)
 
 # ---------------------------------------------------------------- core library
 add_library(slopcap_core STATIC
@@ -64,7 +74,7 @@ target_include_directories(slopcap_core PUBLIC src)
 if(NOT MSVC)
   target_compile_options(slopcap_core PRIVATE -fopenmp-simd)
 endif()
-target_link_libraries(slopcap_core PRIVATE slopcap_warnings)
+target_link_libraries(slopcap_core PRIVATE slopcap_warnings slopcap_astronomy)
 find_package(Threads REQUIRED)
 target_link_libraries(slopcap_core PUBLIC Threads::Threads)
 
