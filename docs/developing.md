@@ -194,6 +194,7 @@ Built next to `slopcap` (`build/<preset>/`):
 | `slopcap-serinfo [--csv] FILE.ser…` | a SER file's header, frames on disk against the header, timestamps, the real frame rate, the frames lost on the way and the longest gap; reads any program's SER files the same way (`--csv`: one line per file) |
 | `slopcap-camprobe [--json]` | what every connected ZWO and QHY camera reports (its controls, readout modes, gain landmarks); the fixtures from real cameras are in `tools/camprobe/fixtures` |
 | `slopcap-sonyprobe [--no-shot] [--shots N] [--no-set] [--live N] [--device N\|TEXT] [--out DIR] [--keep-serial] [--list] [--all-usb]` | what a Sony camera in PC Remote mode does over USB: DeviceInfo, Sony's handshake and every property (decoded and raw), live view (`GetObject 0xFFFFC002`), setting the shutter speed and ISO one notch and back (directly or in steps), and pictures, timed from the shutter to the computer; a report in `.txt` and `.json` plus the pictures, in the current folder, also when it finds no camera. On Windows the report has what Device Manager made of each Sony USB device (driver, class, USB class, problem code), whether Portable Devices works and the edition, with advice (`tools/sonyprobe/diagnose.*`; `--all-usb`: every USB device). The serial number is left out unless `--keep-serial`. Reports from real cameras go in `tools/sonyprobe/fixtures` |
+| `slopcap-nikonprobe [--no-live] [--live-seconds N] [--no-zoom] [--no-set] [--no-shot] [--device N\|TEXT] [--out DIR] [--keep-serial] [--list] [--all-usb]` | what a Nikon DSLR does over USB: DeviceInfo (operations, events and properties by name, and raw), the vendor's property list, every property's value and what it can be (decoded and raw), DeviceReady and the polled events, the shutter speed and ISO one notch along and back, live view (whether it starts and what that needed, the header's size, the frame's size, frames a second counted by content, each zoom level with a picture, ending by itself when watched for long with `--live-seconds`), and one picture into the camera's memory, timed; a report in `.txt` and `.json` plus the pictures, also when it finds no camera (Windows: what Device Manager made of each Nikon USB device, with advice, through the Sony probe's `diagnose.*`). The serial number is left out unless `--keep-serial`, and every text the camera holds but its image size (the owner's name, a comment) always. It can't change the card: it works through `nikon::Session`, which has no operation that could |
 | `slopcap-diag [--png OUT/] FILE.ser…` | optical diagnostics from planetary recordings: stacks the best frames and reports dispersion, limb sharpness per colour and side, halo and jitter |
 | `slopcap-focusbench FILE.ser [frames] [metric]` | times the focus scorer on a recording |
 | `slopcap-mountprobe SPEC [--settings] [--set KEY=VALUE] [--move] [--log]` | one of SlopCap's own mount drivers without the app: what the mount is, what the driver found on connecting and its state; `--settings` the mount's own settings (OnStep) with their keys, `--set` writes one as the Mount pane's Settings does and reads them back, `--move` pulses, moves and a short goto each way (OnStep: then home), `--send CMD` a raw command, `--log` every command and reply |
@@ -266,6 +267,50 @@ alone. The tests run all of it
 against `tests/fakes/fake_sony.*`, a camera behind each seam: the transport, WPD's commands, USB's containers and
 packets.
 
+**Nikon DSLRs** (a D5100 first) go through the same PTP layers, found by `ptp_devices.*` (one maker's cameras among the
+system's: WPD devices of its USB vendor id on Windows, WinUSB, libusb; `SonyCamera` and `NikonCamera` both use it, and
+a test's fakes take its place). For Nikon only Still Image interfaces count, and `openUsbCamera()` is told the vendor
+and to refuse anything else, so nothing of Nikon's that isn't a PTP camera is ever written to. `nikon_ptp.*` is Nikon's
+extension: DeviceInfo checked first (vendor extension 0x0A, or a manufacturer of "Nikon" when the camera speaks MTP
+and gives Microsoft's), the vendor's own property list merged in (GetVendorPropCodes), DeviceReady asked while the
+camera works, events from the polled operation (GetEvent), properties one at a time through PTP's own
+GetDevicePropDesc / Get / SetDevicePropValue (`ptp::PropDesc`), live view (StartLiveView, GetLiveViewImg, EndLiveView),
+and a picture into the camera's memory (InitiateCaptureRecInMedia with its destination parameter, else the older
+InitiateCaptureRecInSdram, else AfCaptureSDRAM) fetched from handle 0xFFFF0001. What a body can do is read from the
+operations and properties it lists, never from its model name. The codes and the order of things follow public
+sources (PTP's tables, libgphoto2's `ptp.h` and Nikon driver, digiCamControl's Nikon classes; none of their code is
+used), and where those differ or leave a D5100's behaviour open, the code goes by what the camera answers:
+
+- *The live view header* differs in size from body to body (128 and 384 bytes are reported): the JPEG is found by its
+  start marker, and a marker in the header by chance is passed over (`nikon::locateJpeg`).
+- *Starting live view:* libgphoto2 first sends pictures to the camera's memory (RecordingMedia) and enters PC control
+  mode; digiCamControl does neither. `Session::startLiveView()` starts it plainly, sets RecordingMedia only when the
+  camera says it has no card or refuses, tries control mode last, notes what it needed, and `restore()` puts both
+  back.
+- *Live view ending:* "not in live view" from GetLiveViewImg, or (a Nikon 1 is said to answer so for a frame that
+  isn't ready) "invalid status" for seconds with LiveViewStatus off. `NikonCamera` starts it again, says so once in
+  the log (`cameraLog()`, which the session log takes in), and gives a camera too warm to start a minute.
+- *Zoom:* the sources list different values for LiveViewImageZoomRatio; the control counts through whatever the
+  property's own description lists.
+- *Shutter speed:* Nikon's property 0xD100 (numerator and denominator) where listed, else PTP's 0x500D (1/10000 s).
+- *The picture's copy in the camera's memory:* most bodies let go of it with the download; one that still holds that
+  very file is told to drop it (DelImageSDRAM), or it would refuse the next picture. A second file at the same
+  handle (the JPEG after the NEF) is never dropped unfetched.
+- *A body that stores on its card all the same* (an ObjectAdded event for a card object): `nikon::CardOnly`, the
+  picture left where it is, and no further picture taken.
+
+The card is never changed: `Session` sends only the operations in `kAllowed` (no DeleteObject, FormatStore,
+SendObject, or the plain InitiateCapture that stores on the card) and sets only the properties in `kSettable`; the
+tests' fake counts any such operation and every test checks the count is zero. Not known until a real camera says:
+whether a D5100 lists InitiateCaptureRecInMedia, whether its live view follows the shutter speed and ISO in M (many
+bodies of its class don't simulate exposure; exposure compensation is offered as a control for that reason), what
+each zoom level shows, how fast frames come, and when live view ends by itself. `slopcap-nikonprobe` answers all of
+these; `tools/package.sh nikonprobe` packs it (`build/package/tools/slopcap-nikonprobe-windows-x64.zip`, from
+`build/windows-static/slopcap-nikonprobe.exe`) and `nikonprobe-linux` builds it for Ubuntu 22.04 and newer, as for the
+Sony probe, whose report writing, transaction trace and Windows diagnosis it shares (`tools/sonyprobe/probe.*`,
+`console.hpp`, `diagnose.*` with a `Maker`). The tests run all of it against `tests/fakes/fake_nikon.*`, behind the
+same three seams (`tests/fakes/fake_ptp.*`).
+
 **Remote viewing.** The protocol is described at the top of `src/net/protocol.hpp`. `tools/remote-test.sh FILE.ser`
 runs it end to end in three containers on one Docker network: an observatory server, a desktop viewer and a projector
 viewer in full view.
@@ -280,8 +325,9 @@ viewer in full view.
 | `src/camera/asi_camera.*`, `qhy_camera.*`, `playerone_camera.*` | the ZWO, QHY and Player One backends (built when their SDKs are found) |
 | `src/camera/touptek_camera.hpp`, `touptek_family.inc` | ToupTek and MallinCam: one backend, a template over the brand, since MallinCam's SDK is ToupTek's under other names (`touptek_camera.cpp`, `mallincam_camera.cpp` bind each brand's symbols) |
 | `src/camera/sim_camera.*` | `SimCamera`: replays a SER recording as a camera (real-time pacing, ROI, drop counting) |
-| `src/camera/open_camera.*` | opens a camera from a spec: `asi[:N]`, `qhy[:N]`, `playerone[:N]`, `touptek[:N]`, `mallincam[:N]`, `sony[:N\|:NAME]`, `sim:FILE.ser`, `sim-loop:FILE.ser` |
+| `src/camera/open_camera.*` | opens a camera from a spec: `asi[:N]`, `qhy[:N]`, `playerone[:N]`, `touptek[:N]`, `mallincam[:N]`, `sony[:N\|:NAME]`, `nikon[:N\|:NAME]`, `nikon-stills[:N\|:NAME]`, `sim:FILE.ser`, `sim-loop:FILE.ser` |
 | `src/camera/ptp*`, `sony_ptp.*`, `sony_camera.*`, `jpeg_luma.*` | Sony cameras in PC Remote mode: PTP over WPD or WinUSB (Windows) or libusb, Sony's extension, test shots as frames, the JPEG's luminance (see Platform notes) |
+| `src/camera/ptp_devices.*`, `nikon_ptp.*`, `nikon_camera.*` | Nikon DSLRs over the same PTP layers: one maker's cameras among the system's, Nikon's extension, and the two cameras one Nikon is: its live view as video (`nikon`), test pictures taken into its memory (`nikon-stills`) (see Platform notes) |
 | `src/pipeline/frame_ring.*` | `FrameRing`: pre-allocated, page-aligned frame slots passed from capture to writer without locks |
 | `src/pipeline/capture_session.*` | `CaptureSession`: the capture and writer threads; counts camera drops apart from ring drops; times and CPU over the capture, the writer's drain apart; the ring's size from free RAM (`recordingRingBytes`) |
 | `src/preview/` | the live view: `LatestFrame` tap, the GPU debayer and stretch (`GlRenderer`), the CPU reference, histograms |
@@ -290,6 +336,6 @@ viewer in full view.
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
 | `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log |
 | `tools/` | the command-line tools above, packaging (`package.sh`), coverage, macOS and remote-test scripts; `tools/perf/` compares SlopCap with SharpCap and FireCapture (its README has the procedure) |
-| `tests/` | Catch2 tests; `tests/fakes/` the camera SDK fakes, the mounts' and a Sony camera's (with a small JPEG encoder); `tests/app_harness.*` the application tests' helpers |
+| `tests/` | Catch2 tests; `tests/fakes/` the camera SDK fakes, the mounts', a Sony camera's and a Nikon's (with a small JPEG encoder); `tests/app_harness.*` the application tests' helpers |
 
 The design, its reasoning and the to-do list are in [PLAN.md](../PLAN.md).

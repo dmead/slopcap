@@ -15,13 +15,28 @@
 #                              build/package/tools/slopcap-sonyprobe-linux-x64.zip: the probe for Ubuntu 22.04 and newer
 #                              (WSL's included), built here in its own image (docker/Dockerfile.probe-linux: glibc 2.35,
 #                              GCC 13, its C++ runtime linked in) and started there once. Run from the host, with Docker.
+#   tools/package.sh nikonprobe, tools/package.sh nikonprobe-linux
+#                              the Nikon probe the same two ways: build/package/tools/slopcap-nikonprobe-windows-x64.zip
+#                              (from build/windows-static/slopcap-nikonprobe.exe) and slopcap-nikonprobe-linux-x64.zip.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
-OS=${1:?usage: tools/package.sh linux|windows|macos|sonyprobe|sonyprobe-linux}
+OS=${1:?usage: tools/package.sh linux|windows|macos|sonyprobe|sonyprobe-linux|nikonprobe|nikonprobe-linux}
 cd "$REPO"
 
-if [ "$OS" = sonyprobe-linux ]; then
+if [ "$OS" = sonyprobe-linux ] || [ "$OS" = nikonprobe-linux ]; then
+    PROBE=${OS%-linux}   # sonyprobe or nikonprobe: its sources, and the line it greets with
+    if [ "$PROBE" = sonyprobe ]; then
+        SOURCES="tools/sonyprobe/main.cpp tools/sonyprobe/probe.cpp tools/sonyprobe/diagnose.cpp src/camera/ptp.cpp
+            src/camera/ptp_usb.cpp src/camera/ptp_libusb.cpp src/camera/sony_ptp.cpp src/camera/jpeg_luma.cpp
+            src/analysis/focus.cpp"
+        GREETING="SlopCap Sony probe"
+    else   # (it shares the Sony probe's report writing, which brings Sony's extension along)
+        SOURCES="tools/nikonprobe/main.cpp tools/nikonprobe/nikon_probe.cpp tools/sonyprobe/probe.cpp tools/sonyprobe/diagnose.cpp
+            src/camera/ptp.cpp src/camera/ptp_usb.cpp src/camera/ptp_libusb.cpp src/camera/sony_ptp.cpp src/camera/nikon_ptp.cpp
+            src/camera/jpeg_luma.cpp src/analysis/focus.cpp"
+        GREETING="SlopCap Nikon probe"
+    fi
     TAG=$(sha256sum < docker/Dockerfile.probe-linux | cut -c1-12)
     IMG=slopcap-probe-linux:$TAG
     if ! docker image inspect "$IMG" >/dev/null 2>&1; then
@@ -29,21 +44,20 @@ if [ "$OS" = sonyprobe-linux ]; then
         if command -v cygpath >/dev/null; then ctx=$(cygpath -m "$ctx") file=$(cygpath -m "$file"); fi
         docker build -q -t "$IMG" -f "$file" "$ctx"
     fi
-    OUT=build/package/tools/slopcap-sonyprobe-linux-x64
+    OUT=build/package/tools/slopcap-$PROBE-linux-x64
     rm -rf "$OUT" "$OUT.zip"
     mkdir -p "$OUT/licenses"
-    cp tools/package/README-sonyprobe-linux.txt "$OUT/README.txt"
+    cp "tools/package/README-$PROBE-linux.txt" "$OUT/README.txt"
     cp LICENSE "$OUT/"
-    docker run --rm --user "$(id -u):$(id -g)" -v "$REPO:$REPO" -w "$REPO" -e OUT="$OUT" \
+    docker run --rm --user "$(id -u):$(id -g)" -v "$REPO:$REPO" -w "$REPO" -e OUT="$OUT" -e PROBE="$PROBE" \
+        -e SOURCES="$(echo $SOURCES)" -e GREETING="$GREETING" \
         -e V="$(git describe --always --dirty --match 'v[0-9]*' 2>/dev/null || echo unknown)" "$IMG" bash -euc '
-        g++-13 -std=c++20 -O2 -DNDEBUG -DSLOPCAP_GIT="\"$V\"" -Isrc -Itools/sonyprobe -o "$OUT/slopcap-sonyprobe" \
-            tools/sonyprobe/main.cpp tools/sonyprobe/probe.cpp tools/sonyprobe/diagnose.cpp src/camera/ptp.cpp \
-            src/camera/ptp_usb.cpp src/camera/ptp_libusb.cpp src/camera/sony_ptp.cpp src/camera/jpeg_luma.cpp \
-            src/analysis/focus.cpp -static-libstdc++ -static-libgcc -ldl -pthread -s
-        chmod 755 "$OUT/slopcap-sonyprobe"
+        g++-13 -std=c++20 -O2 -DNDEBUG -DSLOPCAP_GIT="\"$V\"" -Isrc -Itools/sonyprobe -Itools/nikonprobe -o "$OUT/slopcap-$PROBE" \
+            $SOURCES -static-libstdc++ -static-libgcc -ldl -pthread -s
+        chmod 755 "$OUT/slopcap-$PROBE"
         cp /usr/share/doc/gcc-13-base/copyright "$OUT/licenses/gcc-runtime.txt"   # (libstdc++ and libgcc are linked in)
         # it starts on glibc 2.35 and finds libusb (no camera here: it lists none)
-        "$OUT/slopcap-sonyprobe" --list | grep -q "SlopCap Sony probe" || { echo "the probe does not start on Ubuntu 22.04" >&2; exit 1; }
+        "$OUT/slopcap-$PROBE" --list | grep -q "$GREETING" || { echo "the probe does not start on Ubuntu 22.04" >&2; exit 1; }
         python3 tools/package/zipdir.py "$OUT" "$OUT.zip"'
     echo "$OUT.zip: $(du -h "$OUT.zip" | cut -f1)"
     exit 0
@@ -57,15 +71,15 @@ if { [ "$OS" = linux ] && ! in_image; } || { [ "$OS" != linux ] && [ "$OS" != ma
     exec docker run --rm --user "$(id -u):$(id -g)" -v "$REPO:$REPO" -w "$REPO" "slopcap-build:$TAG" tools/package.sh "$OS"
 fi
 
-if [ "$OS" = sonyprobe ]; then
+if [ "$OS" = sonyprobe ] || [ "$OS" = nikonprobe ]; then
     B=build/windows-static
-    [ -f $B/slopcap-sonyprobe.exe ] || { echo "no $B/slopcap-sonyprobe.exe: docker/build.sh windows-static first" >&2; exit 1; }
+    [ -f $B/slopcap-$OS.exe ] || { echo "no $B/slopcap-$OS.exe: docker/build.sh windows-static first" >&2; exit 1; }
     [ -d $B/licenses/mingw-runtime ] || { echo "no $B/licenses: docker/build.sh windows-static puts them there" >&2; exit 1; }
-    OUT=build/package/tools/slopcap-sonyprobe-windows-x64
+    OUT=build/package/tools/slopcap-$OS-windows-x64
     rm -rf "$OUT" "$OUT.zip"
     mkdir -p "$OUT/licenses"
-    cp $B/slopcap-sonyprobe.exe "$OUT/"
-    cp tools/package/README-sonyprobe.txt "$OUT/README.txt"
+    cp $B/slopcap-$OS.exe "$OUT/"
+    cp "tools/package/README-$OS.txt" "$OUT/README.txt"
     cp LICENSE "$OUT/"
     cp -r $B/licenses/mingw-runtime "$OUT/licenses/"
     python3 tools/package/zipdir.py "$OUT" "$OUT.zip"
