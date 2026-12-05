@@ -82,7 +82,8 @@ They are:
 - **gl-render:** the GPU preview against the CPU reference. Needs a screen (or Xvfb); skipped where there's none,
   such as over SSH on a Mac.
 - **indi-devices:** the INDI client, focuser and mount against INDI's simulators on a private `indiserver`. Skipped
-  when INDI isn't installed.
+  when INDI isn't installed. The same program has the link to PHD2 (`[phd2]`) against a fake PHD2 on a port of its
+  own (`tests/fakes/fake_phd2.*`, built from PHD2's EventMonitoring page), which needs no INDI.
 - **mounts:** the built-in mount drivers against fakes that speak each protocol, over memory, TCP and UDP, a serial
   port (a pseudo-terminal; on Windows a fake COM port behind the Win32 calls, as there is no other to test with), and
   the Mount they sit behind.
@@ -363,7 +364,7 @@ and how accurate it is.
 | `src/preview/` | the live view: `LatestFrame` tap, the GPU debayer and stretch (`GlRenderer`), the CPU reference, histograms |
 | `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, the ephemeris (`ephemeris.*`, `sidecar.*`: [above](#the-ephemeris)), target identification |
 | `third_party/astronomy/` | Astronomy Engine's C source, as released (its README names the release and the files' hashes) |
-| `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking) |
+| `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking), and the link to PHD2 (`phd2.*`: its event stream and JSON-RPC server, for the rail's Guiding page, `src/app/guiding_pane.*`) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
 | `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log |
 | `tools/` | the command-line tools above, packaging (`package.sh`), coverage, macOS and remote-test scripts; `tools/perf/` compares SlopCap with SharpCap and FireCapture (its README has the procedure) |
