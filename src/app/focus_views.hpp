@@ -60,6 +60,7 @@ private:
     QLabel* max_ = nullptr;
     QPushButton* stop_ = nullptr;
     QWidget* nudges_ = nullptr;
+    QSpinBox* goTo_ = nullptr;   ///< an exact position to go to
     QWidget* offline_ = nullptr;
     QLabel* offlineText_ = nullptr;
 };

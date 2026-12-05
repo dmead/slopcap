@@ -121,7 +121,7 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
     auto* sp = p.sweepPanel;
     button(sp, "Coarse")->click();
     button(sp, "Fine")->click();
-    const auto spins = sp->findChildren<QSpinBox*>();
+    const auto spins = sweepSpins(sp);
     REQUIRE(spins.size() == 5);   // from, to, step, frames, settle
     CHECK(spins[0]->value() == 5000 - 350);
     spins[0]->setValue(4900);
@@ -290,7 +290,7 @@ TEST_CASE("focus: a sweep from outside focus finds it; camera and focuser on eve
     auto* focusControls = p.left->widget(MainWindow::Focus)->findChild<FocuserControls*>();
     REQUIRE(focusControls);
     auto* sp = p.sweepPanel;
-    const auto spins = sp->findChildren<QSpinBox*>();
+    const auto spins = sweepSpins(sp);
     REQUIRE(spins.size() == 5);   // from, to, step, frames, settle
     CHECK(waitFor([&] { return spins[0]->value() == 4400 - 350; }, 3000));
     button(focusControls, "+100")->click();
@@ -414,7 +414,7 @@ TEST_CASE("docs: the Focus tab after a per-colour sweep (screenshot)", "[.][docs
     w.connectCamera("asi");
     REQUIRE(p.waitForFrames(3));
     p.modes->button(MainWindow::Focus)->click();
-    const auto spins = p.sweepPanel->findChildren<QSpinBox*>();
+    const auto spins = sweepSpins(p.sweepPanel);
     spins[0]->setValue(4600);
     spins[1]->setValue(5400);
     spins[2]->setValue(50);

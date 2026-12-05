@@ -56,7 +56,7 @@ TEST_CASE("sony: a stills camera in the window", "[app][sony]") {
     MainWindowProbe p(w);
     w.show();
     REQUIRE(QTest::qWaitForWindowExposed(&w));
-    auto spins = p.sweepPanel->findChildren<QSpinBox*>();
+    auto spins = sweepSpins(p.sweepPanel);
     REQUIRE(spins.size() == 5);   // from, to, step, frames, settle
     spins[3]->setValue(80);
     w.connectCamera("sony");
@@ -111,7 +111,7 @@ TEST_CASE("sony: a focus sweep takes one picture a position, none from while the
     REQUIRE(p.waitForFrames(2));
 
     auto* sp = p.sweepPanel;
-    const auto spins = sp->findChildren<QSpinBox*>();
+    const auto spins = sweepSpins(sp);
     REQUIRE(spins.size() == 5);
     CHECK(spins[3]->value() == 1);
     spins[0]->setValue(4700);

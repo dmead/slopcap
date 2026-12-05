@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QProcess>
+#include <QSpinBox>
 #include <QStringList>
 #include <QTimer>
 
@@ -137,6 +138,14 @@ T* named(QWidget* root, const QString& name) {
         if (c->accessibleName() == name) return c;
     return nullptr;
 }
+/// The sweep panel's own number boxes, in their order (from, to, step, frames, settle): not the focuser's "Go to"
+/// position, which is above them in the same column.
+inline QList<QSpinBox*> sweepSpins(QWidget* panel) {
+    QList<QSpinBox*> out;
+    for (auto* box : panel->findChildren<QSpinBox*>())
+        if (box->accessibleName() != "Go to position") out << box;
+    return out;
+}
 /// Text into a field as typed and finished (Enter, or leaving the field): a pane takes it then, not letter by letter.
 void type(QLineEdit* field, const QString& text);
 /// The line of a box that has this text, picked as a click on it does (false: none that can be picked).
@@ -241,6 +250,7 @@ struct MainWindowProbe {
     std::function<void()>& testBeforeWrite{w.testBeforeWrite_};
 
     void updateStats() { w.updateStats(); }
+    void saveSettings() { w.saveSettings(); }
     void disconnectCamera() { w.disconnectCamera(); }
     QString targetName() const { return w.targetName(); }
     /// The Cameras page as a user gets to it (the header's pill), and in its first camera's area: "Disconnect" pressed;

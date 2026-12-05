@@ -39,6 +39,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QFrame;
 class QLabel;
+class QSpinBox;
 class QPushButton;
 class QScreen;
 class QShortcut;
@@ -63,6 +64,7 @@ class RemoteServer;
 namespace slopcap::app {
 
 class AdcPanel;
+class Automation;
 class BinocularPanel;
 class CamerasPage;
 struct CameraReadings;
@@ -127,6 +129,9 @@ public:
     /// A focus sweep of +-range steps around where the focuser is (0s: the defaults), as --sweep runs it.
     QString sweep(int range, int step, int frames);
     QJsonObject status() const;                  ///< the camera, the recording and the devices, for a script
+    /// What takes a while and runs by itself (the exposure for a level, centring, a sequence): the window's own
+    /// buttons and the control port both ask this one, and the strip under the header says what it is doing.
+    Automation& automation() { return *automation_; }
     /// A frame's levels and the target's disc (analysis/disc.hpp), and the part of the sensor the frame was.
     struct Measured {
         analysis::FrameMeasure m;
@@ -203,6 +208,11 @@ private:
     void updateStats();
     void updateStrip();                          ///< the histogram strip, from the last shown frame's histogram
     void updateRoiInfo();
+    void applyRoiBoxes();            ///< the ROI's size and place as typed into its boxes
+    int limit() const;               ///< the Capture tab's limit: seconds (> 0), frames (< 0: minus the count), 0 none
+    void setLimit(int value);        ///< ... chosen: its line in the list, or a line of its own
+    QWidget* buildAutomationBar();
+    void showAutomation();           ///< the strip: what runs by itself, or nothing
     void updateTargetInfo();
     void logDevices();                           ///< INDI, focuser, mount and sweep events into the session log
     bool isAutoTarget() const;
@@ -362,6 +372,12 @@ private:
     QLabel* roiSize_ = nullptr;
     QLabel* roiOffset_ = nullptr;
     QComboBox* roiPreset_ = nullptr;
+    QSpinBox* roiW_ = nullptr;       ///< the ROI as numbers: any size and place, besides the list's
+    QSpinBox* roiH_ = nullptr;
+    QSpinBox* roiX_ = nullptr;
+    QSpinBox* roiY_ = nullptr;
+    QPushButton* autoExpose_ = nullptr;     ///< the exposure for the usual level, found by itself
+    QPushButton* centreTarget_ = nullptr;   ///< the target to the middle of the frame
     QPushButton* roiCentreBtn_ = nullptr;
     QPushButton* roiMax_ = nullptr;
     QWidget* bitsBox_ = nullptr;
@@ -370,6 +386,12 @@ private:
     QComboBox* readout_ = nullptr;
     std::map<std::string, QDoubleSpinBox*> controlBoxes_;   ///< every control's box (on the Cameras page)
     QComboBox* limit_ = nullptr;
+    QWidget* limitOther_ = nullptr;  ///< a length or a count the list hasn't: shown for its "Other…" line
+    QSpinBox* limitValue_ = nullptr;
+    QComboBox* limitUnit_ = nullptr;
+    Automation* automation_ = nullptr;
+    QFrame* autoBar_ = nullptr;      ///< under the header while something runs by itself: what, and Stop
+    QLabel* autoText_ = nullptr;
     QPushButton* folder_ = nullptr;
     QLabel* nextFile_ = nullptr;
     QPushButton* record_ = nullptr;

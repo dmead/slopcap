@@ -115,13 +115,21 @@ class and any Device Manager problem) and what to do about it.
 ## 2. Get a good image
 
 - **Exposure** is in milliseconds; short exposures (a few ms) freeze the seeing. Under the slider is the most
-  frames a second that exposure leaves room for; what the camera delivers is at the foot of the window.
+  frames a second that exposure leaves room for; what the camera delivers is at the foot of the window. **Auto**,
+  beside the word Exposure, finds the exposure that puts the brightest part of the target at 80 % of full scale: it
+  measures a few frames, changes the exposure, and again until it is there.
 - **Gain:** the buttons under the gain slider are the camera's own landmarks: **Unity** (one electron per step),
   **Low noise** (lowest read noise), **Max DR** (most dynamic range), **HCG** (where the high-conversion-gain mode
   switches on). They're a good place to start.
-- **ROI:** a planet only fills a small part of the sensor. A smaller ROI (the size list, **Center**) means a faster
+- **ROI:** a planet only fills a small part of the sensor. A smaller ROI (the size list, **Centre**) means a faster
   frame rate and smaller files. Right-click the planet in the live view and choose **Centre ROI here** to move the ROI
-  onto it.
+  onto it. The four numbers under the list are the frame's width, height and where its corner is on the sensor: type
+  any size or place there (a size alone stays centred where the frame was).
+- **Centre the target**, in the Target panel on the right, brings the planet to the middle of the frame: the frame
+  moves on the sensor where it can; under a frame that is the whole sensor, the mount moves with guide pulses (it
+  learns which way the picture moves first).
+- While something runs by itself (the exposure being set, centring, a sequence a script started), a strip under the
+  header says what, with a **Stop** that ends it.
 - **8-bit or 16-bit:** 8-bit is faster and is fine for planets; 16-bit keeps the camera's full range (the Moon, the
   Sun, faint moons).
 - **Settings**, on the rail's Cameras page, has the rest: white balance, USB traffic, offset, and whatever else
@@ -184,7 +192,8 @@ green and blue images don't come to focus at exactly the same place, and SlopCap
    The same page graphs the focuser's own temperature probe over the last hour, where its driver reports one, with
    the temperature now as a number: focus shifts as the telescope cools, so a fall of a degree or two since the
    last sweep is a reason to run another.
-2. **Watch the live sharpness bars** (R, G, B) while you nudge the focuser with the ± step buttons; the tick on each
+2. **Watch the live sharpness bars** (R, G, B) while you nudge the focuser with the ± step buttons (or type a
+   position under them and press **Go to**); the tick on each
    bar is the best seen so far. **STOP**, above them, halts the focuser at once (and ends a sweep where it is). The
    focuser's position, STOP and step buttons are on every tab (Capture and Focus in the side column, Collimate and
    ADC at the bottom of the right one), and all of them work the same focuser.
@@ -318,8 +327,9 @@ place and kept for that wheel. The **Filter** box then lists those names and tur
 
 ## 8. Record
 
-Press **Record** (Ctrl+R, Cmd+R on a Mac). Press again to stop, or set a **Limit** (30 s to 10 min) and SlopCap stops
-by itself. Use **Folder…** to choose where recordings go.
+Press **Record** (Ctrl+R, Cmd+R on a Mac). Press again to stop, or set a **Limit** and SlopCap stops by itself: after
+a time (30 s to 10 min), after a number of frames (1,000 to 20,000), or, with **Other…**, after any number of seconds
+or frames you type. Use **Folder…** to choose where recordings go.
 
 Each recording is a SER video named like WinJUPOS expects, from the time at the middle of the recording and the
 target: `2026-10-17-0315_4-Saturn.ser`. Next to it, a `.txt` file lists the camera settings, the focuser position and
@@ -469,10 +479,10 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `record start` · `record stop` | | `stop`: the same |
 | `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, and `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor |
 | `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8) | `value`, `peak`, `clipped` |
-| `centre` · `centre by=mount` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
+| `centre` · `centre by=mount` · `centre by=auto` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses (auto: the frame where it can move, else the mount) | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
 | `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
 | `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved) | |
-| `limit SECONDS` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit (0: none), the names, the folder | |
+| `limit SECONDS` · `limit 5000f` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit by time (0: none) or by frames, the names, the folder | |
 | `wait camera,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s) | |
 | `snapshot FILE` | a picture of the window | |
 | `quit` | saves, stops a sweep and puts the focuser back, closes | |

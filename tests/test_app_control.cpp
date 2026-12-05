@@ -140,7 +140,7 @@ TEST_CASE("control: things done by name, as --set does them", "[app][control]") 
     CHECK(w.status()["limit"].toInt() == 60);
     CHECK(w.setNamed("Limit", "45").isEmpty());
     CHECK(w.status()["limit"].toInt() == 45);
-    CHECK(w.setNamed("Limit", "soon") == "Limit wants seconds (0: none)");
+    CHECK(w.setNamed("Limit", "soon") == "Limit wants seconds (0: none), or a count as 5000f");
     CHECK(w.setNamed("Out", dir.file("elsewhere")).isEmpty());
     CHECK(QDir(w.status()["out"].toString()) == QDir(dir.file("elsewhere")));
 

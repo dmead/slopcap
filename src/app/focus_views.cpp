@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFrame>
+#include <QLineEdit>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -162,6 +163,22 @@ FocuserControls::FocuserControls(FocusController& fc, QWidget* parent) : QWidget
         connect(b, &QPushButton::clicked, this, [this, s = steps[i]] { fc_.focuser().moveBy(s); });
         g->addWidget(b, 0, i);
     }
+    // an exact position: typed, then Go to (or Enter)
+    goTo_ = new QSpinBox;
+    goTo_->setRange(0, 10'000'000);
+    goTo_->setGroupSeparatorShown(true);
+    goTo_->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    goTo_->setProperty("role", "mono");
+    goTo_->setAccessibleName("Go to position");
+    auto* go = theme::button("Go to");
+    go->setToolTip("Move the focuser to this position (it finishes in the approach direction, as every move does)");
+    g->addWidget(goTo_, 1, 0, 1, 3);
+    g->addWidget(go, 1, 3);
+    auto move = [this] {
+        if (fc_.focuser().ready()) fc_.focuser().goTo(goTo_->value());
+    };
+    connect(go, &QPushButton::clicked, this, move);
+    if (auto* edit = goTo_->findChild<QLineEdit*>()) connect(edit, &QLineEdit::returnPressed, this, move);
     v->addWidget(nudges_);
 
     connect(&fc_, &FocusController::focuserChanged, this, &FocuserControls::refresh);
@@ -182,6 +199,11 @@ void FocuserControls::refresh() {
     nudges_->setEnabled(!fc_.sweeping());
     position_->setText(ok ? thousands(f.position()) : "—");
     max_->setText(ok && f.maxPosition() > 0 ? "of " + thousands(f.maxPosition()) + (f.moving() ? " · moving" : "") : "");
+    if (ok && !goTo_->hasFocus() && !f.moving()) {   // where it is, until another place is being typed
+        const QSignalBlocker block(goTo_);
+        if (f.maxPosition() > 0) goTo_->setMaximum(f.maxPosition());
+        goTo_->setValue(f.position());
+    }
 }
 
 // ---------------------------------------------------------------- FocuserSection

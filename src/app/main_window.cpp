@@ -1,5 +1,7 @@
 #include "app/main_window.hpp"
 
+#include "app/automation.hpp"
+
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
 #include "app/binocular_panel.hpp"
@@ -67,6 +69,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <format>
 #include <utility>
@@ -95,6 +98,8 @@ QString sanitize(const QString& s) {
 
 /// WinJUPOS time stamp: YYYY-MM-DD-HHMM_T, T = tenths of a minute.
 QString winjupos(const QDateTime& utc) { return utc.toString("yyyy-MM-dd-HHmm") + "_" + QString::number(utc.time().second() / 6); }
+
+constexpr int kLimitOther = std::numeric_limits<int>::min();   ///< the limit list's "Other…" line
 
 QString thousands(double v) { return QLocale(QLocale::English).toString(static_cast<qlonglong>(std::lround(v))); }
 
@@ -210,6 +215,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     v->setSpacing(0);
     header_ = buildHeader();
     v->addWidget(header_);
+    v->addWidget(buildAutomationBar());
 
     // the rail, then three columns, separated by 1 px lines (the body's background shows through the spacing)
     auto* body = new QFrame;
@@ -257,6 +263,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     footer_ = buildFooter();
     v->addWidget(footer_);
     setCentralWidget(root);
+    automation_ = new Automation(*this, this);
+    connect(automation_, &Automation::changed, this, &MainWindow::showAutomation);
 
     // full view: the preview over a whole screen, with a reduced control bar that hides while the mouse rests
     fullBar_ = new FullViewBar(preview_);
@@ -388,7 +396,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     outDir_ = st.value("record/dir", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + "/SlopCap").toString();
     target_->setCurrentText(st.value("record/target", "Auto").toString());
     filter_->setCurrentText(st.value("record/filter", "").toString());
-    limit_->setCurrentIndex(std::max(0, limit_->findData(st.value("record/limit", 0).toInt())));
+    setLimit(st.value("record/limit", 0).toInt());
     if (const int i = displayRate_->findData(st.value("preview/displayFps", preview::PreviewWidget::kDefaultDisplayLimit).toInt()); i >= 0) {
         const QSignalBlocker block(displayRate_);
         displayRate_->setCurrentIndex(i);
@@ -903,6 +911,16 @@ QWidget* MainWindow::buildCaptureLeft() {
     });
 
     auto* expBox = sliderRow("Exposure", expValue_, exposure_);
+    autoExpose_ = theme::button("Auto");
+    autoExpose_->setToolTip("Set the exposure so that the brightest part of the target is at 80 % of full scale "
+                            "(a few frames are measured, the exposure changed, and again until it is)");
+    if (auto* top = dynamic_cast<QHBoxLayout*>(expBox->itemAt(0)->layout())) top->insertWidget(1, autoExpose_);
+    connect(autoExpose_, &QPushButton::clicked, this, [this] {
+        automation_->expose({}, [this](const QJsonObject& r) {
+            message(r["ok"].toBool() ? QString("Exposure set: the brightest part is at %1 % of full scale").arg(std::lround(r["peak"].toDouble() * 100))
+                                     : "Auto exposure: " + r["error"].toString());
+        });
+    });
     exposure_->setRange(0, 1000);   // log scale between the camera's limits (capped at 60 s)
     auto* hint = new QHBoxLayout;
     expMaxFps_ = theme::label("", "monoDim");
@@ -942,6 +960,32 @@ QWidget* MainWindow::buildCaptureLeft() {
     rbtn->addWidget(roiCentreBtn_);
     rbtn->addWidget(roiMax_);
     rc->addLayout(rbtn);
+    // any size and place on the sensor, besides the list's: taken when a number is finished (Enter, or leaving it)
+    auto* rnum = new QHBoxLayout;
+    rnum->setSpacing(4);
+    auto roiBox = [this](const QString& name, const QString& tip) {
+        auto* b = new QSpinBox;
+        b->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        b->setKeyboardTracking(false);
+        b->setAccessibleName(name);
+        b->setToolTip(tip);
+        b->setProperty("role", "mono");
+        b->setMinimumWidth(44);
+        connect(b, &QSpinBox::editingFinished, this, &MainWindow::applyRoiBoxes);
+        return b;
+    };
+    roiW_ = roiBox("ROI width", "The frame's width in pixels (a multiple of 8)");
+    roiH_ = roiBox("ROI height", "The frame's height in pixels (even)");
+    roiX_ = roiBox("ROI left", "The frame's left edge on the sensor");
+    roiY_ = roiBox("ROI top", "The frame's top edge on the sensor");
+    rnum->addWidget(roiW_, 1);
+    rnum->addWidget(theme::label("×", "dim"));
+    rnum->addWidget(roiH_, 1);
+    rnum->addWidget(theme::label("at", "dim"));
+    rnum->addWidget(roiX_, 1);
+    rnum->addWidget(theme::label(",", "dim"));
+    rnum->addWidget(roiY_, 1);
+    rc->addLayout(rnum);
     cb->addWidget(roiCard);
     connect(roiPreset_, &QComboBox::activated, this, [this] { applyFormat(roiPreset_->currentData().toSize()); });
     connect(roiCentreBtn_, &QPushButton::clicked, this, [this] {
@@ -991,6 +1035,12 @@ QWidget* MainWindow::buildCaptureLeft() {
     for (auto [label, seconds] : std::initializer_list<std::pair<const char*, int>>{
              {"None", 0}, {"30 s", 30}, {"1 min", 60}, {"2 min", 120}, {"3 min", 180}, {"4 min", 240}, {"5 min", 300}, {"10 min", 600}})
         limit_->addItem(label, seconds);
+    // ... or by its number of frames (kept as minus the count); and any other length or count, typed
+    limit_->insertSeparator(limit_->count());
+    for (const int frames : {1000, 2000, 5000, 10000, 20000}) limit_->addItem(QString("%1 frames").arg(thousands(frames)), -frames);
+    limit_->insertSeparator(limit_->count());
+    limit_->addItem("Other…", kLimitOther);
+    limit_->setToolTip("A recording ends by itself after this long, or after this many frames");
     folder_ = theme::button("Folder…");
     auto lab = [](const QString& t, QWidget* field) {
         auto* b = new QWidget;
@@ -1004,6 +1054,34 @@ QWidget* MainWindow::buildCaptureLeft() {
     grid->addWidget(lab("Limit", limit_), 0, 0);
     grid->addWidget(lab("Folder", folder_), 0, 1);
     capture->addLayout(grid);
+    limitOther_ = new QWidget;
+    auto* lo = new QHBoxLayout(limitOther_);
+    lo->setContentsMargins(0, 0, 0, 0);
+    lo->setSpacing(6);
+    limitValue_ = new QSpinBox;
+    limitValue_->setRange(1, 100'000'000);
+    limitValue_->setGroupSeparatorShown(true);
+    limitValue_->setValue(90);
+    limitValue_->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    limitValue_->setProperty("role", "mono");
+    limitValue_->setAccessibleName("Other limit");
+    limitUnit_ = new QComboBox;
+    limitUnit_->addItem("seconds", 1);
+    limitUnit_->addItem("frames", -1);
+    limitUnit_->setAccessibleName("Other limit's unit");
+    auto* limitSet = theme::button("Set");
+    lo->addWidget(limitValue_, 1);
+    lo->addWidget(limitUnit_);
+    lo->addWidget(limitSet);
+    limitOther_->setVisible(false);
+    capture->addWidget(limitOther_);
+    connect(limit_, &QComboBox::activated, this, [this] {
+        limitOther_->setVisible(limit_->currentData().toInt() == kLimitOther);
+        if (limitOther_->isVisible()) limitValue_->setFocus();
+    });
+    auto otherLimit = [this] { setLimit(limitValue_->value() * limitUnit_->currentData().toInt()); };
+    connect(limitSet, &QPushButton::clicked, this, otherLimit);
+    if (auto* edit = limitValue_->findChild<QLineEdit*>()) connect(edit, &QLineEdit::returnPressed, this, otherLimit);
     connect(folder_, &QPushButton::clicked, this, [this] {
         const auto d = QFileDialog::getExistingDirectory(this, "Recording folder", outDir_);
         if (!d.isEmpty()) setOutputDir(d);
@@ -1043,6 +1121,16 @@ QWidget* MainWindow::buildCaptureRight() {
     tAuto_ = theme::label("", "muted");   // the automatic target's answer and why
     tAuto_->setWordWrap(true);
     v->addWidget(tAuto_);
+    centreTarget_ = theme::button("Centre the target");
+    centreTarget_->setToolTip("Bring the target to the middle of the frame. The frame moves on the sensor where it can; under a "
+                              "frame that is the whole sensor, the mount moves with guide pulses (it learns which way first)");
+    v->addWidget(centreTarget_);
+    connect(centreTarget_, &QPushButton::clicked, this, [this] {
+        automation_->centre({{"by", "auto"}}, [this](const QJsonObject& r) {
+            message(r["ok"].toBool() ? QString("Target centred: %1, %2 px from the middle").arg(r["dx"].toDouble()).arg(r["dy"].toDouble())
+                                     : "Centre: " + r["error"].toString());
+        });
+    });
     auto* focuser = new FocuserSection(*focus_);
     connect(focuser, &FocuserSection::openFocusMode, this, [this] { setMode(Focus); });
     // its sweep is the Focus tab's (one set of settings): the presets kept in step both ways, Run runs that panel's
@@ -1590,11 +1678,78 @@ void MainWindow::centreRoiOn(QPointF img) {
     applyFormat(size);
 }
 
+void MainWindow::applyRoiBoxes() {
+    if (!cam_ || recording_) return;
+    const Roi r = cam_->roi();
+    const bool sized = roiW_->value() != r.width || roiH_->value() != r.height, placed = roiX_->value() != r.x || roiY_->value() != r.y;
+    if (!sized && !placed) return;   // (a box left as it was)
+    // a new size alone stays centred where the frame was; a place given is where it goes
+    QString roi = QString("%1x%2").arg(roiW_->value()).arg(roiH_->value());
+    if (placed) roi += QString("+%1+%2").arg(roiX_->value()).arg(roiY_->value());
+    if (const QString why = setNamed("Roi", roi); !why.isEmpty()) message("ROI: " + why);
+    updateRoiInfo();   // (what the camera has now: it rounds, and stops at the sensor's edge)
+}
+
+int MainWindow::limit() const {
+    const int v = limit_->currentData().toInt();
+    return v == kLimitOther ? 0 : v;
+}
+
+void MainWindow::setLimit(int value) {
+    int at = limit_->findData(value);
+    if (at < 0) {   // none of the list's: a line of its own, above "Other…" and its rule
+        at = limit_->findData(kLimitOther) - 1;
+        limit_->insertItem(at, value > 0 ? QString("%1 s").arg(value) : QString("%1 frames").arg(thousands(-value)), value);
+    }
+    limit_->setCurrentIndex(at);
+    limitOther_->setVisible(false);
+}
+
+QWidget* MainWindow::buildAutomationBar() {
+    // What runs by itself, whoever started it (a button here, or a script through the control port): in view on every
+    // tab and page while it runs, with the one button that ends it.
+    autoBar_ = new QFrame;
+    autoBar_->setObjectName("autoBar");
+    autoBar_->setStyleSheet(QString("QFrame#autoBar { background: %1; border-bottom: 1px solid %2; }").arg(theme::kAccentBg.name(), theme::kAccentLine.name()));
+    auto* h = new QHBoxLayout(autoBar_);
+    h->setContentsMargins(16, 6, 16, 6);
+    h->setSpacing(12);
+    autoText_ = new QLabel;
+    autoText_->setStyleSheet(QString("color: %1;").arg(theme::kAccent.name()));
+    auto* stop = theme::button("Stop", "stop");
+    stop->setToolTip("End what is running: a sweep puts the focuser back, a recording is saved");
+    h->addWidget(autoText_, 1);
+    h->addWidget(stop);
+    connect(stop, &QPushButton::clicked, this, [this] { automation_->stop(); });
+    autoBar_->setVisible(false);
+    return autoBar_;
+}
+
+void MainWindow::showAutomation() {
+    const bool busy = automation_->busy();
+    autoText_->setText(automation_->describe());
+    autoBar_->setVisible(busy);
+    // (one thing at a time: what runs would be undone by another that measures and moves)
+    autoExpose_->setEnabled(!busy);
+    centreTarget_->setEnabled(!busy);
+    if (busy) qInfo().noquote() << "automation:" << automation_->describe();
+}
+
 void MainWindow::updateRoiInfo() {
     if (!cam_) return;
     const Roi r = cam_->roi();
     const auto& info = cam_->info();
     roiSize_->setText(QString("%1 × %2").arg(r.width).arg(r.height));
+    const auto put = [](QSpinBox* box, int low, int high, int step, int value) {
+        const QSignalBlocker block(box);
+        box->setRange(low, std::max(low, high));
+        box->setSingleStep(step);
+        box->setValue(value);
+    };
+    put(roiW_, 16, info.sensorWidth, 8, r.width);
+    put(roiH_, 16, info.sensorHeight, 2, r.height);
+    put(roiX_, 0, info.sensorWidth - r.width, 8, r.x);
+    put(roiY_, 0, info.sensorHeight - r.height, 2, r.y);
     roiOffset_->setText(QString("offset %1, %2 · sensor %3 × %4").arg(r.x).arg(r.y).arg(info.sensorWidth).arg(info.sensorHeight));
     sFrame_->setText(QString("%1×%2 · %3-bit").arg(r.width).arg(r.height).arg(cam_->bitDepth()));
 }
@@ -1812,7 +1967,7 @@ void MainWindow::saveSettings() const {
     st.setValue("record/dir", outDir_);
     st.setValue("record/target", target_->currentText());
     st.setValue("record/filter", filter_->currentText());
-    st.setValue("record/limit", limit_->currentData().toInt());
+    st.setValue("record/limit", limit());
     if (!camSpec_.isEmpty()) st.setValue("camera/last", camSpec_);
     st.setValue("focuser/spec", settings_.focuserSpec);
     st.setValue("focuser/server", settings_.indiServer);
@@ -1912,8 +2067,10 @@ void MainWindow::startSession(bool record) {
             diskBehindWarned_ = false;
             // a recording asked for by its count or length (record()) ends by that; any other by the Capture tab's limit
             if (recFrames_) opt.frameLimit = recFrames_;
+            const int lim = limit();
             if (recSeconds_ > 0) opt.duration = std::chrono::milliseconds(static_cast<qint64>(recSeconds_ * 1000));
-            else if (const int lim = limit_->currentData().toInt(); lim > 0 && !recFrames_) opt.duration = std::chrono::seconds(lim);
+            else if (lim > 0 && !recFrames_) opt.duration = std::chrono::seconds(lim);
+            else if (lim < 0 && !recFrames_) opt.frameLimit = static_cast<uint64_t>(-lim);
         }
     }
     session_ = std::make_unique<CaptureSession>(*cam_, opt);
@@ -1942,7 +2099,8 @@ void MainWindow::startSession(bool record) {
         preview_->setSource(&tap_, cam_->info().bayer);
         bino_->setFirstCamera(cam_.get());
     }
-    for (auto* w : std::initializer_list<QWidget*>{roiPreset_, roiCentreBtn_, roiMax_, bitsBox_, highSpeed_, readout_}) w->setEnabled(!recording_);
+    for (auto* w : std::initializer_list<QWidget*>{roiPreset_, roiCentreBtn_, roiMax_, roiW_, roiH_, roiX_, roiY_, bitsBox_, highSpeed_, readout_})
+        w->setEnabled(!recording_);
     record_->setProperty("variant", recording_ ? "stop" : "record");
     record_->setText(recording_ ? "■  Stop · 00:00" : "●  Record");
     theme::restyle(record_);
@@ -2128,8 +2286,10 @@ void MainWindow::updateStats() {
         }
         fDisk_->setText(QString("disk %1 MB/s · %2 · %3 min").arg(s.writeMBps, 0, 'f', 0).arg(freeText).arg(minutes, 0, 'f', 0));
         fFrames_->setText(QString("%1 frames").arg(thousands(static_cast<double>(s.written))));
-        const int lim = limit_->currentData().toInt();
-        const QString t = mmss(s.seconds) + (lim > 0 ? " / " + mmss(lim) : QString());
+        const int lim = limit();
+        const QString t = mmss(s.seconds) + (lim > 0   ? " / " + mmss(lim)
+                                             : lim < 0 ? QString(" · %1 / %2").arg(thousands(static_cast<double>(s.written)), thousands(-lim))
+                                                       : QString());
         record_->setText("■  Stop · " + mmss(s.seconds));
         recBadge_->setText("● REC " + t);
         recBadge_->adjustSize();
@@ -2197,10 +2357,16 @@ QString MainWindow::setNamed(const QString& name, const QString& value) {
         return record(n);
     }
     if (name == "Limit") {
+        static const QRegularExpression byFrames("^(\\d+)\\s*(f|frames)$", QRegularExpression::CaseInsensitiveOption);
+        if (const auto m = byFrames.match(v.trimmed()); m.hasMatch()) {
+            const int frames = m.captured(1).toInt(&ok);
+            if (!ok || frames <= 0) return "Limit wants seconds (0: none), or a count as 5000f";
+            setLimit(-frames);
+            return {};
+        }
         const int seconds = v.toInt(&ok);
-        if (!ok || seconds < 0) return "Limit wants seconds (0: none)";
-        if (limit_->findData(seconds) < 0) limit_->addItem(QString("%1 s").arg(seconds), seconds);
-        limit_->setCurrentIndex(limit_->findData(seconds));
+        if (!ok || seconds < 0) return "Limit wants seconds (0: none), or a count as 5000f";
+        setLimit(seconds);
         return {};
     }
     if (name == "Filter") {
@@ -2373,8 +2539,9 @@ QJsonObject MainWindow::status() const {
                   {"target", targetName()},
                   {"filter", filter_->currentText()},
                   {"out", QDir::toNativeSeparators(outDir_)},
-                  {"limit", limit_->currentData().toInt()},
+                  {"limit", std::max(0, limit())},
                   {"failures", failures_}};
+    if (limit() < 0) o["limitFrames"] = -limit();
     const QStorageInfo disk(QDir(outDir_).exists() ? outDir_ : QDir::homePath());
     o["freeGB"] = std::round(static_cast<double>(disk.bytesAvailable()) / 1e8) / 10;
     if (cam_) {
@@ -2615,7 +2782,7 @@ QJsonObject MainWindow::remoteCameraState() const {
 }
 
 QJsonObject MainWindow::remoteStatus() const {
-    QJsonObject s{{"recording", recording_}, {"limit", limit_->currentData().toInt()}, {"target", targetName()}};
+    QJsonObject s{{"recording", recording_}, {"limit", std::max(0, limit())}, {"target", targetName()}};
     if (session_) {
         const auto st = session_->stats();
         s["fps"] = st.captureFps;

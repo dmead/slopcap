@@ -259,7 +259,7 @@ void Automation::expose(const QJsonObject& request, const Done& done) {
     if (level <= 0.02 || level >= 0.98) return done(refused("expose wants a level between 0.02 and 0.98 of full scale (0.8, say)"));
     const auto info = w_.controlInfo(control);
     if (!info) return done(refused(w_.deviceReady("camera") ? "this camera has no control '" + control + "'" : QString("no camera")));
-    exposeStep(control, level, std::clamp(number(request, "tolerance", 0.03), 0.005, 0.3), 0, done);
+    exposeStep(control, level, std::clamp(number(request, "tolerance", 0.03), 0.005, 0.3), 0, shown({{"running", "expose"}, {"control", control}}, done));
 }
 
 void Automation::exposeStep(const QString& control, double level, double tolerance, int iteration, const Done& done) {
@@ -288,11 +288,19 @@ void Automation::exposeStep(const QString& control, double level, double toleran
 // ================================================================ centring
 
 void Automation::centre(const QJsonObject& request, const Done& done) {
-    const QString by = request.contains("by") ? text(request["by"]) : request.contains("arg") ? text(request["arg"]) : QString("roi");
+    QString by = request.contains("by") ? text(request["by"]) : request.contains("arg") ? text(request["arg"]) : QString("roi");
     const double tolerance = std::clamp(number(request, "tolerance", 8), 2.0, 500.0);
-    if (by == "roi") return centreByRoi(tolerance, done);
-    if (by == "mount") return centreByMount(tolerance, std::clamp(number(request, "seconds", 180), 10.0, 1800.0), done);
-    done(refused("centre by=roi (move the frame on the sensor) or by=mount (move the mount with guide pulses)"));
+    if (by == "auto") {
+        // the frame where it can move on the sensor (nothing else moves then); under a frame that is the whole
+        // sensor, the mount where there is one that takes pulses
+        const QJsonObject cam = w_.status()["camera"].toObject();
+        const bool whole = cam["roi"].toString().section('+', 0, 0) == cam["sensor"].toString();
+        by = whole && w_.mountDevice().ready() && w_.mountDevice().canPulse() ? "mount" : "roi";
+    }
+    if (by == "roi") return centreByRoi(tolerance, shown({{"running", "centre"}, {"by", "roi"}}, done));
+    if (by == "mount")
+        return centreByMount(tolerance, std::clamp(number(request, "seconds", 180), 10.0, 1800.0), shown({{"running", "centre"}, {"by", "mount"}}, done));
+    done(refused("centre by=roi (move the frame on the sensor), by=mount (move the mount with guide pulses) or by=auto"));
 }
 
 void Automation::centreByRoi(double tolerance, const Done& done) {
@@ -346,11 +354,7 @@ void Automation::centreByMount(double tolerance, double seconds, const Done& don
     auto st = std::make_shared<MountCentre>();
     st->tolerance = tolerance, st->maxMs = seconds * 1000;
     st->clock.start();
-    progress_ = QJsonObject{{"running", "centre"}, {"by", "mount"}};
-    st->done = [this, done](const QJsonObject& r) {
-        if (progress_.value("running").toString() == "centre") progress_ = {};
-        done(r);
-    };
+    st->done = done;
     mountCorrect(st);
 }
 
@@ -526,7 +530,7 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
     qInfo().noquote() << "sequence:" << spec << "· level" << sq->level << "· sweep" << (sq->sweepOn ? sweepSpec : QString("off")) << "· centre" << sq->centre
                       << QString("· %1 GB of %2 free").arg(round1(needGB)).arg(round1(freeGB));
     sq->done = [this, done](const QJsonObject& r) {
-        progress_ = {};
+        setProgress({});
         done(r);
     };
     sequenceStep(sq);
@@ -545,7 +549,7 @@ void Automation::sequenceStep(const std::shared_ptr<Sequence>& sq) {
         return sequenceStep(sq);
     }
     const QString what = kStages[stage];
-    progress_ = QJsonObject{{"running", "sequence"}, {"filter", f.name}, {"step", what}, {"done", sq->at}, {"of", static_cast<int>(sq->filters.size())}};
+    setProgress(QJsonObject{{"running", "sequence"}, {"filter", f.name}, {"step", what}, {"done", sq->at}, {"of", static_cast<int>(sq->filters.size())}});
     auto next = [this, sq, what, name = f.name](const QJsonObject& r) {
         if (!r["ok"].toBool()) {
             QJsonObject failed = r;
@@ -581,12 +585,48 @@ void Automation::stop() {
             for (QObject* ctx : findChildren<QObject*>(QString::number(id), Qt::FindDirectChildrenOnly)) ctx->deleteLater();
             done(refused("stopped"));
         }
-    progress_ = {};
+    setProgress({});
     // ... then the things themselves
     if (w_.focusControl().sweeping()) w_.focusControl().stopSweep();
     if (w_.status()["state"].toString() == "recording") w_.setNamed("Record", "0");
 }
 
 QJsonObject Automation::progress() const { return progress_; }
+
+void Automation::setProgress(const QJsonObject& p) {
+    if (p == progress_) return;
+    progress_ = p;
+    emit changed();
+}
+
+Automation::Done Automation::shown(const QJsonObject& what, const Done& done) {
+    if (!progress_.isEmpty()) return done;
+    setProgress(what);
+    return [this, what, done](const QJsonObject& r) {
+        if (progress_ == what) setProgress({});
+        done(r);
+    };
+}
+
+QString Automation::describe() const {
+    const QString what = progress_.value("running").toString();
+    if (what == "expose") return "Setting the exposure";
+    if (what == "centre") return progress_.value("by").toString() == "mount" ? "Centring the target with the mount" : "Centring the frame on the target";
+    if (what == "sequence") {
+        const QString step = progress_.value("step").toString();
+        const QString doing = step == "filter"   ? "turning the wheel"
+                              : step == "centre" ? "centring"
+                              : step == "expose" ? "setting the exposure"
+                              : step == "sweep"  ? "focusing"
+                              : step == "record" ? "recording"
+                                                 : step;
+        return QString("Sequence · %1 (%2 of %3) · %4")
+            .arg(progress_.value("filter").toString())
+            .arg(progress_.value("done").toInt() + 1)
+            .arg(progress_.value("of").toInt())
+            .arg(doing);
+    }
+    return what;
+}
 
 }  // namespace slopcap::app

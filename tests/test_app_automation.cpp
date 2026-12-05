@@ -13,6 +13,11 @@
 #include "fakes/fake_sdk.hpp"
 #endif
 
+#include <QFrame>
+#include <QSpinBox>
+#include <QComboBox>
+#include <QPushButton>
+#include <QLabel>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -20,6 +25,7 @@
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QUuid>
 
 #include <catch2/catch_approx.hpp>
@@ -400,6 +406,174 @@ TEST_CASE("automation: a sequence through the filters, and stopping one", "[app]
     // (what was being recorded when it was stopped is kept: 3 from the first two sequences, L, and the cut-short R)
     CHECK(QDir(dir.file("out")).entryList({"*.ser"}).size() == 5);
     CHECK(Modals::get().takeUnexpected().isEmpty());
+}
+
+TEST_CASE("window: what only a script could ask, from the window's own controls", "[app][automation][controls]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    QSettings().remove("wheel");
+    TempDir dir;
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.setOutputDir(dir.file("out"));
+    w.resize(1600, 1000);
+    w.show();
+    auto* bar = w.findChild<QFrame*>("autoBar");
+    REQUIRE(bar);
+    CHECK_FALSE(bar->isVisible());   // nothing runs by itself
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    auto& a = w.automation();
+    auto idle = [&] { return !a.busy(); };
+
+    // ---- Auto exposure: the button beside the slider; the strip says what runs, and the two buttons wait their turn
+    REQUIRE(w.setNamed("Exposure", "2000").isEmpty());   // the limb at 0.08
+    auto* autoExpose = button(p.left, "Auto");
+    auto* centre = button(p.right, "Centre the target");
+    REQUIRE(autoExpose);
+    REQUIRE(centre);
+    autoExpose->click();
+    CHECK(a.busy());
+    CHECK(bar->isVisible());
+    CHECK(labelWith(bar, "Setting the exposure"));
+    CHECK_FALSE(autoExpose->isEnabled());
+    CHECK_FALSE(centre->isEnabled());
+    REQUIRE(waitFor(idle, 30000));
+    CHECK_FALSE(bar->isVisible());
+    CHECK(autoExpose->isEnabled());
+    CHECK(p.fMessage->text().startsWith("Exposure set: the brightest part is at 8"));   // 80 % or so
+    QJsonObject r = answer([&](const auto& done) { a.measure(3, 300, done); });
+    CHECK(r["peak"].toDouble() == Approx(0.8).margin(0.04));
+
+    // ---- the ROI as numbers: a size alone stays centred, a place given is where it goes
+    auto* roiW = named<QSpinBox>(p.left, "ROI width");
+    auto* roiH = named<QSpinBox>(p.left, "ROI height");
+    auto* roiX = named<QSpinBox>(p.left, "ROI left");
+    auto* roiY = named<QSpinBox>(p.left, "ROI top");
+    REQUIRE(roiW);
+    REQUIRE(roiY);
+    CHECK(roiW->value() == kSensorW);
+    CHECK(roiH->value() == kSensorH);
+    roiW->setValue(320);
+    emit roiW->editingFinished();
+    CHECK(p.cam->roi().width == 320);
+    CHECK(p.cam->roi().height == kSensorH);
+    CHECK(p.cam->roi().x == 160);
+    roiH->setValue(240);
+    emit roiH->editingFinished();
+    CHECK(p.cam->roi().height == 240);
+    CHECK(p.cam->roi().y == 120);
+    CHECK(roiX->value() == 160);
+    CHECK(roiX->maximum() == kSensorW - 320);
+    roiX->setValue(40);
+    roiY->setValue(60);
+    emit roiY->editingFinished();
+    CHECK(p.cam->roi().x == 40);
+    CHECK(p.cam->roi().y == 60);
+    CHECK(p.cam->roi().width == 320);
+    emit roiY->editingFinished();   // (left as it is: nothing happens)
+    CHECK(p.cam->roi().x == 40);
+    roiX->setValue(160);   // (back to the sensor's middle, with the whole Moon in the frame, 20 px left and 20 below)
+    roiY->setValue(120);
+    emit roiY->editingFinished();
+    CHECK(p.cam->roi().x == 160);
+    CHECK(p.cam->roi().y == 120);
+
+    // ---- Centre the target: the frame moves on the sensor to where the Moon is (the mount is not asked)
+    REQUIRE(p.waitForFrames(3));
+    centre->click();
+    CHECK(labelWith(bar, "Centring the frame on the target"));
+    REQUIRE(waitFor(idle, 30000));
+    CHECK(p.fMessage->text().startsWith("Target centred"));
+    r = answer([&](const auto& done) { a.measure(2, 300, done); });
+    REQUIRE(r.contains("disc"));
+    CHECK(std::abs(disc(r, "dx")) <= 8);
+    CHECK(std::abs(disc(r, "dy")) <= 8);
+
+    // ---- the limit by a count of frames: from the list, and any other number typed
+    REQUIRE(pick(p.limit, "1,000 frames"));
+    CHECK(w.status()["limitFrames"].toInt() == 1000);
+    CHECK(w.status()["limit"].toInt() == 0);
+    auto* other = named<QSpinBox>(p.left, "Other limit");
+    auto* unit = named<QComboBox>(p.left, "Other limit's unit");
+    REQUIRE(other);
+    REQUIRE(unit);
+    CHECK_FALSE(other->isVisible());
+    REQUIRE(pick(p.limit, "Other"));
+    CHECK(other->isVisible());
+    CHECK(w.status()["limit"].toInt() == 0);   // (not a limit until its number is set)
+    CHECK_FALSE(w.status().contains("limitFrames"));
+    other->setValue(12);
+    REQUIRE(pick(unit, "frames"));
+    button(p.left, "Set")->click();
+    CHECK_FALSE(other->isVisible());
+    CHECK(p.limit->currentText() == "12 frames");
+    CHECK(w.status()["limitFrames"].toInt() == 12);
+    QJsonObject ended;
+    QObject::connect(&w, &MainWindow::recordingEnded, &w, [&](const QJsonObject& e) { ended = e; });
+    REQUIRE(w.setNamed("Record", "1").isEmpty());
+    REQUIRE(waitFor([&] { return !ended.isEmpty(); }, 30000));
+    CHECK(ended["frames"].toInt() == 12);   // it ended by itself, at the count
+    CHECK_FALSE(p.recording);
+    // ... by name too, a count or seconds; the choice is kept
+    CHECK(w.setNamed("Limit", "300f").isEmpty());
+    CHECK(p.limit->currentText() == "300 frames");
+    CHECK(w.setNamed("Limit", "45").isEmpty());
+    CHECK(p.limit->currentText() == "45 s");
+    CHECK(w.status()["limit"].toInt() == 45);
+    CHECK(w.setNamed("Limit", "x").startsWith("Limit wants seconds"));
+    CHECK(w.setNamed("Limit", "300 frames").isEmpty());
+    p.saveSettings();
+    CHECK(QSettings().value("record/limit").toInt() == -300);
+
+    // ---- a sequence a script started shows in the window, and the window's Stop ends it
+    w.openWheel("sim:5");
+    REQUIRE(waitFor([&] { return w.deviceReady("wheel"); }, 5000));
+    QJsonObject sequence;
+    a.sequence({{"arg", "2:100000"}, {"sweep", "off"}, {"level", 0}, {"centre", "off"}, {"reserve", 0}}, [&](const QJsonObject& reply) { sequence = reply; });
+    REQUIRE(waitFor([&] { return p.recording; }, 30000));
+    CHECK(bar->isVisible());
+    CHECK(labelWith(bar, "Sequence · 2 (1 of 1) · recording"));
+    button(bar, "Stop")->click();
+    REQUIRE(waitFor([&] { return !sequence.isEmpty(); }, 10000));
+    CHECK(sequence["error"].toString() == "stopped");
+    CHECK_FALSE(bar->isVisible());
+    CHECK(waitFor([&] { return !p.recording; }, 10000));
+    CHECK(Modals::get().takeUnexpected().isEmpty());
+}
+
+TEST_CASE("window: the focuser to a position typed", "[app][automation][controls]") {
+    clearSettings();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.resize(1600, 1000);
+    w.show();
+    w.startFocuser("sim", false, 0, 0, 0);
+    auto& f = p.focus->focuser();
+    REQUIRE(waitFor([&] { return f.ready(); }, 5000));
+    // (every tab has the focuser's controls: the Capture tab's are the ones in view)
+    QSpinBox* goTo = nullptr;
+    REQUIRE(waitFor(
+        [&] {
+            for (auto* box : p.right->findChildren<QSpinBox*>())
+                if (box->accessibleName() == "Go to position" && box->isVisible()) goTo = box;
+            return goTo != nullptr;
+        },
+        3000));
+    REQUIRE(waitFor([&] { return goTo->value() == f.position(); }, 3000));   // it shows where the focuser is
+    const int there = f.position() + 730;
+    goTo->setFocus();
+    goTo->setValue(there);
+    button(goTo->parentWidget(), "Go to")->click();
+    REQUIRE(waitFor([&] { return !f.moving() && f.position() == there; }, 20000));
+    goTo->clearFocus();
+    f.moveBy(-10);
+    REQUIRE(waitFor([&] { return !f.moving() && f.position() == there - 10; }, 20000));
+    CHECK(waitFor([&] { return goTo->value() == there - 10; }, 3000));   // ... and follows it
 }
 
 #else

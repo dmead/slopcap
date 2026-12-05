@@ -75,7 +75,7 @@ private:
         bool busy = false;   ///< a request is being done: the next waits for its answer
     };
     MainWindow& w_;
-    Automation auto_;
+    Automation& auto_;   ///< the window's: what a script starts shows in the window, and can be stopped there
     QLocalServer server_;
     QHash<QLocalSocket*, Conn> conns_;
 };

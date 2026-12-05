@@ -50,11 +50,11 @@ const char* const kUsage =
     "  record start | stop           stop answers with the file as saved\n"
     "  measure [frames=N]            the frame's levels (peak, clipped, background: 0 to 1) and the target's disc\n"
     "  expose [LEVEL]                set the exposure so that the brightest part is at LEVEL of full scale (0.8)\n"
-    "  centre [by=roi|mount]         the disc to the middle: the frame moved on the sensor, or the mount by guide pulses\n"
+    "  centre [by=roi|mount|auto]    the disc to the middle: the frame moved on the sensor, or the mount by guide pulses\n"
     "  sequence L:10000,R:3334,...   filter by filter: wheel, centre, expose, focus sweep, expose, centre, record that\n"
     "       [level=0.8] [sweep=150/15/30|off] [centre=roi|mount|off] [reserve=10]      many frames\n"
     "  stop                          end whatever is running (a sequence, a sweep, a recording)\n"
-    "  limit SECONDS                 the Capture tab's recording limit (0: none)\n"
+    "  limit SECONDS | limit 5000f   the Capture tab's recording limit, by time (0: none) or by frames\n"
     "  target NAME                   what files are named after\n"
     "  slots A,B,C                   the filter wheel's slot names\n"
     "  out DIR                       the recording folder\n"
@@ -66,11 +66,13 @@ const char* const kUsage =
 
 }  // namespace
 
-ControlPort::ControlPort(MainWindow& window, QObject* parent) : QObject(parent), w_(window), auto_(window) {
+ControlPort::ControlPort(MainWindow& window, QObject* parent) : QObject(parent), w_(window), auto_(window.automation()) {
     connect(&server_, &QLocalServer::newConnection, this, &ControlPort::accept);
 }
 
 ControlPort::~ControlPort() {
+    // what the clients wait for is the window's to run, and would answer them after they are gone: ended first
+    auto_.stop();
     // the clients first, and without their goodbyes: a socket going with the server would call back into what is left
     for (QLocalSocket* s : conns_.keys()) {
         s->disconnect(this);
