@@ -616,7 +616,7 @@ TEST_CASE("sony camera: finding and opening", "[sony][camera]") {
     CHECK_THAT(errorOf([] { openCamera("sony:3"); }), ContainsSubstring("no Sony camera 3"));
     CHECK_THAT(errorOf([] { openCamera("sony:NEX"); }), ContainsSubstring("no Sony camera NEX"));
     CHECK_THAT(errorOf([] { openCamera("sonyx"); }), ContainsSubstring("bad camera spec"));
-    CHECK_THAT(errorOf([] { openCamera("nikon"); }), ContainsSubstring("sony[:N]"));
+    CHECK_THAT(errorOf([] { openCamera("canon"); }), ContainsSubstring("sony[:N]"));
     f.cam.operations = {ptp::kGetDeviceInfo, ptp::kGetObject};
     CHECK_THAT(errorOf([] { openCamera("sony"); }), ContainsSubstring("set the camera's USB Connection to PC Remote"));
     f.cam.operations = fake::SonyCam().operations;
