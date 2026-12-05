@@ -19,6 +19,7 @@
 #include "app/mount_pane.hpp"
 #include "app/mount_section.hpp"
 #include "app/raw_histogram.hpp"
+#include "app/session_page.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 #include "app/tips_window.hpp"
@@ -440,6 +441,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         QTimer::singleShot(0, this, [this, spec] { wheel_->open(spec); });
     }
     focus_->setOutputDir(outDir_);
+    sessionPage_->setFolder(outDir_);
     if (s.focuserAutoConnect) focus_->connectChosen();
     populateCameraUi();
     updateAutoTarget();
@@ -537,6 +539,11 @@ void MainWindow::buildRail() {
     tab(Capture, "Capture", "The live picture, the camera's settings and recording");
     tab(Binocular, "Live stack", "A live stack of the camera's frames, and one picture from two cameras on two telescopes side by side");
     tab(Sequence, "Sequence", "Timed WinJUPOS sets: designed, not built yet")->setEnabled(false);
+    sessionPage_ = new SessionPage;
+    rail_->addGroup("Review");
+    rail_->addPane("session", "Session", page(sessionPage_, false), false);   // (its list scrolls by itself)
+    rail_->entry("session")->setToolTip("What has been recorded: each recording's frames, rate, dropped frames and notes");
+    connect(this, &MainWindow::recordingEnded, sessionPage_, &SessionPage::refresh);
     rail_->addStretch();
     rail_->addPane("options", "Options", page(optionsPane_), false);
     rail_->entry("cameras")->setToolTip("The camera the Capture tab runs, and the second one the Live stack tab can add (the dot: the first)");
@@ -2168,6 +2175,7 @@ void MainWindow::restoreCameraSettings() {
 void MainWindow::setOutputDir(const QString& dir) {
     outDir_ = dir;
     focus_->setOutputDir(dir);
+    sessionPage_->setFolder(dir);
     updateStats();
 }
 

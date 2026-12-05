@@ -84,6 +84,7 @@ class MountPane;
 class MountSection;
 class OptionsPane;
 class RawHistogramSection;
+class SessionPage;
 class SweepPanel;
 class TonightPage;
 
@@ -344,6 +345,7 @@ private:
     OptionsPane* optionsPane_ = nullptr;
     CamerasPage* camerasPage_ = nullptr;
     TonightPage* tonightPage_ = nullptr;
+    SessionPage* sessionPage_ = nullptr;
     std::vector<std::string> camLines_;     ///< the cameras plugged in, as last looked for (camera/open_camera.hpp)
     QString camError_;                      ///< why the camera last asked for didn't open; empty: it did
     std::vector<ControlInfo> camControls_;  ///< the camera's controls, asked once on connecting

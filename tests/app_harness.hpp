@@ -10,6 +10,7 @@
 #include "app/filter_wheel_pane.hpp"
 #include "app/main_window.hpp"
 #include "app/mount_pane.hpp"
+#include "app/session_page.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/tonight_page.hpp"
 
@@ -206,6 +207,7 @@ struct MainWindowProbe {
     OptionsPane*& optionsPane{w.optionsPane_};
     CamerasPage*& camerasPage{w.camerasPage_};
     TonightPage*& tonightPage{w.tonightPage_};
+    SessionPage*& sessionPage{w.sessionPage_};
     QStackedWidget*& left{w.left_};
     QStackedWidget*& right{w.right_};
     preview::HistogramWidget*& histogram{w.histogram_};
