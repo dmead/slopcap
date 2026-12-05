@@ -345,6 +345,29 @@ and how accurate it is.
   I and II from a worked example in Meeus's *Astronomical Algorithms*, Saturn's System I from the A.L.P.O.'s yearly
   tables. `./slopcap-tests "[ephemeris]"` runs them alone.
 
+## The star catalogue
+
+`src/analysis/stars.*` has the stars the Sky page draws: all 8,876 to magnitude 6.5 with their places, magnitudes and
+colours, the IAU's names for 339 of them, Bayer and Flamsteed designations, and the constellations' names and lines.
+They are compiled in (`src/analysis/stars_data.inc`, 320 KB in the program), so the chart needs no network.
+
+- **The data** is other people's: the stars, designations and constellations from
+  [d3-celestial](https://github.com/ofrohn/d3-celestial) (Olaf Frohn, BSD 3-Clause; its stars are from the XHIP
+  compilation of Hipparcos), the names from the IAU Working Group on Star Names' catalogue (Creative Commons
+  Attribution). `third_party/stars/README.md` has each file's address, hash and license, what is taken from it, and
+  why the stars are not the Yale Bright Star Catalogue's (its terms don't fit the GPL). d3-celestial's license goes
+  into every package as `licenses/d3-celestial.txt`.
+- **`tools/stars/make_stars.py --fetch DIR`** downloads the files, checks their hashes and writes the table again,
+  byte for byte the same.
+- **Places** are J2000 at epoch 2000 with no proper motions: the header says what that comes to (a minute of arc for
+  Arcturus by now, a few seconds for most). `SkyFrame` in `ephemeris.hpp` takes all of them to the date and over a
+  site's horizon with one matrix a star (precession, nutation, annual aberration, the Earth's turn).
+- **Tests:** `tests/test_stars.cpp` holds five stars to SIMBAD's places and magnitudes, 28 altitudes and azimuths to
+  the U.S. Naval Observatory's celestial navigation data (0.2″ for stars that stand still; the others differ by
+  their proper motion), `SkyFrame` to the ephemeris of single bodies, and the lines to the stars they join.
+  `./slopcap-tests "[stars]"` runs them alone; `tests/test_app_sky.cpp` (`./slopcap-app-tests "[sky]"`) drives the
+  page.
+
 ## Where things are
 
 | Path | What |
@@ -363,6 +386,7 @@ and how accurate it is.
 | `src/preview/` | the live view: `LatestFrame` tap, the GPU debayer and stretch (`GlRenderer`), the CPU reference, histograms |
 | `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, the ephemeris (`ephemeris.*`, `sidecar.*`: [above](#the-ephemeris)), target identification |
 | `third_party/astronomy/` | Astronomy Engine's C source, as released (its README names the release and the files' hashes) |
+| `src/analysis/stars.*`, `third_party/stars/`, `tools/stars/` | the star catalogue ([above](#the-star-catalogue)): the tables, where their data comes from and under which licenses, and the script that makes them |
 | `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
 | `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log |

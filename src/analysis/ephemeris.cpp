@@ -420,4 +420,60 @@ std::optional<double> longestRecordingSeconds(Body b, double diameterArcsec, dou
     return smearArcsec * *period * 3600.0 / (kPi * diameterArcsec);
 }
 
+// ---------------------------------------------------------------- the whole sky at once
+
+namespace {
+
+Direction apply(const double m[3][3], const Direction& d) {
+    return {m[0][0] * d.x + m[0][1] * d.y + m[0][2] * d.z, m[1][0] * d.x + m[1][1] * d.y + m[1][2] * d.z,
+            m[2][0] * d.x + m[2][1] * d.y + m[2][2] * d.z};
+}
+
+Direction aberrated(const Direction& d, const Direction& v) {
+    const Vec u = unit({d.x + v.x, d.y + v.y, d.z + v.z});
+    return {u.x, u.y, u.z};
+}
+
+}  // namespace
+
+Direction directionOf(double raHours, double decDegrees) {
+    const Vec v = direction(raHours, decDegrees);
+    return {v.x, v.y, v.z};
+}
+
+void raDecOf(const Direction& d, double& raHours, double& decDegrees) {
+    const RaDec p = raDec({d.x, d.y, d.z});
+    raHours = p.ra, decDegrees = p.dec;
+}
+
+Direction SkyFrame::starOfDate(const Direction& j2000) const { return apply(toDate, aberrated(j2000, aberration)); }
+
+Direction SkyFrame::starOverHorizon(const Direction& j2000) const { return apply(j2000ToHorizon, aberrated(j2000, aberration)); }
+
+Direction SkyFrame::overHorizon(const Direction& ofDate) const { return apply(toHorizon, ofDate); }
+
+SkyFrame skyFrame(double jdUtc, const Site& site) {
+    astro_time_t t = timeAt(jdUtc);
+    SkyFrame f;
+    f.jdUtc = jdUtc;
+    // (Astronomy Engine's matrices are indexed [column][row], and its horizon's y axis points west)
+    const astro_rotation_t date = Astronomy_Rotation_EQJ_EQD(&t), local = Astronomy_Rotation_EQD_HOR(&t, observerAt(site));
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col) {
+            f.toDate[row][col] = date.rot[col][row];
+            f.toHorizon[row][col] = (row == 1 ? -1.0 : 1.0) * local.rot[col][row];
+        }
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            f.j2000ToHorizon[row][col] =
+                f.toHorizon[row][0] * f.toDate[0][col] + f.toHorizon[row][1] * f.toDate[1][col] + f.toHorizon[row][2] * f.toDate[2][col];
+    const astro_state_vector_t earth = Astronomy_BaryState(BODY_EARTH, t);   // (AU a day, on J2000 axes)
+    if (earth.status == ASTRO_SUCCESS) f.aberration = {earth.vx / C_AUDAY, earth.vy / C_AUDAY, earth.vz / C_AUDAY};
+    return f;
+}
+
+double altitudeOf(const Direction& overHorizon) { return std::asin(std::clamp(overHorizon.z, -1.0, 1.0)) / kDeg; }
+
+double azimuthOf(const Direction& overHorizon) { return wrap360(std::atan2(overHorizon.y, overHorizon.x) / kDeg); }
+
 }  // namespace slopcap::analysis

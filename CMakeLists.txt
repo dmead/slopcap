@@ -47,6 +47,7 @@ add_library(slopcap_core STATIC
   src/analysis/sweep.cpp
   src/analysis/collimation.cpp
   src/analysis/ephemeris.cpp
+  src/analysis/stars.cpp
   src/analysis/sidecar.cpp
   src/analysis/identify.cpp
   src/analysis/dispersion.cpp
@@ -468,7 +469,7 @@ if(SLOPCAP_BUILD_TESTS)
   if(Catch2_FOUND)
     enable_testing()
     add_executable(slopcap-tests tests/test_ser.cpp tests/test_sim_camera.cpp tests/test_pipeline.cpp tests/test_direct_writer.cpp tests/test_preview.cpp tests/test_focus.cpp tests/test_disc.cpp tests/test_sweep.cpp tests/test_collimation.cpp
-      tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_dispersion.cpp tests/test_livestack.cpp)
+      tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_stars.cpp tests/test_dispersion.cpp tests/test_livestack.cpp)
     target_link_libraries(slopcap-tests PRIVATE slopcap_core slopcap_warnings Catch2::Catch2WithMain)
     # Sony cameras against a fake one (tests/fakes/fake_sony.*), the probe's checks included
     target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
