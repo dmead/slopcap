@@ -60,6 +60,7 @@ struct Sky {
     std::atomic<double> x0{300}, y0{260};
     std::atomic<double> perMs{0.04};            // the limb's level per millisecond of exposure (10 ms: 0.4)
     std::atomic<bool> there{true};
+    std::atomic<bool> ringed{false};            // a globe in a wide ring, as Saturn: no limb that fits a circle
 
     Sky() {
         mount->guideRate = 0.006;
@@ -81,8 +82,11 @@ struct Sky {
                     const double dx = x - cx, dy = y - cy;
                     double v = 0.03;
                     // a crescent: lit from the right, the terminator an ellipse a third of the way in
-                    if (there && dx * dx + dy * dy < kRadius * kRadius && dx > 0.35 * std::sqrt(std::max(0.0, kRadius * kRadius - dy * dy)))
+                    if (there && !ringed && dx * dx + dy * dy < kRadius * kRadius && dx > 0.35 * std::sqrt(std::max(0.0, kRadius * kRadius - dy * dy)))
                         v = level * (0.8 + 0.2 * std::hypot(dx, dy) / kRadius);
+                    // ... or a small globe and a ring twice as wide, open a quarter, with the gap between them
+                    const double a = dx / kRadius, b = dy / (0.25 * kRadius), ai = dx / (0.62 * kRadius), bi = dy / (0.155 * kRadius);
+                    if (there && ringed && (dx * dx + dy * dy < 0.2 * kRadius * kRadius || (a * a + b * b < 1 && ai * ai + bi * bi > 1))) v = level;
                     const auto i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
                     if (bps == 2) {
                         const auto s = static_cast<uint16_t>(std::lround(v * 65535));
@@ -229,10 +233,28 @@ TEST_CASE("automation: the disc to the middle, by the frame and by the mount", "
     CHECK(r["roi"].toString().startsWith("320x240+0+"));
     sky.there = false;
     r = answer([&](const auto& done) { a.centre({}, done); });
-    CHECK(r["error"].toString() == "no disc found in the frame");
+    CHECK(r["error"].toString() == "no target found in the frame");
     sky.there = true;
     r = answer([&](const auto& done) { a.centre({{"by", "hand"}}, done); });
     CHECK(r["error"].toString().startsWith("centre by=roi"));
+    // a ringed planet: no disc to fit, and it is centred all the same, by the middle of what is lit
+    sky.x0 = 300, sky.y0 = 260;
+    sky.ringed = true;
+    REQUIRE(w.setNamed("Roi", "320x240+160+120").isEmpty());
+    r = answer([&](const auto& done) { a.measure(3, 300, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["target"].toBool());
+    CHECK_FALSE(r.contains("disc"));
+    REQUIRE(r.contains("centre"));
+    CHECK(r["centre"].toObject()["from"].toString() == "lit part");
+    CHECK(r["centre"].toObject()["sensorX"].toDouble() == Approx(300).margin(4));
+    CHECK(r["centre"].toObject()["sensorY"].toDouble() == Approx(260).margin(4));
+    r = answer([&](const auto& done) { a.centre({{"tolerance", 4}}, done); });
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["moved"].toBool());
+    CHECK(std::abs(r["dx"].toDouble()) <= 8);
+    CHECK(std::abs(r["dy"].toDouble()) <= 6);
+    sky.ringed = false;
 
     // ---- by the mount: the whole sensor, the Moon 130 px from its middle
     r = answer([&](const auto& done) { a.centre({{"by", "mount"}}, done); });

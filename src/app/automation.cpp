@@ -269,6 +269,29 @@ void Automation::measure(int frames, int afterMs, const Done& done) {
                                     {"sensorX", round1(last.roi.x + cx)},
                                     {"sensorY", round1(last.roi.y + cy)}};
         }
+        // Where the target is, for what keeps it in the middle: the centre of its disc where the limb fits a circle
+        // (a crescent's is the whole Moon's), else the middle of its lit part: a ringed planet's outline is no
+        // circle, and its middle is its centre all the same.
+        {
+            bool discs = false;
+            for (const auto& g : got) discs = discs || g.m.disc;
+            std::vector<double> xs, ys;
+            for (const auto& g : got)
+                if (discs ? g.m.disc : g.m.target) {
+                    xs.push_back(discs ? g.m.cx : (g.m.x0 + g.m.x1) / 2.0);
+                    ys.push_back(discs ? g.m.cy : (g.m.y0 + g.m.y1) / 2.0);
+                }
+            if (!xs.empty()) {
+                const double x = middle(xs), y = middle(ys);
+                r["centre"] = QJsonObject{{"x", round1(x)},
+                                          {"y", round1(y)},
+                                          {"dx", round1(x - last.m.width / 2.0)},
+                                          {"dy", round1(y - last.m.height / 2.0)},
+                                          {"sensorX", round1(last.roi.x + x)},
+                                          {"sensorY", round1(last.roi.y + y)},
+                                          {"from", discs ? "limb" : "lit part"}};
+            }
+        }
         op.finish(r);
     });
 }
@@ -331,8 +354,8 @@ void Automation::centre(const QJsonObject& request, const Done& done) {
 void Automation::centreByRoi(double tolerance, const Done& done) {
     measure(2, 0, [this, tolerance, done](const QJsonObject& m) {
         if (!m["ok"].toBool()) return done(m);
-        if (!m.contains("disc")) return done(refused("no disc found in the frame"));
-        const QJsonObject disc = m["disc"].toObject();
+        if (!m.contains("centre")) return done(refused("no target found in the frame"));
+        const QJsonObject disc = m["centre"].toObject();
         const double dx = disc["dx"].toDouble(), dy = disc["dy"].toDouble();
         if (std::hypot(dx, dy) <= tolerance) return done({{"ok", true}, {"moved", false}, {"dx", dx}, {"dy", dy}});
         const QJsonObject cam = w_.status()["camera"].toObject();
@@ -347,8 +370,8 @@ void Automation::centreByRoi(double tolerance, const Done& done) {
         if (const QString why = w_.setNamed("Roi", QString("%1x%2+%3+%4").arg(w).arg(h).arg(x).arg(y)); !why.isEmpty()) return done(refused(why));
         measure(2, 300, [this, tolerance, done](const QJsonObject& after) {
             if (!after["ok"].toBool()) return done(after);
-            if (!after.contains("disc")) return done(refused("the disc was lost when the frame moved"));
-            const QJsonObject d = after["disc"].toObject();
+            if (!after.contains("centre")) return done(refused("the target was lost when the frame moved"));
+            const QJsonObject d = after["centre"].toObject();
             QJsonObject r{{"ok", true}, {"moved", true}, {"dx", d["dx"]}, {"dy", d["dy"]}, {"roi", w_.status()["camera"].toObject()["roi"]}};
             // (the frame goes in steps of 8 across, and stops at the sensor's edge)
             if (std::hypot(d["dx"].toDouble(), d["dy"].toDouble()) > std::max(tolerance, 8.0)) {
@@ -386,8 +409,8 @@ void Automation::centreByMount(double tolerance, double seconds, const Done& don
 void Automation::mountLocate(const std::shared_ptr<MountCentre>& st, const std::function<void(QPointF, QPointF)>& then) {
     measure(2, exposureSettleMs(), [st, then](const QJsonObject& m) {
         if (!m["ok"].toBool()) return st->done(m);
-        if (!m.contains("disc")) return st->done(refused("no disc found in the frame"));
-        const QJsonObject d = m["disc"].toObject();
+        if (!m.contains("centre")) return st->done(refused("no target found in the frame"));
+        const QJsonObject d = m["centre"].toObject();
         const QPointF at(d["sensorX"].toDouble(), d["sensorY"].toDouble());
         then(at, at - QPointF(d["dx"].toDouble(), d["dy"].toDouble()));   // (the frame's middle, on the sensor)
     });
@@ -765,11 +788,11 @@ void Automation::holdLook() {
             return;
         }
         if (!m["ok"].toBool()) return holdEnd(m["error"].toString() == "stopped" ? hold_->state : "no frames to look at");
-        if (!m.contains("disc")) {
+        if (!m.contains("centre")) {
             hold_->seen = false;
             return holdEnd(++hold_->lost >= 2 ? "target lost: waiting for it" : hold_->state);
         }
-        const QJsonObject disc = m["disc"].toObject();
+        const QJsonObject disc = m["centre"].toObject();
         hold_->lost = 0, hold_->seen = true;
         hold_->dx = disc["dx"].toDouble(), hold_->dy = disc["dy"].toDouble();
         const QStringList frame = m["frame"].toString().split('x');

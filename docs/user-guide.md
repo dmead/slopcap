@@ -582,7 +582,7 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `roi WxH`, `WxH+X+Y`, `full` · `bits 8` | the format | `roi`, `bits` |
 | `record frames=N` and / or `seconds=S` | records that much | `recording`: `file` and `path` as saved, `frames`, `seconds`, `fps`, `droppedCamera`, `droppedDisk` |
 | `record start` · `record stop` | | `stop`: the same |
-| `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, and `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor |
+| `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor; and `centre`: where the target is for centring and the hold, which is the disc's centre or, for a target whose outline is no circle (Saturn in its rings), the middle of its lit part |
 | `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8) | `value`, `peak`, `clipped` |
 | `centre` · `centre by=mount` · `centre by=auto` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses (auto: the frame where it can move, else the mount) | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
 | `goto NAME` · `goto ra=HOURS dec=DEGREES` | sends the mount to a body (Moon, Mars, Jupiter, Saturn, Uranus, Neptune) or a place of date, and answers when it is there. Refused below the horizon (with the site set), and while parked | `to`, `ra`, `dec`, `altitude`, `seconds` |

@@ -50,7 +50,9 @@ public:
     void recordStop(const Done& done);
     void sweep(int range, int step, int frames, const Done& done);   ///< answered when the focuser is where it sent it
     void waitFor(const QStringList& devices, double seconds, const Done& done);
-    /// The levels and the disc over `frames` frames (the middle one of each number), from `afterMs` on.
+    /// The levels and the disc over `frames` frames (the middle one of each number), from `afterMs` on; and "centre",
+    /// where the target is for what keeps it in the middle: its disc's centre, else the middle of its lit part (a
+    /// ringed planet has no limb that fits a circle).
     void measure(int frames, int afterMs, const Done& done);
     /// request: level (0.8), control ("Exposure"), tolerance (0.03).
     void expose(const QJsonObject& request, const Done& done);
