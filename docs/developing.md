@@ -289,9 +289,10 @@ and how accurate it is.
 - **On top of it, written here:** the apparent place from a site as well as from the Earth's centre; diameters from
   the IAU's radii; the phase; central meridians (Mars; Jupiter's Systems I, II and III; Saturn's I and III), the
   Moon's libration and colongitude and the north pole's position angle, from the IAU rotation models
-  (`Astronomy_RotationAxis`); altitude, azimuth, refraction and airmass; the rates of a body's own motion, also as
-  the mount's rate offsets take them; rise, transit and set, a night's twilights, and an altitude curve; and how
-  long a recording may be before rotation smears it. Longitudes are west on the planets and east on the Moon.
+  (`Astronomy_RotationAxis`); airmass; the rates of a body's own motion, also as the mount's rate offsets take them;
+  a night's twilights and an altitude curve (rise, set and altitude searches are Astronomy Engine's, as is the
+  refraction); and how long a recording may be before rotation smears it. Longitudes are west on the planets and
+  east on the Moon.
 - **`src/analysis/sidecar.*`** turns that into the key / value lines a recording's `.txt` gets about its target.
 - **Tests:** `tests/test_ephemeris.cpp` holds all of it to values from JPL Horizons, hard-coded with the settings
   they were asked with: all nine bodies at three dates from the Earth's centre and from two sites, and the discs of
