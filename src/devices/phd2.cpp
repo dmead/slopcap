@@ -132,6 +132,7 @@ void Phd2::onSocketConnected() {
 }
 
 void Phd2::onConnectTimeout() {
+    if (failing_) return;
     const double seconds = connectMs_ / 1000.0;
     if (phase_ == Phase::Connecting)
         drop(QString("No answer from %1 within %2 seconds: is that the computer PHD2 runs on, and is it on the network?").arg(where()).arg(seconds));
@@ -141,31 +142,43 @@ void Phd2::onConnectTimeout() {
 }
 
 void Phd2::onSocketError(QAbstractSocket::SocketError error) {
-    if (phase_ == Phase::Idle) return;
+    if (phase_ == Phase::Idle || failing_) return;
     const QString detail = socket_.errorString();
     if (phase_ == Phase::Connected || phase_ == Phase::Greeting) {
         if (error == QAbstractSocket::RemoteHostClosedError) return onSocketDisconnected();
-        return drop(QString("The connection to PHD2 on %1 was lost (%2).").arg(where(), detail));
+        return fail(QString("The connection to PHD2 on %1 was lost (%2).").arg(where(), detail));
     }
     if (error == QAbstractSocket::ConnectionRefusedError)
-        drop(QString("PHD2 isn't running on %1, or its server is off: in PHD2, Tools > Enable Server.").arg(where()));
+        fail(QString("PHD2 isn't running on %1, or its server is off: in PHD2, Tools > Enable Server.").arg(where()));
     else if (error == QAbstractSocket::HostNotFoundError)
-        drop(QString("No computer called \"%1\" was found on the network.").arg(host_));
+        fail(QString("No computer called \"%1\" was found on the network.").arg(host_));
     else
-        drop(QString("Could not reach PHD2 on %1 (%2).").arg(where(), detail));
+        fail(QString("Could not reach PHD2 on %1 (%2).").arg(where(), detail));
 }
 
 void Phd2::onSocketDisconnected() {
-    if (phase_ == Phase::Idle) return;   // our own doing
+    if (phase_ == Phase::Idle || failing_) return;   // our own doing, or known already
     if (phase_ == Phase::Connected)
-        drop(QString("PHD2 on %1 closed the connection: it was shut down, or its server was switched off (Tools > Enable Server).").arg(where()));
+        fail(QString("PHD2 on %1 closed the connection: it was shut down, or its server was switched off (Tools > Enable Server).").arg(where()));
     else
-        drop(QString("%1 (port %2) closed the connection before saying anything: that is not PHD2's server.").arg(host_).arg(port_));
+        fail(QString("%1 (port %2) closed the connection before saying anything: that is not PHD2's server.").arg(host_).arg(port_));
+}
+
+void Phd2::fail(const QString& why) {
+    // Where the socket's own signals end up. Nothing more is read from this connection or written to it, and it is
+    // dropped from the event loop, not from inside the socket's signal: whoever hears failed() may connect again at once.
+    if (failing_) return;
+    failing_ = true;
+    const quint64 session = session_;
+    QMetaObject::invokeMethod(this, [this, session, why] {
+        if (session == session_) drop(why);
+    }, Qt::QueuedConnection);
 }
 
 void Phd2::drop(const QString& why) {
     const bool was = phase_ == Phase::Connected, any = phase_ != Phase::Idle;
     phase_ = Phase::Idle;
+    failing_ = false;
     ++session_;
     connectTimer_->stop();
     requestTimer_->stop();
@@ -198,6 +211,7 @@ void Phd2::drop(const QString& why) {
 }
 
 void Phd2::onReadyRead() {
+    if (failing_) return;
     buffer_ += socket_.readAll();
     const quint64 session = session_;
     for (;;) {
@@ -206,10 +220,10 @@ void Phd2::onReadyRead() {
         const QByteArray line = buffer_.left(end).trimmed();
         buffer_.remove(0, end + 1);
         if (!line.isEmpty()) handleLine(line);
-        if (session != session_) return;   // the connection ended in there (or another began): the buffer isn't ours
+        if (session != session_ || failing_) return;   // the connection ended in there (or another began): the buffer isn't ours
     }
     if (buffer_.size() > kMaxLine)
-        drop(QString("What %1 (port %2) sends is not what PHD2 sends: that is not PHD2's server.").arg(host_).arg(port_));
+        fail(QString("What %1 (port %2) sends is not what PHD2 sends: that is not PHD2's server.").arg(host_).arg(port_));
 }
 
 void Phd2::handleLine(const QByteArray& line) {
@@ -219,7 +233,7 @@ void Phd2::handleLine(const QByteArray& line) {
     if (phase_ == Phase::Greeting) {
         // PHD2's first line is its Version. Anything else is another program on that port.
         if (o.value("Event").toString() != "Version")
-            return drop(QString("Something answered at %1 (port %2), but not as PHD2 does. PHD2's server is on port 4400; a second PHD2 on "
+            return fail(QString("Something answered at %1 (port %2), but not as PHD2 does. PHD2's server is on port 4400; a second PHD2 on "
                                 "the same computer is on 4401.").arg(host_).arg(port_));
     }
     if (o.contains("Event")) handleEvent(o);
@@ -247,7 +261,7 @@ int Phd2::request(const QString& method, const QJsonValue& params, Callback done
     QJsonObject o{{"method", method}, {"id", id}};
     if (params.isArray() || params.isObject()) o.insert("params", params);
     pending_.emplace(id, Pending{method, std::move(done), QDeadlineTimer(requestMs_), heard_});
-    socket_.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + "\r\n");
+    if (!failing_) socket_.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + "\r\n");   // (failing: answered when it is dropped)
     armRequestTimer();
     return id;
 }
@@ -260,6 +274,7 @@ void Phd2::armRequestTimer() {
 }
 
 void Phd2::onRequestTimeout() {
+    if (failing_) return;
     // Nothing at all from PHD2 since a request that is now overdue was sent: the link is dead, or PHD2 hangs. With
     // other lines still coming in, only that request went unanswered.
     std::vector<Pending> late;
@@ -465,6 +480,7 @@ void Phd2::handleEvent(const QJsonObject& e) {
         if (e.contains("SNR")) snr_ = e.value("SNR").toDouble();   // (PHD2 2.6 adds the star's, once one is selected)
         setState(State::Looping);
     } else if (name == "LoopingExposuresStopped") {
+        settling_ = false;   // (no frames, no settling: PHD2 has said SettleDone by now, and if it hasn't, this ends it)
         setState(State::Stopped);
         askState();   // (Selected, when PHD2 still has its star)
     } else if (name == "StartGuiding") {

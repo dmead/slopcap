@@ -339,6 +339,7 @@ void FakePhd2::endSettle(const QString& error) {
 }
 
 void FakePhd2::tick() {
+    if (timer_.interval() != frameMs) timer_.setInterval(frameMs);   // (changed by the test meanwhile)
     if (state_ == "Looping") {
         send(ev("LoopingExposures", {{"Frame", ++loopFrame_}}));
         if (!guideAsked_) return;

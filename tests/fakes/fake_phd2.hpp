@@ -56,7 +56,7 @@ public:
     bool settling() const { return settleLeft_ >= 0; }
 
     // ---- its frames
-    int frameMs = 20;                          ///< a frame every so often while it loops, calibrates or guides
+    int frameMs = 20;                          ///< a frame every so often while it loops, calibrates or guides (taken up at the next frame)
     std::vector<QPointF> offsets{{0, 0}};      ///< the guide steps' RA and Dec distances, pixels, gone through in turn
     double snr = 25.0;
     int settleFrames = 3;                      ///< the frames a settle takes

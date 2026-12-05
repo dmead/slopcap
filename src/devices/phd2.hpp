@@ -163,7 +163,8 @@ public:
 
 signals:
     void connectedChanged(bool connected);
-    /// The connection could not be made, or was lost (PHD2 closed, the network went): why, in plain words.
+    /// The connection could not be made, or was lost (PHD2 closed, the network went): why, in plain words. It comes
+    /// from the event loop, with everything already let go of: a slot may connect again there and then.
     void failed(const QString& why);
     void stateChanged(slopcap::devices::Phd2::State state);
     void guideStep(const slopcap::devices::Phd2::GuideStep& step);
@@ -198,6 +199,7 @@ private:
     /// The connection is over: everything forgotten, every pending request answered with `why` (or "disconnected"),
     /// and, when there is a `why`, failed(why).
     void drop(const QString& why);
+    void fail(const QString& why);     ///< the connection ended by itself: dropped with `why`, from the event loop
     void answerLater(Callback done, const QString& why);
     void armRequestTimer();
     void setState(State s);
@@ -215,6 +217,7 @@ private:
     QTimer* pollTimer_ = nullptr;      ///< running while connected
     int connectMs_ = 10000, requestMs_ = 30000;
     Phase phase_ = Phase::Idle;
+    bool failing_ = false;             ///< fail() was called: the drop is on its way
     quint64 session_ = 0;              ///< counts connections made and ended: what a callback did is seen by it
     QString host_;
     quint16 port_ = kDefaultPort;

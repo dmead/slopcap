@@ -609,6 +609,24 @@ TEST_CASE("PHD2: going away, going quiet, and requests without a connection", "[
     CHECK(heard.failed[3].startsWith("PHD2 on " + second.address() + " closed the connection"));
     for (const auto& [name, r] : answers.got) CHECK(answers.count(name) == 1);
 
+    // whoever hears failed() may connect again there and then: after a refusal, and after a connection lost
+    {
+        FakePhd2 third;
+        Phd2 eager;
+        int failures = 0;
+        QObject::connect(&eager, &Phd2::failed, [&](const QString&) {
+            ++failures;
+            eager.connectToPhd2("127.0.0.1", third.port());
+        });
+        eager.connectToPhd2("127.0.0.1", fake.port());   // (shut down above: refused)
+        REQUIRE(waitFor([&] { return eager.isConnected(); }, 8000));
+        CHECK(failures == 1);
+        CHECK(eager.port() == third.port());
+        third.drop();
+        REQUIRE(waitFor([&] { return failures == 2 && eager.isConnected() && third.clients() == 1; }, 8000));
+        REQUIRE(waitFor([&] { return eager.equipmentConnected() == true; }, 3000));   // and it works
+    }
+
     // a callback that connects again from inside its answer, and a Phd2 deleted with requests waiting: no harm
     second.mute = false;
     auto* gone = new Phd2;
