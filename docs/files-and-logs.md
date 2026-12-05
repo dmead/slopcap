@@ -17,7 +17,13 @@ Each recording is two files:
   minute, then the filter (if set) and the target. Every frame has its own timestamp.
 - **`2026-10-17-0315_4-Saturn.txt`**: what was used: camera, gain, exposure and every other control, ROI, bit depth
   (and for 16-bit, the camera's real depth: `ADCBits=12`), readout mode, filter, start time, duration, frame count,
-  the focuser position, and the mount's RA / Dec when a mount is connected.
+  the focuser position, and the mount's RA / Dec when a mount is connected. When the target is the Sun, the Moon or
+  a planet, also what it was like at the middle of the recording: `Altitude`, `Azimuth` and `Airmass` (with the site
+  entered in Options), `Distance`, `Diameter`, `Magnitude`, `Illuminated`, the central meridian (`CM1`, `CM2` and
+  `CM3` for Jupiter's three systems, `CM1` and `CM3` for Saturn, `CM` for Mars: west longitudes, as WinJUPOS uses),
+  `RingTilt`, `PoleAngle`, the Moon's `LibrationLon`, `LibrationLat` and `Colongitude`, and `ImageScale` in
+  arcseconds per pixel (with the focal length in Options). `Hold=` says whether the target was being held in the
+  middle, and by what.
 
 16-bit recordings hold each value in the top bits of its 16 (a 12-bit camera's 4095 is stored as 65520), as every
 camera delivers them, and their SER header says 16. Recordings made before November 2026 said the camera's depth

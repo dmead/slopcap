@@ -146,7 +146,9 @@ std::string FakeOnStep::handle(std::string_view in) {
     if (c == "GR" || (c == "GRH" && highPrecision)) {
         if (c == "GRH") {
             char buf[32];
-            const double s = x.ra * 3600;
+            // (rounded to what is printed before it is split into fields: a hair under a whole minute would print
+            // as ":60.0000", which no mount says and the driver rightly refuses)
+            const double s = std::round(x.ra * 3600 * 1e4) / 1e4;
             std::snprintf(buf, sizeof buf, "%02d:%02d:%07.4f#", static_cast<int>(s / 3600), static_cast<int>(s / 60) % 60, std::fmod(s, 60.0));
             return buf;
         }
@@ -155,7 +157,7 @@ std::string FakeOnStep::handle(std::string_view in) {
     if (c == "GD" || (c == "GDH" && highPrecision)) {
         if (c == "GDH") {
             char buf[32];
-            const double s = std::abs(x.dec) * 3600;
+            const double s = std::round(std::abs(x.dec) * 3600 * 1e3) / 1e3;   // (as above: never ":60.000")
             std::snprintf(buf, sizeof buf, "%c%02d*%02d:%06.3f#", x.dec < 0 ? '-' : '+', static_cast<int>(s / 3600), static_cast<int>(s / 60) % 60, std::fmod(s, 60.0));
             return buf;
         }
