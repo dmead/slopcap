@@ -339,10 +339,13 @@ GUIDE_SEPARATE_PULSE_RATE, and it isn't backlash: `:%BD#` says 0″. Still to ex
 - **INDI:** the mount opens its own client connection on its thread instead of sharing the focuser's (INDI servers
   take many clients). The focuser's "skip mounts" rule stays.
 - **Recordings' `.txt`:** RA / Dec (JNow) as now, plus pier side, altitude and the backend when known.
-- **Planet-rate tracking**, new and for every backend at once: rate offsets from the change in
-  `ephemeris::bodyPosition` over a minute, sent through `setRateOffsets` (INDI
-  `TELESCOPE_TRACK_RATE`, OnStep's custom rate, `AxisMount` directly). Mars near opposition
-  moves about 1″ a minute against the stars, about 13 px a minute at 0.0785″/px.
+- **Planet-rate tracking**, new and for every backend at once: rate offsets from the change in the body's apparent
+  place over a minute, seen from the site (`analysis::bodyState()`: `mountRaOffset`, `mountDecOffset`), sent through
+  `setRateOffsets` with the sidereal rate chosen (INDI `TELESCOPE_TRACK_RATE`, OnStep's custom rate, `AxisMount`
+  directly). Mars near opposition moves about 1″ a minute against the stars, about 13 px a minute at 0.0785″/px.
+  The sign is OnStepX's: its `:SXTR` offset comes off the hour-angle rate, so a positive one follows a body whose RA
+  grows (the Moon: about +0.5″/s), and that is what `bodyState()` gives. Not yet tried on a mount: a backend that
+  adds the offset to its westward rate instead needs the RA offset negated.
 - **Later, same façade:** a `remote` driver that carries mount commands over the remote-viewing protocol (one more
   message type), so a watching SlopCap can nudge the mount of the one that shares the camera; the REST API's
   `/v1/mount` (PLAN.md §7); and the focuser on the same layers (the ZWO EAF through ZWO's SDK, the Gemini EAF's

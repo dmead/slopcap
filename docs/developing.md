@@ -77,8 +77,8 @@ is an Xvfb (`tests/own-display.sh`); on a desktop they share the screen and take
 They are:
 
 - **slopcap-tests:** the core: SER reading and writing (including damaged files), the capture pipeline and its drop
-  counting, the simulated camera, the CPU preview, focus scoring and sweeps, collimation, ephemerides and target
-  identification.
+  counting, the simulated camera, the CPU preview, focus scoring and sweeps, collimation, target identification, and
+  the ephemeris against JPL Horizons ([below](#the-ephemeris)).
 - **gl-render:** the GPU preview against the CPU reference. Needs a screen (or Xvfb); skipped where there's none,
   such as over SSH on a Mac.
 - **indi-devices:** the INDI client, focuser and mount against INDI's simulators on a private `indiserver`. Skipped
@@ -270,6 +270,35 @@ packets.
 runs it end to end in three containers on one Docker network: an observatory server, a desktop viewer and a projector
 viewer in full view.
 
+## The ephemeris
+
+`src/analysis/ephemeris.*` says where the Sun, the Moon and the planets are and what they look like: for the automatic
+target, the ADC tab's altitude, the mount's sidereal time, and (not in the window yet) a planning screen, go-to,
+planet-rate tracking and a recording's sidecar. Its header is the reference: every quantity with its unit and sign,
+and how accurate it is.
+
+- **Positions** come from [Astronomy Engine](https://github.com/cosinekitty/astronomy) (MIT), whose C source is in
+  `third_party/astronomy/` exactly as released: `astronomy.c`, `astronomy.h` and `LICENSE`, with a README naming the
+  release tag, the commit and each file's SHA-256. CMake builds it as the static library `slopcap_astronomy`: as C99
+  (the project's languages are C and C++ for this one file), without SlopCap's warning flags and without a preset's
+  `CMAKE_CXX_FLAGS`, so the sanitizer and coverage builds leave it alone. Only `ephemeris.cpp` includes its header.
+  Its license goes into every package as `licenses/astronomy-engine.txt`. To update it, follow the README there.
+- **Time:** Julian dates in UTC. Astronomy Engine extrapolates TT − UT into the future (75 s by 2026); the clocks say
+  69.184 s since 2017, and `ephemeris.cpp` gives it that instead, which is also what Horizons assumes. A new leap
+  second would change the constant there.
+- **On top of it, written here:** the apparent place from a site as well as from the Earth's centre; diameters from
+  the IAU's radii; the phase; central meridians (Mars; Jupiter's Systems I, II and III; Saturn's I and III), the
+  Moon's libration and colongitude and the north pole's position angle, from the IAU rotation models
+  (`Astronomy_RotationAxis`); altitude, azimuth, refraction and airmass; the rates of a body's own motion, also as
+  the mount's rate offsets take them; rise, transit and set, a night's twilights, and an altitude curve; and how
+  long a recording may be before rotation smears it. Longitudes are west on the planets and east on the Moon.
+- **`src/analysis/sidecar.*`** turns that into the key / value lines a recording's `.txt` gets about its target.
+- **Tests:** `tests/test_ephemeris.cpp` holds all of it to values from JPL Horizons, hard-coded with the settings
+  they were asked with: all nine bodies at three dates from the Earth's centre and from two sites, and the discs of
+  Mars, Jupiter, Saturn and the Moon at eight more. What Horizons doesn't have comes from elsewhere: Jupiter's Systems
+  I and II from a worked example in Meeus's *Astronomical Algorithms*, Saturn's System I from the A.L.P.O.'s yearly
+  tables. `./slopcap-tests "[ephemeris]"` runs them alone.
+
 ## Where things are
 
 | Path | What |
@@ -285,7 +314,8 @@ viewer in full view.
 | `src/pipeline/frame_ring.*` | `FrameRing`: pre-allocated, page-aligned frame slots passed from capture to writer without locks |
 | `src/pipeline/capture_session.*` | `CaptureSession`: the capture and writer threads; counts camera drops apart from ring drops; times and CPU over the capture, the writer's drain apart; the ring's size from free RAM (`recordingRingBytes`) |
 | `src/preview/` | the live view: `LatestFrame` tap, the GPU debayer and stretch (`GlRenderer`), the CPU reference, histograms |
-| `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, low-precision ephemerides (the Moon, Mars to Neptune), target identification |
+| `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, the ephemeris (`ephemeris.*`, `sidecar.*`: [above](#the-ephemeris)), target identification |
+| `third_party/astronomy/` | Astronomy Engine's C source, as released (its README names the release and the files' hashes) |
 | `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
 | `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log |
