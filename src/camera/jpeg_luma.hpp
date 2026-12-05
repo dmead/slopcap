@@ -18,5 +18,8 @@ struct Size {
 Size size(std::span<const uint8_t> data);
 /// The luminance into `out` (width * height bytes, row-major). Throws CameraError for what it can't decode.
 Size decodeLuma(std::span<const uint8_t> data, std::vector<uint8_t>& out);
+/// The JPEG inside a blob (a live view frame comes with a header before it): from its first SOI marker to its last
+/// EOI marker. Empty when there is none.
+std::span<const uint8_t> findIn(std::span<const uint8_t> blob);
 
 }  // namespace slopcap::jpeg

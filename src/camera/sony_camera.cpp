@@ -1,10 +1,6 @@
 #include "camera/sony_camera.hpp"
 
 #include "camera/jpeg_luma.hpp"
-#include "camera/ptp_usb.hpp"
-#ifdef _WIN32
-#include "camera/ptp_wpd.hpp"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -47,32 +43,13 @@ int64_t nearest(const std::vector<int64_t>& values, double goal, double (*order)
 
 SonyDeviceSource* g_source = nullptr;
 
-class SystemSource final : public SonyDeviceSource {
-public:
-    std::vector<Entry> list() override {
-        std::vector<Entry> out;
-#ifdef _WIN32   // on Windows' own portable-device driver; or on WinUSB (below)
-        for (const auto& d : ptp::wpd::listDevices())
-            if (ptp::wpd::usbIdsOf(d.id).starts_with(std::format("vid_{:04x}", sony::kUsbVendor)))
-                out.push_back({d.id, !d.name.empty() ? d.name : d.description, {}});
-#endif
-        for (const auto& u : ptp::listUsbCameras(sony::kUsbVendor)) out.push_back({u.id, u.model.empty() ? "Sony camera" : u.model, u.problem});
-        return out;
-    }
-    std::unique_ptr<ptp::Transport> open(const std::string& id) override {
-#ifdef _WIN32
-        if (!id.starts_with("winusb:")) return std::make_unique<ptp::wpd::WpdTransport>(ptp::wpd::openDevice(id));
-#endif
-        return std::make_unique<ptp::UsbTransport>(ptp::openUsbCamera(id));
-    }
-};
-
 SonyDeviceSource& source() { return g_source ? *g_source : systemSonyDevices(); }
 
 }  // namespace
 
 SonyDeviceSource& systemSonyDevices() {
-    static SystemSource s;
+    // (a Sony in PC Remote mode may show a vendor-specific interface in place of the Still Image one)
+    static ptp::SystemDevices s(sony::kUsbVendor, true, "Sony camera");
     return s;
 }
 
@@ -82,13 +59,7 @@ std::vector<SonyDeviceSource::Entry> SonyCamera::list() { return source().list()
 
 SonyCamera::SonyCamera(std::string_view which) {
     const auto all = list();
-    const SonyDeviceSource::Entry* e = nullptr;
-    int index = -1;
-    if (!which.empty() && std::ranges::all_of(which, [](char c) { return c >= '0' && c <= '9'; })) index = std::stoi(std::string(which));
-    for (std::size_t i = 0; i < all.size() && !e; ++i)
-        if (which.empty() || static_cast<int>(i) == index ||
-            (index < 0 && (all[i].model.find(which) != std::string::npos || all[i].id.find(which) != std::string::npos)))
-            e = &all[i];
+    const SonyDeviceSource::Entry* e = ptp::pick(all, which);
     if (!e)
         throw CameraError(which.empty() ? "no Sony camera found (connected by USB, with USB Connection set to PC Remote?)"
                                         : std::format("no Sony camera {}", which));

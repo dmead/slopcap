@@ -273,4 +273,91 @@ std::vector<uint8_t> packObjectInfo(const ObjectInfo& o) {
     return w.take();
 }
 
+namespace {
+
+bool isArray(uint16_t type) { return (type & 0x4000) && type != kString; }
+
+/// A property value of any type. Arrays are read past and give their length, 128-bit numbers their low half; a string
+/// gives 0 and its text in *text.
+int64_t readPropValue(Reader& r, uint16_t type, std::string* text) {
+    if (type == kString) {
+        std::string s = r.str();
+        if (text) *text = std::move(s);
+        return 0;
+    }
+    if (isArray(type)) {
+        const uint16_t of = type & 0x0FFF;
+        const std::size_t each = of == kInt128 || of == kUint128 ? 16 : typeSize(of);
+        if (!each) throw Error(std::format("array of PTP data type 0x{:04X}", type));
+        const uint32_t n = r.u32();
+        r.skip(std::size_t{n} * each);
+        return n;
+    }
+    if (type == kInt128 || type == kUint128) {
+        const auto low = static_cast<int64_t>(r.u64());
+        r.skip(8);
+        return low;
+    }
+    return r.value(type);
+}
+
+void writePropValue(Writer& w, uint16_t type, int64_t v, std::string_view text) {
+    if (type == kString) w.str(text);
+    else if (isArray(type)) w.u32(0);
+    else if (type == kInt128 || type == kUint128) w.u64(static_cast<uint64_t>(v)).u64(0);
+    else w.value(type, v);
+}
+
+}  // namespace
+
+PropDesc parsePropDesc(std::span<const uint8_t> data) {
+    Reader r(data);
+    PropDesc p;
+    p.code = r.u16();
+    p.type = r.u16();
+    p.getSet = r.u8();
+    p.factory = readPropValue(r, p.type, nullptr);
+    p.current = readPropValue(r, p.type, &p.text);
+    if (r.left() == 0) return p;   // (a camera may leave the form out altogether)
+    const uint8_t form = r.u8();
+    if (form == 1) {
+        p.form = PropDesc::Form::Range;
+        p.min = readPropValue(r, p.type, nullptr);
+        p.max = readPropValue(r, p.type, nullptr);
+        p.step = readPropValue(r, p.type, nullptr);
+    } else if (form == 2) {
+        p.form = PropDesc::Form::Enum;
+        for (uint16_t n = r.u16(); n > 0; --n) {
+            std::string text;
+            const int64_t v = readPropValue(r, p.type, &text);
+            if (p.type == kString) p.texts.push_back(std::move(text));
+            else p.values.push_back(v);
+        }
+    } else if (form != 0) {
+        throw Error(std::format("PTP property 0x{:04X}: form {}", p.code, form));
+    }
+    return p;
+}
+
+std::vector<uint8_t> packPropDesc(const PropDesc& p) {
+    Writer w;
+    w.u16(p.code).u16(p.type).u8(p.getSet);
+    writePropValue(w, p.type, p.factory, {});
+    writePropValue(w, p.type, p.current, p.text);
+    w.u8(static_cast<uint8_t>(p.form));
+    if (p.form == PropDesc::Form::Range) {
+        writePropValue(w, p.type, p.min, {});
+        writePropValue(w, p.type, p.max, {});
+        writePropValue(w, p.type, p.step, {});
+    } else if (p.form == PropDesc::Form::Enum) {
+        const bool strings = p.type == kString;
+        w.u16(static_cast<uint16_t>(strings ? p.texts.size() : p.values.size()));
+        if (strings)
+            for (const auto& s : p.texts) w.str(s);
+        else
+            for (auto v : p.values) writePropValue(w, p.type, v, {});
+    }
+    return w.take();
+}
+
 }  // namespace slopcap::ptp

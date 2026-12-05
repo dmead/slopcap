@@ -72,7 +72,8 @@ std::optional<int> isoNumber(int64_t v);
 /// The width of the model's sensor in millimetres, for the pixel size (0 if unknown).
 double sensorWidthMm(std::string_view model);
 
-/// The JPEG inside a blob (a live view frame comes with a header): from its first SOI marker to its last EOI marker.
+/// The JPEG inside a blob (a live view frame comes with a header): from its first SOI marker to its last EOI marker
+/// (jpeg::findIn).
 std::span<const uint8_t> findJpeg(std::span<const uint8_t> blob);
 
 struct ShotObject {

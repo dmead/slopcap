@@ -10,6 +10,7 @@
 // libusb.
 #include "camera/ptp_usb.hpp"
 #include "camera/sony_ptp.hpp"
+#include "console.hpp"
 #include "diagnose.hpp"
 #include "probe.hpp"
 #ifdef _WIN32
@@ -19,10 +20,7 @@
 #endif
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
-#include <cstring>
-#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -35,24 +33,12 @@
 
 namespace ptp = slopcap::ptp;
 using sonyprobe::Json;
+using sonyprobe::pauseIfOwnConsole;
+using sonyprobe::safe;
+using sonyprobe::stamp;
+using sonyprobe::Tee;
 
 namespace {
-
-/// Everything said goes to the console, as it is said, and into the text report.
-struct Tee : std::streambuf {
-    int overflow(int c) override {
-        if (c == EOF) return 0;
-        const char ch = static_cast<char>(c);
-        return xsputn(&ch, 1) == 1 ? c : EOF;
-    }
-    std::streamsize xsputn(const char* s, std::streamsize n) override {
-        std::cout.write(s, n);
-        text.append(s, static_cast<std::size_t>(n));
-        if (std::memchr(s, '\n', static_cast<std::size_t>(n))) std::cout.flush();
-        return n;
-    }
-    std::string text;
-};
 
 struct Device {
     std::string id, shown, name, manufacturer, problem;
@@ -107,37 +93,6 @@ std::unique_ptr<ptp::Transport> open(const Device& d, Json& report) {
 #else
     (void)report;
     throw slopcap::CameraError("no such camera");
-#endif
-}
-
-std::string stamp() {
-    const std::time_t now = std::time(nullptr);
-    std::tm tm{};
-#ifdef _WIN32
-    localtime_s(&tm, &now);
-#else
-    localtime_r(&now, &tm);
-#endif
-    char b[32];
-    std::strftime(b, sizeof b, "%Y%m%d-%H%M%S", &tm);
-    return b;
-}
-
-std::string safe(std::string s) {
-    for (auto& c : s)
-        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') c = '_';
-    return s.empty() ? "camera" : s;
-}
-
-/// Started from Explorer (a console of its own): wait before the window closes.
-void pauseIfOwnConsole() {
-#ifdef _WIN32
-    DWORD ids[2];
-    if (GetConsoleProcessList(ids, 2) == 1) {
-        std::cout << "\nPress Enter to close this window." << std::endl;
-        std::string line;
-        std::getline(std::cin, line);
-    }
 #endif
 }
 
@@ -220,7 +175,7 @@ int main(int argc, char** argv) {
             j["driver"] = r.service;
             j["usbClass"] = r.usbClass;
             j["problem"] = r.problem;
-            j["sony"] = r.sony;
+            j["sony"] = r.ours;
             usb.push(std::move(j));
         }
         w["usbDevices"] = std::move(usb);
@@ -229,7 +184,7 @@ int main(int argc, char** argv) {
     log << "Windows " << edition << "\n";
     if (!wpdProblem.empty()) log << "  " << wpdProblem << "\n";
     for (const auto& r : rows)
-        if (r.sony || allUsb)
+        if (r.ours || allUsb)
             log << std::format("  USB {} {}: driver {}, class {}, {}{}\n", r.ids, r.name, r.service.empty() ? "none" : r.service,
                                r.setupClass.empty() ? "none" : r.setupClass, r.usbClass.empty() ? "USB class unknown" : r.usbClass,
                                r.problem ? std::format(", Device Manager problem {}", r.problem) : "");

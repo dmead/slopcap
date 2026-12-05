@@ -50,8 +50,8 @@ add_library(slopcap_core STATIC
 target_sources(slopcap_core PRIVATE src/camera/open_camera.cpp)
 # Sony cameras in PC Remote mode: PTP with Sony's extension, through Windows' own driver (WPD) or libusb (loaded at run
 # time), no vendor SDK; the pictures' JPEG decoded here.
-target_sources(slopcap_core PRIVATE src/camera/ptp.cpp src/camera/ptp_usb.cpp src/camera/ptp_wpd.cpp src/camera/sony_ptp.cpp
-  src/camera/sony_camera.cpp src/camera/jpeg_luma.cpp)
+target_sources(slopcap_core PRIVATE src/camera/ptp.cpp src/camera/ptp_usb.cpp src/camera/ptp_wpd.cpp src/camera/ptp_devices.cpp
+  src/camera/sony_ptp.cpp src/camera/sony_camera.cpp src/camera/jpeg_luma.cpp)
 if(WIN32)
   target_sources(slopcap_core PRIVATE src/camera/ptp_wpd_win.cpp src/camera/ptp_winusb_win.cpp)
   target_link_libraries(slopcap_core PUBLIC ole32 setupapi cfgmgr32 winusb)
@@ -448,8 +448,8 @@ if(SLOPCAP_BUILD_TESTS)
       tests/test_identify.cpp tests/test_dispersion.cpp tests/test_livestack.cpp)
     target_link_libraries(slopcap-tests PRIVATE slopcap_core slopcap_warnings Catch2::Catch2WithMain)
     # Sony cameras against a fake one (tests/fakes/fake_sony.*), the probe's checks included
-    target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/jpeg_writer.cpp tools/sonyprobe/probe.cpp
-      tools/sonyprobe/diagnose.cpp)
+    target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
+      tools/sonyprobe/probe.cpp tools/sonyprobe/diagnose.cpp)
     target_include_directories(slopcap-tests PRIVATE tests tools/sonyprobe)
     if(CMAKE_CROSSCOMPILING)
       add_test(NAME unit COMMAND slopcap-tests)   # the Windows build: discovery would have to run the exe here
@@ -509,7 +509,7 @@ if(SLOPCAP_BUILD_TESTS)
         add_executable(slopcap-app-tests tests/app_main.cpp tests/app_harness.cpp tests/test_app_window.cpp tests/test_app_focus.cpp
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_control.cpp tests/test_app_automation.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
           tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/test_app_focuser.cpp tests/fakes/fake_mounts.cpp tests/fakes/fake_focusers.cpp
-          tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/jpeg_writer.cpp)
+          tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)

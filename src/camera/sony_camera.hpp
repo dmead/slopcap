@@ -8,6 +8,7 @@
 #pragma once
 
 #include "camera/camera.hpp"
+#include "camera/ptp_devices.hpp"
 #include "camera/sony_ptp.hpp"
 
 #include <atomic>
@@ -19,16 +20,7 @@
 namespace slopcap {
 
 /// Where Sony cameras are found and opened: the system's (WPD on Windows, libusb elsewhere), or a test's fake.
-class SonyDeviceSource {
-public:
-    struct Entry {
-        std::string id, model;
-        std::string problem;   ///< why it can't be opened, if known (permissions)
-    };
-    virtual ~SonyDeviceSource() = default;
-    virtual std::vector<Entry> list() = 0;
-    virtual std::unique_ptr<ptp::Transport> open(const std::string& id) = 0;   ///< throws CameraError
-};
+using SonyDeviceSource = ptp::DeviceSource;
 SonyDeviceSource& systemSonyDevices();
 /// Tests: Sony cameras from here (nullptr: the system's again).
 void setSonyDeviceSource(SonyDeviceSource* source);
