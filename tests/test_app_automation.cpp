@@ -576,6 +576,146 @@ TEST_CASE("window: the focuser to a position typed", "[app][automation][controls
     CHECK(waitFor([&] { return goTo->value() == there - 10; }, 3000));   // ... and follows it
 }
 
+TEST_CASE("hold: the target kept in the middle, by the frame and by the mount", "[app][automation][hold]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    TempDir dir;
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.setOutputDir(dir.file("out"));
+    w.resize(1600, 1000);
+    w.show();
+    auto& a = w.automation();
+    auto hold = [&](QJsonObject request, int ms = 30000) { return answer([&](const auto& done) { a.hold(request, done); }, ms); };
+    auto state = [&] { return a.holdState()["state"].toString(); };
+    auto off = [&] { return std::hypot(a.holdState()["dx"].toDouble(), a.holdState()["dy"].toDouble()); };
+    /// The Moon moved over the sensor a little at a time, as a mount's drift does.
+    auto drift = [&](double dx, double dy, int steps) {
+        for (int i = 0; i < steps; ++i) {
+            sky.x0 = sky.x0 + dx / steps, sky.y0 = sky.y0 + dy / steps;
+            pump(150);
+        }
+    };
+
+    QJsonObject r = hold({{"arg", "on"}});
+    CHECK(r["error"].toString() == "no camera");
+    CHECK_FALSE(a.holding());
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "15000").isEmpty());
+    r = hold({});
+    CHECK(r["ok"].toBool());
+    CHECK_FALSE(r["holding"].toBool());
+    CHECK(hold({{"arg", "sideways"}})["error"].toString().startsWith("hold on, hold off"));
+    CHECK(hold({{"arg", "on"}, {"by", "hand"}})["error"].toString().startsWith("hold by=auto"));
+    CHECK(hold({{"arg", "on"}, {"by", "mount"}})["error"].toString() == "no mount");
+
+    // ---- the whole sensor and no mount: on, and says that nothing can move
+    r = hold({{"arg", "on"}, {"period", 0.3}});
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["holding"].toBool());
+    CHECK(waitFor([&] { return state().startsWith("off the middle, and nothing to move"); }, 10000));
+    CHECK(w.status()["hold"].toObject()["state"].toString().startsWith("off the middle"));
+    CHECK(hold({{"arg", "off"}})["holding"].toBool() == false);
+    CHECK_FALSE(w.status().contains("hold"));
+
+    // ---- by the frame: it goes to where the Moon is, and follows it as it drifts
+    REQUIRE(w.setNamed("Roi", "320x240").isEmpty());   // the Moon 20 px left of the frame's middle and 20 below
+    REQUIRE(p.waitForFrames(3));
+    r = hold({{"arg", "on"}, {"period", 0.3}, {"tolerance", 8}});
+    REQUIRE(r["ok"].toBool());
+    REQUIRE(waitFor([&] { return state() == "holding" && a.holdState()["corrections"].toInt() >= 1; }, 15000));
+    CHECK(a.holdState()["by"].toString() == "roi");
+    CHECK(p.cam->roi().x != 160);
+    const int before = p.cam->roi().x;
+    drift(64, 30, 12);
+    REQUIRE(waitFor([&] { return state() == "holding" && a.holdState().contains("dx") && off() <= 8.5; }, 15000));
+    CHECK(p.cam->roi().x - before == Approx(64).margin(12));
+    CHECK(p.cam->roi().width == 320);
+    // ... the window says so: the button is down, and a line under it
+    auto* button_ = button(p.right, "Hold");
+    REQUIRE(button_);
+    CHECK(button_->isChecked());
+    CHECK(labelWith(p.right, "Hold: holding")->isVisible());
+
+    // ---- a recording's frame stays where it is: the hold waits, and catches up when it is over
+    REQUIRE(w.setNamed("Record", "1").isEmpty());
+    REQUIRE(waitFor([&] { return p.recording; }, 10000));
+    const Roi recorded = p.cam->roi();
+    drift(40, 0, 6);
+    REQUIRE(waitFor([&] { return state().contains("the frame follows when the recording ends"); }, 15000));
+    CHECK(p.cam->roi().x == recorded.x);
+    REQUIRE(w.setNamed("Record", "0").isEmpty());
+    REQUIRE(waitFor([&] { return !p.recording && state() == "holding" && p.cam->roi().x != recorded.x; }, 20000));
+
+    // ---- the target gone (a cloud): nothing is moved, and it is taken up again when it is back
+    const int corrections = a.holdState()["corrections"].toInt();
+    sky.there = false;
+    REQUIRE(waitFor([&] { return state() == "target lost: waiting for it"; }, 15000));
+    CHECK(a.holdState()["corrections"].toInt() == corrections);
+    CHECK_FALSE(a.holdState().contains("dx"));
+    sky.there = true;
+    REQUIRE(waitFor([&] { return state() == "holding"; }, 15000));
+
+    // ---- Stop ends what runs by itself, not the hold; its own button does
+    a.stop();
+    CHECK(a.holding());
+    button_->click();
+    CHECK_FALSE(a.holding());
+    CHECK_FALSE(button_->isChecked());
+    const int stays = p.cam->roi().x;
+    drift(40, 0, 4);
+    pump(1500);
+    CHECK(p.cam->roi().x == stays);
+
+    // ---- by the mount, under a frame that is the whole sensor: it centres once to learn the mount's way (shown in
+    // the strip as that), then nudges
+    p.mount->setSpec("sim");
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sky.mount); });
+    REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
+    REQUIRE(w.setNamed("Roi", "full").isEmpty());
+    REQUIRE(p.waitForFrames(3));
+    sky.x0 = 400, sky.y0 = 200;
+    QJsonObject on;
+    a.hold({{"arg", "on"}, {"period", 0.5}, {"tolerance", 8}}, [&](const QJsonObject& reply) { on = reply; });
+    CHECK(a.holding());
+    CHECK(a.busy());   // (the first centring)
+    CHECK(labelWith(w.findChild<QFrame*>("autoBar"), "Centring the target with the mount"));
+    REQUIRE(waitFor([&] { return !on.isEmpty(); }, 120000));
+    REQUIRE(on["ok"].toBool());
+    CHECK(on["holding"].toBool());
+    {
+        const auto [x, y] = sky.centre();
+        CHECK(x == Approx(320).margin(12));
+        CHECK(y == Approx(240).margin(12));
+    }
+    const double raBefore = sky.mount->state().ra;
+    const int had = a.holdState()["corrections"].toInt();
+    drift(-45, 35, 10);
+    REQUIRE(waitFor([&] { return state() == "holding" && a.holdState()["corrections"].toInt() > had && a.holdState().contains("dx") && off() <= 8.5; }, 60000));
+    CHECK(a.holdState()["by"].toString() == "mount");
+    CHECK(sky.mount->state().ra != raBefore);
+    {
+        const auto [x, y] = sky.centre();   // where it really is: back near the middle
+        CHECK(x == Approx(320).margin(14));
+        CHECK(y == Approx(240).margin(14));
+    }
+    // ... during a recording too (the mount moves, not the frame)
+    REQUIRE(w.setNamed("Record", "1").isEmpty());
+    REQUIRE(waitFor([&] { return p.recording; }, 10000));
+    const int during = a.holdState()["corrections"].toInt();
+    drift(40, -20, 8);
+    REQUIRE(waitFor([&] { return a.holdState()["corrections"].toInt() > during && a.holdState().contains("dx") && off() <= 8.5; }, 60000));
+    CHECK(p.recording);
+    REQUIRE(w.setNamed("Record", "0").isEmpty());
+    CHECK(hold({{"arg", "off"}})["ok"].toBool());
+    CHECK_FALSE(a.holding());
+    CHECK(Modals::get().takeUnexpected().isEmpty());
+}
+
 #else
 
 TEST_CASE("automation: needs the fake ZWO SDK", "[app][automation]") { SKIP("no fake ZWO SDK in this build"); }

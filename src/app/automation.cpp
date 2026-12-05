@@ -63,7 +63,27 @@ struct AutomationOp {
 };
 using Op = AutomationOp;
 
-Automation::Automation(MainWindow& window, QObject* parent) : QObject(parent), w_(window) {}
+/// The hold, as it goes.
+struct Automation::Hold {
+    bool on = false;
+    QString want = "auto";   ///< as it was asked for
+    QString by;              ///< what the last correction moved: "roi" or "mount"
+    double tolerance = 0;    ///< pixels; 0: by the frame's size
+    QTimer timer;
+    bool looking = false;    ///< a look (and its correction) is under way
+    QString state;
+    double dx = 0, dy = 0;   ///< where the target was at the last look, from the middle
+    bool seen = false;
+    int corrections = 0, lost = 0, worse = 0;
+    double lastError = -1;
+    int northSign = 0, northOpposed = 0;   ///< declination: which way it was last moved, and how often the other was wanted
+};
+
+Automation::Automation(MainWindow& window, QObject* parent) : QObject(parent), w_(window), hold_(std::make_unique<Hold>()) {
+    connect(&hold_->timer, &QTimer::timeout, this, &Automation::holdLook);
+}
+
+Automation::~Automation() = default;
 
 // ================================================================ one thing at a time
 
@@ -452,6 +472,210 @@ void Automation::mountCorrect(const std::shared_ptr<MountCentre>& st) {
             if (!r["ok"].toBool()) return st->done(r);
             mountCorrect(st);
         });
+    });
+}
+
+// ================================================================ the hold
+
+bool Automation::holding() const { return hold_->on; }
+
+QJsonObject Automation::holdState() const {
+    if (!hold_->on) return {};
+    QJsonObject o{{"by", hold_->by.isEmpty() ? hold_->want : hold_->by}, {"state", hold_->state}, {"corrections", hold_->corrections}};
+    if (hold_->seen) o["dx"] = round1(hold_->dx), o["dy"] = round1(hold_->dy);
+    return o;
+}
+
+QString Automation::describeHold() const {
+    if (!hold_->on) return {};
+    QString text = hold_->state;
+    if (hold_->seen) text += QString(" · %1, %2 px from the middle").arg(std::lround(hold_->dx)).arg(std::lround(hold_->dy));
+    if (hold_->corrections > 0) text += QString(" · %1 correction%2").arg(hold_->corrections).arg(hold_->corrections == 1 ? "" : "s");
+    return text;
+}
+
+void Automation::holdOff(const QString& why) {
+    if (!hold_->on) return;
+    hold_->on = false;
+    hold_->timer.stop();
+    qInfo().noquote() << "hold: off ·" << why << "·" << hold_->corrections << "corrections";
+    emit holdChanged();
+}
+
+void Automation::holdEnd(const QString& state) {
+    hold_->looking = false;
+    if (!hold_->on) return;
+    if (state != hold_->state) qInfo().noquote() << "hold:" << state;
+    hold_->state = state;
+    emit holdChanged();
+}
+
+QString Automation::holdWay() const {
+    if (hold_->want != "auto") return hold_->want;
+    const QJsonObject status = w_.status(), cam = status["camera"].toObject();
+    const bool whole = cam["roi"].toString().section('+', 0, 0) == cam["sensor"].toString();
+    const bool recording = status["state"].toString() == "recording";
+    auto& mount = w_.mountDevice();
+    const bool pulses = mount.ready() && mount.canPulse();
+    // the frame where it can move (nothing else has to); the mount under a frame that is the whole sensor, and while a
+    // recording runs (its frame stays where it is)
+    if (!whole && !recording) return "roi";
+    return pulses ? "mount" : whole ? QString() : QString("roi");
+}
+
+void Automation::hold(const QJsonObject& request, const Done& done) {
+    const QString arg = request.contains("arg") ? text(request["arg"]).toLower() : QString();
+    auto reply = [this] {
+        QJsonObject r = holdState();
+        r["ok"] = true, r["holding"] = hold_->on;
+        return r;
+    };
+    if (arg.isEmpty() || arg == "status") return done(reply());
+    if (arg == "off" || arg == "0") {
+        holdOff("asked");
+        return done(reply());
+    }
+    if (arg != "on" && arg != "1") return done(refused("hold on, hold off, or hold alone for how it is doing"));
+    const QString by = request.contains("by") ? text(request["by"]) : QString("auto");
+    if (by != "auto" && by != "roi" && by != "mount")
+        return done(refused("hold by=auto, by=roi (the frame follows the target) or by=mount (the mount's guide pulses)"));
+    if (!w_.deviceReady("camera")) return done(refused("no camera"));
+    auto& mount = w_.mountDevice();
+    if (by == "mount" && !mount.ready()) return done(refused("no mount"));
+    if (by == "mount" && !mount.canPulse()) return done(refused("this mount takes no guide pulses"));
+    hold_->by.clear();
+    hold_->looking = false, hold_->seen = false;
+    hold_->dx = hold_->dy = 0;
+    hold_->corrections = hold_->lost = hold_->worse = 0;
+    hold_->lastError = -1;
+    hold_->northSign = hold_->northOpposed = 0;
+    hold_->on = true;
+    hold_->want = by;
+    hold_->tolerance = std::clamp(number(request, "tolerance", 0), 0.0, 500.0);
+    hold_->state = "starting";
+    const int periodMs = static_cast<int>(std::clamp(number(request, "period", 2), 0.2, 60.0) * 1000);
+    qInfo().noquote() << "hold: on · by" << by << "· every" << periodMs << "ms · tolerance"
+                      << (hold_->tolerance > 0 ? QString::number(hold_->tolerance) + " px" : QString("by the frame's size"));
+    hold_->timer.start(periodMs);
+    emit holdChanged();
+    // How the picture moves with the mount is learnt before the first correction, by centring the target once (which
+    // says so in the window's strip): pulses sent without knowing would as likely push it away.
+    if (holdWay() == "mount" && !calibration_.valid) {
+        hold_->looking = true;
+        return centre({{"by", "mount"}}, [this, done, reply](const QJsonObject& r) {
+            hold_->looking = false;
+            if (!r["ok"].toBool()) {
+                holdOff(r["error"].toString());
+                return done(r);
+            }
+            holdEnd("holding");
+            done(reply());
+        });
+    }
+    done(reply());
+    holdLook();
+}
+
+void Automation::holdLook() {
+    if (!hold_->on || hold_->looking) return;
+    // what centres by itself has the frame and the mount for as long as it takes
+    const QString running = progress_.value("running").toString();
+    if (running == "centre" || (running == "sequence" && progress_.value("step").toString() == "centre")) return;
+    if (w_.mountDevice().ready() && w_.mountDevice().slewing()) return;
+    hold_->looking = true;
+    measure(2, 0, [this](const QJsonObject& m) {
+        if (!hold_->on) {
+            hold_->looking = false;
+            return;
+        }
+        if (!m["ok"].toBool()) return holdEnd(m["error"].toString() == "stopped" ? hold_->state : "no frames to look at");
+        if (!m.contains("disc")) {
+            hold_->seen = false;
+            return holdEnd(++hold_->lost >= 2 ? "target lost: waiting for it" : hold_->state);
+        }
+        const QJsonObject disc = m["disc"].toObject();
+        hold_->lost = 0, hold_->seen = true;
+        hold_->dx = disc["dx"].toDouble(), hold_->dy = disc["dy"].toDouble();
+        const QStringList frame = m["frame"].toString().split('x');
+        const double side = frame.size() == 2 ? std::min(frame[0].toDouble(), frame[1].toDouble()) : 0;
+        const double tolerance = hold_->tolerance > 0 ? hold_->tolerance : std::max(8.0, 0.04 * side);
+        const double error = std::hypot(hold_->dx, hold_->dy);
+        if (error <= tolerance) {
+            hold_->worse = 0, hold_->lastError = error;
+            return holdEnd("holding");
+        }
+        const QString way = holdWay();
+        if (way == "roi") return holdByFrame(disc, error);
+        if (way == "mount") return holdByMount(hold_->dx, hold_->dy, error, tolerance);
+        holdEnd("off the middle, and nothing to move: a frame smaller than the sensor, or a mount that takes guide pulses");
+    });
+}
+
+void Automation::holdByFrame(const QJsonObject& disc, double error) {
+    const QJsonObject status = w_.status(), cam = status["camera"].toObject();
+    if (status["state"].toString() == "recording")
+        return holdEnd(QString("%1 px off: the frame follows when the recording ends").arg(std::lround(error)));
+    static const QRegularExpression roiForm("^(\\d+)x(\\d+)\\+(\\d+)\\+(\\d+)$"), sensorForm("^(\\d+)x(\\d+)$");
+    const auto roi = roiForm.match(cam["roi"].toString()), sensor = sensorForm.match(cam["sensor"].toString());
+    if (!roi.hasMatch() || !sensor.hasMatch()) return holdEnd("no camera");
+    const int w = roi.captured(1).toInt(), h = roi.captured(2).toInt(), sw = sensor.captured(1).toInt(), sh = sensor.captured(2).toInt();
+    if (w >= sw && h >= sh) return holdEnd("the frame is the whole sensor: nothing to move (a smaller frame, or the mount)");
+    const int wantX = static_cast<int>(std::lround(disc["sensorX"].toDouble() - w / 2.0)), wantY = static_cast<int>(std::lround(disc["sensorY"].toDouble() - h / 2.0));
+    const int x = std::clamp(wantX, 0, sw - w), y = std::clamp(wantY, 0, sh - h);
+    if (const QString why = w_.setNamed("Roi", QString("%1x%2+%3+%4").arg(w).arg(h).arg(x).arg(y)); !why.isEmpty()) return holdEnd(why);
+    hold_->by = "roi";
+    ++hold_->corrections;
+    // (the frame stops at the sensor's edge: from there on it is the mount's to bring the target back)
+    const bool edge = std::abs(wantX - x) > 16 || std::abs(wantY - y) > 16;
+    holdEnd(edge ? "at the sensor's edge: the frame cannot follow further (move the mount)" : "holding");
+}
+
+void Automation::holdByMount(double dx, double dy, double error, double tolerance) {
+    auto& mount = w_.mountDevice();
+    if (!mount.ready() || !mount.canPulse()) return holdEnd("the mount is gone");
+    if (!calibration_.valid) {
+        // not known (any more) how the picture moves with the mount: learnt by centring once; not in the middle of a
+        // recording, which the long pulses of that would spoil
+        if (w_.status()["state"].toString() == "recording")
+            return holdEnd("how the mount moves the picture is learnt again when the recording ends");
+        return centre({{"by", "mount"}}, [this](const QJsonObject& r) {
+            if (!r["ok"].toBool() && r["error"].toString() != "stopped") return holdEnd("the mount did not bring it back: " + r["error"].toString());
+            holdEnd("holding");
+        });
+    }
+    // corrections that leave it further off each time: what was learnt about the mount no longer holds
+    hold_->worse = hold_->lastError >= 0 && error > 1.15 * hold_->lastError ? hold_->worse + 1 : 0;
+    hold_->lastError = error;
+    if (hold_->worse >= 4) {
+        hold_->worse = 0;
+        calibration_.valid = false;
+        return holdEnd("the pulses are not bringing it back: the mount's way with the picture is learnt again");
+    }
+    const QPointF off(-dx, -dy), e = calibration_.east, n = calibration_.north;
+    const double det = e.x() * n.y() - n.x() * e.y();
+    if (std::abs(det) < 1e-12) {
+        calibration_.valid = false;
+        return holdEnd(hold_->state);
+    }
+    // most of the way, not all of it (the seeing moves the limb about, and what is left is looked at again soon), and
+    // no pulse longer than the time between two looks
+    constexpr double kGain = 0.7;
+    const double longest = std::min(2000.0, static_cast<double>(hold_->timer.interval()));
+    double east = std::clamp(kGain * (off.x() * n.y() - n.x() * off.y()) / det, -longest, longest);
+    double north = std::clamp(kGain * (e.x() * off.y() - e.y() * off.x()) / det, -longest, longest);
+    // Declination is not turned round for a small error: its gears have slack, and a mount that is sent back and
+    // forth across it goes nowhere. Only for an error that stays (three looks), or a large one.
+    const int sign = north > 0 ? 1 : north < 0 ? -1 : 0;
+    if (std::abs(north) >= 20 && hold_->northSign != 0 && sign != hold_->northSign && error < 3 * tolerance && ++hold_->northOpposed < 3) {
+        north = 0;
+    } else if (std::abs(north) >= 20) {
+        hold_->northSign = sign;
+        hold_->northOpposed = 0;
+    }
+    hold_->by = "mount";
+    if (std::abs(east) >= 20 || std::abs(north) >= 20) ++hold_->corrections;
+    pulseAndWait(static_cast<int>(std::lround(east)), static_cast<int>(std::lround(north)), [this](const QJsonObject& r) {
+        holdEnd(r["ok"].toBool() || r["error"].toString() == "stopped" ? QString("holding") : r["error"].toString());
     });
 }
 

@@ -128,8 +128,17 @@ class and any Device Manager problem) and what to do about it.
 - **Centre the target**, in the Target panel on the right, brings the planet to the middle of the frame: the frame
   moves on the sensor where it can; under a frame that is the whole sensor, the mount moves with guide pulses (it
   learns which way the picture moves first).
+- **Hold**, beside it, keeps the target there from then on. Every two seconds SlopCap looks where the target is,
+  and when it has drifted more than a little (4 % of the frame's smaller side) brings it back: between recordings
+  the frame follows it on the sensor; during a recording, and under a frame that is the whole sensor, the mount is
+  nudged with guide pulses. The first time the mount is used it centres the target once to learn which way its
+  pulses move the picture. A line under the button says how it is doing ("holding", "target lost: waiting for it",
+  "at the sensor's edge"). It is not sub-arcsecond guiding and does not try to be: stacking lines the frames up, the
+  hold keeps the planet from leaving the frame. Declination is not turned round for a small error, since a mount's
+  gears have slack. Without a mount that takes guide pulses, a frame that follows the target stops at the sensor's
+  edge, and the line says so.
 - While something runs by itself (the exposure being set, centring, a sequence a script started), a strip under the
-  header says what, with a **Stop** that ends it.
+  header says what, with a **Stop** that ends it (a hold stays on: its own button turns it off).
 - **8-bit or 16-bit:** 8-bit is faster and is fine for planets; 16-bit keeps the camera's full range (the Moon, the
   Sun, faint moons).
 - **Settings**, on the rail's Cameras page, has the rest: white balance, USB traffic, offset, and whatever else
@@ -480,8 +489,9 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, and `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor |
 | `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8) | `value`, `peak`, `clipped` |
 | `centre` · `centre by=mount` · `centre by=auto` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses (auto: the frame where it can move, else the mount) | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
+| `hold on` · `hold off` · `hold` | keeps the target in the middle from now on (`by=auto`, `roi` or `mount`; `tolerance=` pixels; `period=` seconds between looks); alone, says how it is doing. Answered at once, or after the mount has centred the target once to learn its pulses | `holding`, `by`, `state`, `dx`, `dy`, `corrections` |
 | `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
-| `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved) | |
+| `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved). A hold stays on | |
 | `limit SECONDS` · `limit 5000f` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit by time (0: none) or by frames, the names, the folder | |
 | `wait camera,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s) | |
 | `snapshot FILE` | a picture of the window | |

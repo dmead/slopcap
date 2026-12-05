@@ -51,6 +51,9 @@ const char* const kUsage =
     "  measure [frames=N]            the frame's levels (peak, clipped, background: 0 to 1) and the target's disc\n"
     "  expose [LEVEL]                set the exposure so that the brightest part is at LEVEL of full scale (0.8)\n"
     "  centre [by=roi|mount|auto]    the disc to the middle: the frame moved on the sensor, or the mount by guide pulses\n"
+    "  hold on|off [by=auto|roi|mount] [tolerance=PX] [period=2]\n"
+    "                                keep the target in the middle from now on: the frame follows it between\n"
+    "                                recordings, the mount is nudged during them (hold alone: how it is doing)\n"
     "  sequence L:10000,R:3334,...   filter by filter: wheel, centre, expose, focus sweep, expose, centre, record that\n"
     "       [level=0.8] [sweep=150/15/30|off] [centre=roi|mount|off] [reserve=10]      many frames\n"
     "  stop                          end whatever is running (a sequence, a sweep, a recording)\n"
@@ -195,6 +198,7 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
     if (cmd == "measure") return auto_.measure(static_cast<int>(number("frames", 3)), static_cast<int>(number("after", 0) * 1000), done);
     if (cmd == "expose") return auto_.expose(request, done);
     if (cmd == "centre" || cmd == "center") return auto_.centre(request, done);
+    if (cmd == "hold") return auto_.hold(request, done);
     if (cmd == "sequence") return auto_.sequence(request, done);
     if (cmd == "stop") {
         auto_.stop();
@@ -223,7 +227,7 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
         QTimer::singleShot(50, &w_, [this] { w_.quitSafely(); });
         return;
     }
-    done(refused("no command '" + cmd + "' (status, set, filter, focus, sweep, roi, bits, record, measure, expose, centre, sequence, stop, limit, "
+    done(refused("no command '" + cmd + "' (status, set, filter, focus, sweep, roi, bits, record, measure, expose, centre, hold, sequence, stop, limit, "
                                          "target, slots, out, wait, snapshot, quit)"));
 }
 

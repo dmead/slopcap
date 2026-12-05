@@ -213,6 +213,7 @@ private:
     void setLimit(int value);        ///< ... chosen: its line in the list, or a line of its own
     QWidget* buildAutomationBar();
     void showAutomation();           ///< the strip: what runs by itself, or nothing
+    void showHold();                 ///< the Target panel's Hold button and its line
     void updateTargetInfo();
     void logDevices();                           ///< INDI, focuser, mount and sweep events into the session log
     bool isAutoTarget() const;
@@ -378,6 +379,8 @@ private:
     QSpinBox* roiY_ = nullptr;
     QPushButton* autoExpose_ = nullptr;     ///< the exposure for the usual level, found by itself
     QPushButton* centreTarget_ = nullptr;   ///< the target to the middle of the frame
+    QPushButton* holdTarget_ = nullptr;     ///< ... and kept there from then on
+    QLabel* tHold_ = nullptr;               ///< how the hold is doing
     QPushButton* roiCentreBtn_ = nullptr;
     QPushButton* roiMax_ = nullptr;
     QWidget* bitsBox_ = nullptr;

@@ -265,6 +265,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setCentralWidget(root);
     automation_ = new Automation(*this, this);
     connect(automation_, &Automation::changed, this, &MainWindow::showAutomation);
+    connect(automation_, &Automation::holdChanged, this, &MainWindow::showHold);
 
     // full view: the preview over a whole screen, with a reduced control bar that hides while the mouse rests
     fullBar_ = new FullViewBar(preview_);
@@ -1124,7 +1125,26 @@ QWidget* MainWindow::buildCaptureRight() {
     centreTarget_ = theme::button("Centre the target");
     centreTarget_->setToolTip("Bring the target to the middle of the frame. The frame moves on the sensor where it can; under a "
                               "frame that is the whole sensor, the mount moves with guide pulses (it learns which way first)");
-    v->addWidget(centreTarget_);
+    holdTarget_ = theme::button("Hold");
+    holdTarget_->setCheckable(true);
+    holdTarget_->setToolTip("Keep the target in the middle from now on: it is looked at every two seconds and brought back when it "
+                            "has drifted off. Between recordings the frame follows it on the sensor; during a recording, and "
+                            "under a frame that is the whole sensor, the mount is nudged with guide pulses");
+    auto* centring = new QHBoxLayout;
+    centring->setSpacing(6);
+    centring->addWidget(centreTarget_, 1);
+    centring->addWidget(holdTarget_);
+    v->addLayout(centring);
+    tHold_ = theme::label("", "muted");
+    tHold_->setWordWrap(true);
+    tHold_->setVisible(false);
+    v->addWidget(tHold_);
+    connect(holdTarget_, &QPushButton::clicked, this, [this](bool on) {
+        automation_->hold({{"arg", on ? "on" : "off"}}, [this](const QJsonObject& r) {
+            if (!r["ok"].toBool()) message("Hold: " + r["error"].toString());
+            showHold();
+        });
+    });
     connect(centreTarget_, &QPushButton::clicked, this, [this] {
         automation_->centre({{"by", "auto"}}, [this](const QJsonObject& r) {
             message(r["ok"].toBool() ? QString("Target centred: %1, %2 px from the middle").arg(r["dx"].toDouble()).arg(r["dy"].toDouble())
@@ -1733,6 +1753,16 @@ void MainWindow::showAutomation() {
     autoExpose_->setEnabled(!busy);
     centreTarget_->setEnabled(!busy);
     if (busy) qInfo().noquote() << "automation:" << automation_->describe();
+}
+
+void MainWindow::showHold() {
+    const bool on = automation_->holding();
+    {
+        const QSignalBlocker block(holdTarget_);
+        holdTarget_->setChecked(on);
+    }
+    tHold_->setVisible(on);
+    tHold_->setText(on ? "Hold: " + automation_->describeHold() : QString());
 }
 
 void MainWindow::updateRoiInfo() {
@@ -2542,6 +2572,7 @@ QJsonObject MainWindow::status() const {
                   {"limit", std::max(0, limit())},
                   {"failures", failures_}};
     if (limit() < 0) o["limitFrames"] = -limit();
+    if (automation_ && automation_->holding()) o["hold"] = automation_->holdState();
     const QStorageInfo disk(QDir(outDir_).exists() ? outDir_ : QDir::homePath());
     o["freeGB"] = std::round(static_cast<double>(disk.bytesAvailable()) / 1e8) / 10;
     if (cam_) {
@@ -2594,6 +2625,7 @@ QJsonObject MainWindow::status() const {
 void MainWindow::quitSafely() {
     if (quitting_) return;
     quitting_ = true;
+    automation_->hold({{"arg", "off"}}, [](const QJsonObject&) {});   // (no more pulses to a mount that is being left)
     stopSession();                                 // (a recording is saved; nothing is asked)
     if (focus_->sweeping()) focus_->stopSweep();   // the focuser goes back to where focus was
     // ... and is waited for: quitting in the middle of that move leaves it at the backlash overshoot
