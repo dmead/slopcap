@@ -7,7 +7,10 @@
 //                 at start, backlash, final approach, step size) and the settings kept in the focuser itself (an
 //                 EAF's); and its temperature probe over the last hour (sampled every few seconds while the focuser
 //                 is connected, the page open or not)
-//   OptionsPane   what belongs to no one device: the optics (focal ratio, focal length) and the site
+//   OptionsPane   what belongs to no one device: the optics (focal ratio, focal length) and the site: its latitude
+//                 and longitude, the sites saved under a name to switch between, and the way to find the numbers:
+//                 a button opens a map in the browser, and coordinates copied there (or a map page's address) are
+//                 offered when the user comes back, or can be pasted into a field (app/site.hpp reads them)
 // (which mount is the Mount pane's, app/mount_pane.hpp). A pane has no OK or Cancel: a change counts when it is made
 // (a typed field when it's finished, so a half-typed server isn't connected to). The pane says edited(); the window
 // reads its fields into its Settings with writeTo(), applies and saves them, and setFrom() shows what is in force.
@@ -16,7 +19,11 @@
 #include "app/device_box.hpp"
 #include "app/settings.hpp"
 
+#include <QUrl>
 #include <QWidget>
+
+#include <functional>
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
@@ -96,15 +103,42 @@ public:
     explicit OptionsPane(QWidget* parent = nullptr);
     void setFrom(const Settings& s);
     void writeTo(Settings& s) const;
+    /// The site from a piece of text (coordinates as written, or a map page's address): into the boxes, and said
+    /// under the field; false, with why, when there are none in it.
+    bool takeSite(const QString& text);
+    QString siteMessage() const;   ///< what the Site column last said ("" nothing)
+    /// (tests) what opens a map; the user's browser unless told otherwise.
+    void setOpener(std::function<bool(const QUrl&)> open) { open_ = std::move(open); }
 
 signals:
     void edited();
 
+protected:
+    void showEvent(QShowEvent* e) override;
+
 private:
+    void showSites();              ///< the saved sites' box: its lines, and the one the coordinates are
+    void saveSite();
+    void removeSite();
+    void lookAtClipboard();        ///< coordinates on the clipboard: offered, while the page shows
+    void say(const QString& text, bool wrong = false);
     QDoubleSpinBox* fRatio_ = nullptr;
     QDoubleSpinBox* focalLength_ = nullptr;
     QDoubleSpinBox* latitude_ = nullptr;
     QDoubleSpinBox* longitude_ = nullptr;
+    QComboBox* site_ = nullptr;
+    QLineEdit* siteName_ = nullptr;
+    QPushButton* save_ = nullptr;
+    QPushButton* remove_ = nullptr;
+    QLabel* message_ = nullptr;
+    QPushButton* showOnMap_ = nullptr;
+    QWidget* found_ = nullptr;     ///< the line that offers what is on the clipboard
+    QLabel* foundText_ = nullptr;
+    QLineEdit* paste_ = nullptr;
+    QString refused_;              ///< what the field held when it was last found to be no place
+    QList<SavedSite> sites_;
+    std::optional<Coordinates> onClipboard_;
+    std::function<bool(const QUrl&)> open_;
 };
 
 }  // namespace slopcap::app

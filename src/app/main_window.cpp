@@ -22,6 +22,7 @@
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 #include "app/tips_window.hpp"
+#include "app/tonight_page.hpp"
 #include "camera/open_camera.hpp"
 #include "devices/filter_wheel.hpp"
 #include "net/discovery.hpp"
@@ -422,6 +423,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     s.focalLengthMm = st.value("optics/focalLengthMm", 0.0).toDouble();
     if (st.contains("site/latitude") && st.contains("site/longitude"))
         s.latitude = st.value("site/latitude").toDouble(), s.longitude = st.value("site/longitude").toDouble();
+    const int saved = st.beginReadArray("sites");
+    for (int i = 0; i < saved; ++i) {
+        st.setArrayIndex(i);
+        s.sites.append({st.value("name").toString(), st.value("latitude").toDouble(), st.value("longitude").toDouble()});
+    }
+    st.endArray();
     s.mountSpec = st.value("mount/spec").toString();
     s.mountAutoConnect = st.value("mount/autoConnect", false).toBool();
     applySettings(s);
@@ -455,6 +462,7 @@ void MainWindow::applySettings(const Settings& s) {
                                                   s.latitude != settings_.latitude || s.longitude != settings_.longitude);
     settings_ = s;
     if (mountSection_) showBodies();   // (how high each stands is the site's to say)
+    updatePlanning();
     qInfo().noquote() << "settings: INDI" << s.indiServer << (s.focuserAutoConnect ? "(connect at start)" : "") << "· backlash" << s.backlash
                       << (s.approachOutward ? "outward" : "inward") << "· f/" << s.focalRatio << "·" << s.micronsPerStep << "um/step ·"
                       << s.focalLengthMm << "mm · site" << (s.latitude ? QString("%1, %2").arg(*s.latitude).arg(*s.longitude) : QString("unset"))
@@ -511,6 +519,10 @@ void MainWindow::buildRail() {
         modes_->addButton(b, m);
         return b;
     };
+    tonightPage_ = new TonightPage;
+    rail_->addGroup("Plan");
+    rail_->addPane("tonight", "Tonight", page(tonightPage_), false);
+    rail_->entry("tonight")->setToolTip("What is up tonight from your site, when each target is best, and how long a recording may be");
     rail_->addGroup("Equipment");
     rail_->addPane("cameras", "Cameras", page(camerasPage_, false));   // (it scrolls by itself)
     rail_->addPane("wheel", "Filter wheel", page(wheelPane_));
@@ -575,6 +587,14 @@ void MainWindow::buildRail() {
         changeSettings(s);
     });
     connect(wheelPane_, &FilterWheelPane::message, this, &MainWindow::message);
+    // the planning page: a body made the target, the mount sent to one, and the way to where the site is set
+    connect(tonightPage_, &TonightPage::siteRequested, this, [this] { showPane("options"); });
+    connect(tonightPage_, &TonightPage::targetRequested, this, [this](const QString& body) {
+        target_->setCurrentText(body);
+        message(QString("The target is %1").arg(body));
+    });
+    connect(tonightPage_, &TonightPage::goToRequested, this, &MainWindow::goToBody);
+    connect(mount_, &devices::Mount::readyChanged, this, &MainWindow::updatePlanning);
     connect(focus_, &FocusController::focuserChanged, this, &MainWindow::updateRail);
     connect(mount_, &devices::Mount::readyChanged, this, &MainWindow::updateRail);
     connect(wheel_, &devices::FilterWheel::readyChanged, this, &MainWindow::updateRail);
@@ -1175,18 +1195,7 @@ QWidget* MainWindow::buildCaptureRight() {
     connect(mountPane_, &MountPane::logShown, mountSection_, &MountSection::clearError);
     v->addWidget(mountSection_);
     // where to: the window knows the sky (app/sky.hpp) and asks before what can't be taken back
-    connect(mountSection_, &MountSection::goToRequested, this, [this](const QString& body) {
-        QJsonObject request{{"arg", body}};
-        if (body == "Sun") {
-            if (unattended_ || QMessageBox::question(this, "SlopCap", "Go to the Sun?\n\nOnly with a solar filter over the whole aperture, and the finder "
-                                                                       "covered or filtered too.") != QMessageBox::Yes)
-                return;
-            request["sun"] = "yes";
-        }
-        automation_->goTo(request, [this](const QJsonObject& r) {
-            message(r["ok"].toBool() ? QString("The mount is at %1").arg(r["to"].toString()) : "Go to: " + r["error"].toString());
-        });
-    });
+    connect(mountSection_, &MountSection::goToRequested, this, &MainWindow::goToBody);
     connect(mountSection_, &MountSection::syncRequested, this, [this](const QString& body) {
         if (!unattended_ && QMessageBox::question(this, "SlopCap",
                                                   QString("Tell the mount that it points at %1 now?\n\nWith %1 centred in the camera: the mount's gotos "
@@ -1799,6 +1808,34 @@ void MainWindow::showAutomation() {
     if (busy) qInfo().noquote() << "automation:" << automation_->describe();
 }
 
+void MainWindow::goToBody(const QString& body) {
+    QJsonObject request{{"arg", body}};
+    if (body == "Sun") {
+        if (unattended_ || QMessageBox::question(this, "SlopCap", "Go to the Sun?\n\nOnly with a solar filter over the whole aperture, and the finder "
+                                                                   "covered or filtered too.") != QMessageBox::Yes)
+            return;
+        request["sun"] = "yes";
+    }
+    automation_->goTo(request, [this](const QJsonObject& r) {
+        message(r["ok"].toBool() ? QString("The mount is at %1").arg(r["to"].toString()) : "Go to: " + r["error"].toString());
+    });
+}
+
+void MainWindow::updatePlanning() {
+    if (!tonightPage_) return;
+    std::optional<analysis::Site> site;
+    QString name;
+    if (settings_.latitude && settings_.longitude) {
+        site = analysis::Site{*settings_.latitude, *settings_.longitude};
+        if (const int at = siteAt(settings_.sites, *settings_.latitude, *settings_.longitude); at >= 0) name = settings_.sites[at].name;
+    }
+    tonightPage_->setSite(site, name);
+    TonightPage::Optics optics{settings_.focalLengthMm, settings_.focalRatio, 0, 1};
+    if (cam_) optics.pixelUm = cam_->info().pixelUm, optics.binning = std::max(1, cam_->roi().bin);
+    tonightPage_->setOptics(optics);
+    tonightPage_->setMountReady(mount_->ready());
+}
+
 void MainWindow::showBodies() {
     const double jd = analysis::julianDate(std::chrono::system_clock::now());
     QList<MountSection::Body> lines;
@@ -2077,6 +2114,15 @@ void MainWindow::saveSettings() const {
     } else {
         st.remove("site");
     }
+    st.remove("sites");
+    st.beginWriteArray("sites", static_cast<int>(settings_.sites.size()));
+    for (int i = 0; i < settings_.sites.size(); ++i) {
+        st.setArrayIndex(i);
+        st.setValue("name", settings_.sites[i].name);
+        st.setValue("latitude", settings_.sites[i].latitude);
+        st.setValue("longitude", settings_.sites[i].longitude);
+    }
+    st.endArray();
     st.setValue("focus/metric", analysis::metricName(focus_->liveMetric()));
     if (!cam_ || remote_) return;
     st.beginGroup("cameras/" + cameraKey());
@@ -2539,6 +2585,21 @@ QString MainWindow::setNamed(const QString& name, const QString& value) {
         setOutputDir(v);
         return {};
     }
+    if (name == "Site") {   // one of the saved sites by its name, or coordinates as Options takes them
+        Settings s = settings_;
+        if (const int at = siteNamed(s.sites, v); at >= 0) {
+            s.latitude = s.sites[at].latitude, s.longitude = s.sites[at].longitude;
+        } else if (const auto c = coordinatesIn(v)) {
+            s.latitude = c->latitude, s.longitude = c->longitude;
+        } else {
+            QStringList names;
+            for (const auto& site : s.sites) names << site.name;
+            return QString("Site wants a saved site's name (%1) or coordinates (40.7128,-74.0060)")
+                .arg(names.isEmpty() ? QString("none are saved") : names.join(", "));
+        }
+        changeSettings(s);
+        return {};
+    }
     const double number = v.toDouble(&ok);
     if (!ok) return QString("%1 wants a number").arg(name);
     if (!cam_) return "no camera";
@@ -2695,6 +2756,11 @@ QJsonObject MainWindow::status() const {
         if (automation_ && !automation_->following().isEmpty()) mount["following"] = automation_->following();
     }
     o["mount"] = mount;
+    if (settings_.latitude && settings_.longitude) {
+        QJsonObject site{{"latitude", *settings_.latitude}, {"longitude", *settings_.longitude}};
+        if (const int at = siteAt(settings_.sites, *settings_.latitude, *settings_.longitude); at >= 0) site["name"] = settings_.sites[at].name;
+        o["site"] = site;
+    }
     return o;
 }
 

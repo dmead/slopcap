@@ -32,7 +32,7 @@ void addOptions(QCommandLineParser& args) {
     args.addOption({"connect", "Watch another SlopCap's camera: HOST[:PORT], or auto for the first one found on the network.", "HOST"});
     args.addOption({"set", "Set something SECONDS after start (default 3): NAME=VALUE[@SECONDS]. A camera control (Gain=60), or Record=1 / "
                     "Record=0, RecordFrames=N (a recording of N frames), Limit=SECONDS, Filter=NAME (turns the wheel), Roi=WxH[+X+Y] or "
-                    "full, Bits=8, Focus=POSITION (or +N / -N), Target=NAME, Slots=A,B,C (the wheel's slot names), Out=DIR. Repeatable.",
+                    "full, Bits=8, Focus=POSITION (or +N / -N), Target=NAME, Slots=A,B,C (the wheel's slot names), Out=DIR, Site=NAME (a saved site) or Site=LAT,LON. Repeatable.",
                     "SPEC"});
     args.addOption({"fullscreen", "Start in full view: the preview over the whole screen."});
     args.addOption({"screenshot", "Save a picture of the window to FILE just before quitting (with --quit-after).", "FILE"});

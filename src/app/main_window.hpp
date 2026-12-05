@@ -85,6 +85,7 @@ class MountSection;
 class OptionsPane;
 class RawHistogramSection;
 class SweepPanel;
+class TonightPage;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -121,8 +122,8 @@ public:
     /// One thing by name, as if done in the window: a camera control (Gain=60), or one of Record (1 / 0), RecordFrames
     /// (a recording of that many frames), Limit (seconds; 0: none), Filter (a slot's name or number: turns the wheel),
     /// Roi (WxH, WxH+X+Y or full), Bits, Focus (a position; +N / -N: from here), Target, Slots (the wheel's slot names,
-    /// comma-separated) and Out (the recording folder). Returns why not; empty: done, or started (a wheel or a focuser
-    /// takes a while to arrive).
+    /// comma-separated), Out (the recording folder) and Site (a saved site's name, or coordinates). Returns why not;
+    /// empty: done, or started (a wheel or a focuser takes a while to arrive).
     QString setNamed(const QString& name, const QString& value);
     /// Start a recording that ends by itself after `frames` frames (0: no count) or `seconds` (0: the Capture tab's
     /// limit, which a count alone sets aside). Why not, or empty: recordingEnded() follows.
@@ -217,6 +218,8 @@ private:
     void showAutomation();           ///< the strip: what runs by itself, or nothing
     void showHold();                 ///< the Target panel's Hold button and its line
     void showBodies();               ///< the mount panel's list: the bodies, and how high each stands now
+    void goToBody(const QString& body);   ///< the mount to a body by its name, asking first where it is the Sun
+    void updatePlanning();           ///< the site, the optics and the mount, to the pages that plan with them
     void updateTargetInfo();
     void logDevices();                           ///< INDI, focuser, mount and sweep events into the session log
     bool isAutoTarget() const;
@@ -340,6 +343,7 @@ private:
     FilterWheelPane* wheelPane_ = nullptr;
     OptionsPane* optionsPane_ = nullptr;
     CamerasPage* camerasPage_ = nullptr;
+    TonightPage* tonightPage_ = nullptr;
     std::vector<std::string> camLines_;     ///< the cameras plugged in, as last looked for (camera/open_camera.hpp)
     QString camError_;                      ///< why the camera last asked for didn't open; empty: it did
     std::vector<ControlInfo> camControls_;  ///< the camera's controls, asked once on connecting

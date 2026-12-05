@@ -7,9 +7,12 @@
 #include "app/theme.hpp"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDoubleSpinBox>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -493,7 +496,8 @@ void FocuserPane::refresh() {
 // ---------------------------------------------------------------- OptionsPane
 
 OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
-    const auto cols = columns(this, 2);
+    open_ = [](const QUrl& url) { return QDesktopServices::openUrl(url); };
+    const auto cols = columns(this, 3);
     auto* v = cols[0];
     v->addWidget(theme::section("Optics"));
     fRatio_ = number(0, 100, 1, {});
@@ -505,13 +509,19 @@ OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
     focalLength_->setSpecialValueText("unknown");
     field(v, "Focal length", focalLength_);
     note(v, "Focal ratio, with the focuser's step size (Focuser): the critical focus zone on the focus sweep. Focal length "
-            "(effective, with any Barlow): the image scale, so the automatic target can check the target's size.");
+            "(effective, with any Barlow): the image scale, so the automatic target can check the target's size, and how long a "
+            "recording may be before the planet's turning smears it.");
 
     v->addStretch(1);
 
-    // The site, for which targets are above the horizon (the automatic target; the mount is never asked).
+    // The site: what is above the horizon and when (the automatic target, the Tonight page, a go-to that is refused
+    // below the horizon), and what SlopCap's own mount drivers tell the mount.
     v = cols[1];
     v->addWidget(theme::section("Site"));
+    site_ = new QComboBox;
+    site_->setPlaceholderText("No saved sites yet");
+    site_->setToolTip("The sites saved under a name: picking one makes it the site");
+    field(v, "Saved site", site_);
     auto coordinate = [](double limit, const QString& suffix) {
         auto* b = number(-limit - 1, limit, 4, suffix);   // the extra step below the range means "unknown"
         b->setSpecialValueText("unknown");
@@ -522,11 +532,184 @@ OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
     longitude_ = coordinate(180, "° E");
     field(v, "Latitude", latitude_);
     field(v, "Longitude", longitude_);
-    note(v, "South and west are negative. With the time, it tells the automatic target what is above the horizon. It counts once "
-            "both are given.");
+    note(v, "South and west are negative. With the time, it says what is above the horizon and when. It counts once both are "
+            "given.");
+    siteName_ = new QLineEdit;
+    siteName_->setPlaceholderText("Garden, dark-sky field, ...");
+    siteName_->setMaxLength(60);
+    field(v, "Site name", siteName_);
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(8);
+    save_ = theme::button("Save site");
+    save_->setToolTip("Keep these coordinates under this name (a name there is already: that site is changed)");
+    remove_ = theme::button("Remove");
+    remove_->setToolTip("Forget the saved site picked above (the coordinates stay as they are)");
+    buttons->addWidget(save_);
+    buttons->addWidget(remove_);
+    buttons->addStretch(1);
+    v->addLayout(buttons);
+    message_ = theme::label("", "dim");
+    message_->setWordWrap(true);
+    message_->setAccessibleName("Site message");
+    message_->hide();
+    v->addWidget(message_);
+    v->addStretch(1);
+
+    // Where the numbers come from: a map knows them for every spot.
+    v = cols[2];
+    v->addWidget(theme::section("Find it on a map"));
+    auto* openMap = theme::button("Open Google Maps");
+    openMap->setToolTip("Opens the map in your browser. Nothing about you or this site is sent by SlopCap.");
+    v->addWidget(openMap);
+    note(v, "On the map, right-click your observing spot and click the coordinates at the top of the menu: that copies them. "
+            "Come back to this page and they are offered here. A map page's address works as well.");
+    found_ = theme::card();
+    found_->setProperty("role", "note");
+    {
+        auto* h = new QHBoxLayout(found_);
+        h->setContentsMargins(10, 8, 10, 8);
+        h->setSpacing(8);
+        foundText_ = theme::label("", "mono");
+        foundText_->setWordWrap(true);
+        foundText_->setAccessibleName("Coordinates on the clipboard");
+        h->addWidget(foundText_, 1);
+        auto* use = theme::button("Use these", "accent");
+        connect(use, &QPushButton::clicked, this, [this] {
+            if (!onClipboard_) return;
+            takeSite(QString("%1, %2").arg(onClipboard_->latitude, 0, 'f', 6).arg(onClipboard_->longitude, 0, 'f', 6));
+        });
+        h->addWidget(use);
+    }
+    found_->hide();
+    v->addWidget(found_);
+    paste_ = new QLineEdit;
+    paste_->setPlaceholderText("40.7128, -74.0060   or a map's address");
+    paste_->setClearButtonEnabled(true);
+    field(v, "Coordinates or a map address", paste_);
+    showOnMap_ = theme::button("Show this site on the map");
+    showOnMap_->setToolTip("Opens the map in your browser at these coordinates, to check they are where you observe from");
+    v->addWidget(showOnMap_);
     v->addStretch(1);
 
     for (auto* b : {fRatio_, focalLength_, latitude_, longitude_}) connect(b, &QDoubleSpinBox::valueChanged, this, &OptionsPane::edited);
+    connect(site_, &QComboBox::activated, this, [this](int line) {
+        if (line < 0 || line >= sites_.size()) return;
+        put(latitude_, sites_[line].latitude);
+        put(longitude_, sites_[line].longitude);
+        say({});
+        emit edited();
+    });
+    connect(save_, &QPushButton::clicked, this, &OptionsPane::saveSite);
+    connect(siteName_, &QLineEdit::returnPressed, this, &OptionsPane::saveSite);
+    connect(remove_, &QPushButton::clicked, this, &OptionsPane::removeSite);
+    connect(openMap, &QPushButton::clicked, this, [this] {
+        if (!open_(mapUrl())) say("The browser didn't open. The map is at google.com/maps.", true);
+    });
+    connect(showOnMap_, &QPushButton::clicked, this, [this] {
+        if (latitude_->value() < -90 || longitude_->value() < -180) return;
+        if (!open_(mapUrl(latitude_->value(), longitude_->value()))) say("The browser didn't open.", true);
+    });
+    // (taken when it is finished: Enter, or leaving the field; what was refused is not refused again at every look away)
+    connect(paste_, &QLineEdit::editingFinished, this, [this] {
+        const QString text = paste_->text();
+        if (text.trimmed().isEmpty() || text == refused_) return;
+        if (takeSite(text)) paste_->clear();
+        else refused_ = text;
+    });
+    // What was copied on the map is offered when the user is back: the clipboard changed, or the window is in front again.
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &OptionsPane::lookAtClipboard);
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) lookAtClipboard();
+    });
+    showSites();
+}
+
+void OptionsPane::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    lookAtClipboard();
+}
+
+void OptionsPane::say(const QString& text, bool wrong) {
+    message_->setText(text);
+    message_->setVisible(!text.isEmpty());
+    theme::setStyleIfChanged(message_, wrong ? QString("color: %1;").arg(theme::kRecText.name()) : QString());
+}
+
+QString OptionsPane::siteMessage() const { return message_->isHidden() ? QString() : message_->text(); }
+
+void OptionsPane::showSites() {
+    const bool given = latitude_->value() >= -90 && longitude_->value() >= -180;
+    const int at = given ? siteAt(sites_, latitude_->value(), longitude_->value()) : -1;
+    {
+        const QSignalBlocker block(site_);
+        site_->clear();
+        for (const auto& s : sites_) site_->addItem(QString("%1  ·  %2").arg(s.name, coordinatesText(s.latitude, s.longitude)));
+        site_->setPlaceholderText(sites_.isEmpty() ? "No saved sites yet" : given ? "Not one of the saved sites" : "Pick a saved site");
+        site_->setCurrentIndex(at);
+    }
+    site_->setEnabled(!sites_.isEmpty());
+    remove_->setEnabled(at >= 0);
+    showOnMap_->setEnabled(given);
+    // the name goes with the site picked; one being typed for a site not saved yet is left alone
+    if (at >= 0 && !siteName_->hasFocus()) siteName_->setText(sites_[at].name);
+    else if (at < 0 && siteNamed(sites_, siteName_->text()) >= 0 && !siteName_->hasFocus()) siteName_->clear();
+}
+
+void OptionsPane::saveSite() {
+    const QString name = siteName_->text().simplified();
+    if (latitude_->value() < -90 || longitude_->value() < -180) return say("Give the latitude and the longitude first.", true);
+    if (name.isEmpty()) return say("Give the site a name to save it under.", true);
+    const SavedSite site{name, latitude_->value(), longitude_->value()};
+    const int had = siteNamed(sites_, name);
+    if (had >= 0) sites_[had] = site;
+    else sites_.append(site);
+    siteName_->setText(name);
+    siteName_->clearFocus();
+    say(had >= 0 ? QString("%1 is now at %2.").arg(name, coordinatesText(site.latitude, site.longitude)) : QString("Saved as %1.").arg(name));
+    showSites();
+    emit edited();
+}
+
+void OptionsPane::removeSite() {
+    const int at = site_->currentIndex();
+    if (at < 0 || at >= sites_.size()) return;
+    const QString name = sites_[at].name;
+    sites_.removeAt(at);
+    siteName_->clear();
+    say(QString("%1 is no longer saved. The coordinates are as they were.").arg(name));
+    showSites();
+    emit edited();
+}
+
+bool OptionsPane::takeSite(const QString& text) {
+    QString why;
+    const auto c = coordinatesIn(text, &why);
+    if (!c) {
+        say(!why.isEmpty() ? why
+            : text.trimmed().isEmpty() ? QString("Nothing to read: write the coordinates as 40.7128, -74.0060, or paste a map page's address.")
+                                       : QString("No coordinates in that. Write them as 40.7128, -74.0060 (latitude first), or paste a map page's address."),
+            true);
+        return false;
+    }
+    put(latitude_, c->latitude);
+    put(longitude_, c->longitude);
+    const int at = siteAt(sites_, latitude_->value(), longitude_->value());
+    say(at >= 0 ? QString("The site is %1: %2.").arg(sites_[at].name, coordinatesText(c->latitude, c->longitude))
+                : QString("The site is now %1. Give it a name and press Save site to keep it.").arg(coordinatesText(c->latitude, c->longitude)));
+    showSites();
+    lookAtClipboard();
+    emit edited();
+    return true;
+}
+
+void OptionsPane::lookAtClipboard() {
+    if (!isVisible()) return;
+    onClipboard_ = coordinatesIn(QGuiApplication::clipboard()->text());
+    // (what is the site already is not offered again)
+    const bool same = onClipboard_ && std::abs(onClipboard_->latitude - latitude_->value()) < 5e-5 &&
+                      std::abs(onClipboard_->longitude - longitude_->value()) < 5e-5;
+    if (onClipboard_ && !same) foundText_->setText("Copied: " + coordinatesText(onClipboard_->latitude, onClipboard_->longitude));
+    found_->setVisible(onClipboard_ && !same);
 }
 
 void OptionsPane::setFrom(const Settings& s) {
@@ -540,6 +723,9 @@ void OptionsPane::setFrom(const Settings& s) {
         put(latitude_, -91);
         put(longitude_, -181);
     }
+    sites_ = s.sites;
+    showSites();
+    lookAtClipboard();
 }
 
 void OptionsPane::writeTo(Settings& s) const {
@@ -550,6 +736,7 @@ void OptionsPane::writeTo(Settings& s) const {
     s.latitude.reset();
     s.longitude.reset();
     if (given) s.latitude = read(latitude_, was[0]), s.longitude = read(longitude_, was[1]);
+    s.sites = sites_;
 }
 
 }  // namespace slopcap::app

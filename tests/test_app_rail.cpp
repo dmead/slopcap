@@ -105,7 +105,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
     const int narrowest = w.width();
     CHECK(narrowest > 1000);
     auto* rail = p.rail;
-    const QStringList keys{"cameras", "wheel", "focuser", "mount", "options"};
+    const QStringList keys{"tonight", "cameras", "wheel", "focuser", "mount", "options"};
 
     // the entries, top to bottom at the window's left edge, Options at the foot
     CHECK(rail->keys() == keys);
@@ -126,7 +126,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
         names << e->accessibleName();
         CHECK_FALSE(rail->connected(key));   // nothing is connected yet
     }
-    CHECK(names == QStringList{"Cameras", "Filter wheel", "Focuser", "Mount", "Options"});
+    CHECK(names == QStringList{"Tonight", "Cameras", "Filter wheel", "Focuser", "Mount", "Options"});
     for (auto* b : rail->findChildren<QPushButton*>()) {
         CHECK_FALSE(b->text().contains("Second"));   // one entry for both cameras
         CHECK_FALSE(b->text().contains('\n'));       // each name on one line
@@ -160,10 +160,12 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
         last = l->y();
         headings << l->accessibleName();
     }
-    CHECK(headings == QStringList{"Equipment", "Set up", "Image"});
-    CHECK(rail->findChildren<QLabel*>().at(0)->y() < rail->entry("cameras")->y());
-    CHECK(rail->findChildren<QLabel*>().at(1)->y() > rail->entry("mount")->y());
-    CHECK(rail->findChildren<QLabel*>().at(2)->y() > p.modes->button(MainWindow::Align)->y());
+    CHECK(headings == QStringList{"Plan", "Equipment", "Set up", "Image"});
+    CHECK(rail->findChildren<QLabel*>().at(0)->y() < rail->entry("tonight")->y());
+    CHECK(rail->findChildren<QLabel*>().at(1)->y() < rail->entry("cameras")->y());
+    CHECK(rail->findChildren<QLabel*>().at(1)->y() > rail->entry("tonight")->y());
+    CHECK(rail->findChildren<QLabel*>().at(2)->y() > rail->entry("mount")->y());
+    CHECK(rail->findChildren<QLabel*>().at(3)->y() > p.modes->button(MainWindow::Align)->y());
     CHECK(rail->entry("options")->y() - (under + p.modes->button(MainWindow::Sequence)->height()) > 60);
     CHECK(rail->entry("options")->y() + rail->entry("options")->height() <= rail->height());
     // the gear and its dialog are gone from the header
@@ -177,7 +179,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
 
     // each entry opens its own pane: a page with everything to the right of the rail, where the tab's three columns
     // were; the others close
-    const std::vector<QWidget*> content{p.camerasPage, p.wheelPane, p.focuserPane, p.mountPane, p.optionsPane};
+    const std::vector<QWidget*> content{p.tonightPage, p.camerasPage, p.wheelPane, p.focuserPane, p.mountPane, p.optionsPane};
     for (int i = 0; i < keys.size(); ++i) {
         CAPTURE(keys[i].toStdString());
         rail->entry(keys[i])->click();

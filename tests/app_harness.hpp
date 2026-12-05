@@ -11,6 +11,7 @@
 #include "app/main_window.hpp"
 #include "app/mount_pane.hpp"
 #include "app/temperature_graph.hpp"
+#include "app/tonight_page.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -204,6 +205,7 @@ struct MainWindowProbe {
     FilterWheelPane*& wheelPane{w.wheelPane_};
     OptionsPane*& optionsPane{w.optionsPane_};
     CamerasPage*& camerasPage{w.camerasPage_};
+    TonightPage*& tonightPage{w.tonightPage_};
     QStackedWidget*& left{w.left_};
     QStackedWidget*& right{w.right_};
     preview::HistogramWidget*& histogram{w.histogram_};
