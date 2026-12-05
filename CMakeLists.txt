@@ -353,7 +353,8 @@ if(SLOPCAP_BUILD_GUI)
     add_executable(slopcap-mountprobe tools/mountprobe/main.cpp)
     target_link_libraries(slopcap-mountprobe PRIVATE slopcap_mounts slopcap_warnings)
     # Devices (focuser and mount over INDI, the mount also through slopcap_mounts). Qt Core + Network only.
-    add_library(slopcap_devices STATIC src/devices/indi_client.cpp src/devices/focuser.cpp src/devices/serial_focusers.cpp src/devices/mount.cpp src/devices/filter_wheel.cpp)
+    add_library(slopcap_devices STATIC src/devices/indi_client.cpp src/devices/focuser.cpp src/devices/serial_focusers.cpp src/devices/mount.cpp src/devices/filter_wheel.cpp
+      src/devices/phd2.cpp)
     set_target_properties(slopcap_devices PROPERTIES AUTOMOC ON)
     target_include_directories(slopcap_devices PUBLIC src)
     target_link_libraries(slopcap_devices PUBLIC slopcap_mounts Qt6::Core Qt6::Network PRIVATE slopcap_warnings)
@@ -515,9 +516,11 @@ if(SLOPCAP_BUILD_TESTS)
       add_executable(slopcap-gl-tests tests/test_gl_render.cpp)
       target_link_libraries(slopcap-gl-tests PRIVATE slopcap_gui slopcap_warnings Catch2::Catch2)
       add_test(NAME gl-render COMMAND slopcap-gl-tests)
-      add_executable(slopcap-qt-tests tests/test_indi.cpp)
+      # (with the link to PHD2 against a fake PHD2: tests/fakes/fake_phd2.*)
+      add_executable(slopcap-qt-tests tests/test_indi.cpp tests/test_phd2.cpp tests/fakes/fake_phd2.cpp)
       target_link_libraries(slopcap-qt-tests PRIVATE slopcap_devices slopcap_warnings Catch2::Catch2)
-      slopcap_add_shards(indi-devices slopcap-qt-tests 5)   # one test case each: the mount's takes 50 s on its own
+      target_include_directories(slopcap-qt-tests PRIVATE tests)
+      slopcap_add_shards(indi-devices slopcap-qt-tests 13)   # one test case each: the mount's takes 50 s on its own
       # The built-in mount drivers against fakes that speak each protocol (tests/fakes/fake_mounts.*) over memory,
       # a pseudo-terminal, TCP and UDP, and the Mount they sit behind.
       add_executable(slopcap-mount-tests tests/test_mounts.cpp tests/fakes/fake_mounts.cpp)
