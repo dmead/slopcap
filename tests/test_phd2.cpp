@@ -204,8 +204,10 @@ TEST_CASE("PHD2: where it is, as typed", "[phd2]") {
     for (const char* bad : {"", "   ", "localhost:", ":4400", "localhost:phd", "localhost:0", "localhost:70000", "[::1", "[::1]4400", "[::1]:", "two words"})
         CHECK(parsed(bad) == "no");
 
-    // PHD2's own port, 4400, is the one taken when none is said, and then isn't named. (Tried only where nothing has
-    // the port: a real PHD2 on this computer is left alone.)
+#ifdef __linux__
+    // PHD2's own port, 4400, is the one taken when none is said, and then isn't named. A real PHD2 on this computer
+    // is left alone: the fake only gets the port where nothing has it, and only Linux is sure to refuse it otherwise
+    // (Windows and macOS let a second program listen on a port's localhost side), so this is tried there alone.
     FakePhd2 usual(Phd2::kDefaultPort);
     if (!usual.listening()) return;
     Phd2 phd2;
@@ -216,6 +218,7 @@ TEST_CASE("PHD2: where it is, as typed", "[phd2]") {
     usual.shutDown();
     REQUIRE(waitFor([&] { return !phd2.isConnected(); }, 3000));
     CHECK(phd2.lastError().startsWith("PHD2 on 127.0.0.1 closed the connection"));
+#endif
 }
 
 TEST_CASE("PHD2: start guiding, the steps and their RMS", "[phd2]") {
