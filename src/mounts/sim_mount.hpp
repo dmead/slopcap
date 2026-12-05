@@ -21,7 +21,7 @@ public:
         bool tracking = true, slewing = false, parked = false, pulsing = false;
         TrackRate rate = TrackRate::Sidereal;
         PierSide pier = PierSide::Unknown;
-        double raOffset = 0, decOffset = 0;   ///< arcsec per second faster than the rate, as setRateOffsets() takes them
+        double raOffset = 0, decOffset = 0;   ///< arcsec per second its RA and Dec grow by, as setRateOffsets() takes them
     };
     State state();   ///< as of now
 

@@ -2,6 +2,7 @@
 
 #include "app/automation.hpp"
 #include "app/sky.hpp"
+#include "analysis/sidecar.hpp"
 
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
@@ -787,7 +788,7 @@ QWidget* MainWindow::buildHeader() {
         row->addWidget(c);
         h->addLayout(row);
     };
-    combo("Target", target_, {"Auto", "Saturn", "Jupiter", "Mars", "Moon", "Sun", "Venus", "Uranus", "Neptune", "Star"});
+    combo("Target", target_, {"Auto", "Saturn", "Jupiter", "Mars", "Moon", "Sun", "Venus", "Mercury", "Uranus", "Neptune", "Star"});
     combo("Filter", filter_, kFilters);
     target_->setToolTip("Used in file names (WinJUPOS style) and sidecars. Auto: the Moon, Mars or an outer planet, "
                         "identified from the image and the clock (the focal length and the site, in Options, help)");
@@ -1467,11 +1468,11 @@ void MainWindow::updateAdcContext() {
     std::optional<AdcPanel::Altitude> altitude;
     if (settings_.latitude && settings_.longitude) {
         const double jd = analysis::julianDate(std::chrono::system_clock::now());
-        for (auto b : analysis::kBodies)
-            if (targetName().compare(analysis::bodyName(b), Qt::CaseInsensitive) == 0) {
-                const auto p = analysis::bodyPosition(b, jd);
-                altitude = AdcPanel::Altitude{analysis::altitudeDeg(p.ra, p.dec, jd, *settings_.latitude, *settings_.longitude), analysis::bodyName(b)};
-            }
+        // (from the site, and as the air lifts it: that is where the dispersion comes from)
+        if (const auto b = analysis::bodyFromName(targetName().toStdString())) {
+            const auto s = analysis::bodyState(*b, jd, analysis::Site{*settings_.latitude, *settings_.longitude});
+            if (s.sky) altitude = AdcPanel::Altitude{s.sky->apparentAltitudeDeg, analysis::bodyName(*b)};
+        }
         if (!altitude && mount_->hasCoords())
             altitude = AdcPanel::Altitude{analysis::altitudeDeg(mount_->ra(), mount_->dec(), jd, *settings_.latitude, *settings_.longitude),
                                           "The telescope"};
@@ -1810,6 +1811,7 @@ void MainWindow::showBodies() {
             b.up = *p->altitude > 0;
             b.text = b.up ? QString("%1 · %2° up").arg(name).arg(std::lround(*p->altitude)) : QString("%1 · below the horizon").arg(name);
         }
+        if (name == "Sun" && b.up) b.text += " · solar filter!";
         lines << b;
     }
     mountSection_->setBodies(lines);
@@ -2292,6 +2294,15 @@ void MainWindow::writeSidecar(const QString& serPath, const CaptureStats& s, con
     if (focus_->focuser().ready()) o << "Focuser position=" << focus_->focuser().position() << "\n";
     if (mount_->hasCoords())
         o << "Mount RA(JNow)=" << QString::number(mount_->ra(), 'f', 5) << " h\nMount Dec(JNow)=" << QString::number(mount_->dec(), 'f', 4) << " deg\n";
+    if (automation_ && automation_->holding()) o << "Hold=" << automation_->holdState()["by"].toString() << "\n";
+    // the target at the middle of the recording: where it stood, how big, which longitude faced the camera, the scale
+    std::optional<analysis::Site> site;
+    if (settings_.latitude && settings_.longitude) site = analysis::Site{*settings_.latitude, *settings_.longitude};
+    const std::optional<double> focal = settings_.focalLengthMm > 0 ? std::optional<double>(settings_.focalLengthMm) : std::nullopt;
+    for (const auto& [key, value] : analysis::targetSidecarLines(targetName().toStdString(), analysis::julianDate(std::chrono::system_clock::time_point(
+                                                                                                    std::chrono::milliseconds(mid.toMSecsSinceEpoch()))),
+                                                                 site, focal, info.pixelUm, std::max(1, r.bin)))
+        o << QString::fromStdString(key) << "=" << QString::fromStdString(value) << "\n";
     if (!s.error.empty()) o << "Error=" << QString::fromStdString(s.error) << "\n";
 }
 

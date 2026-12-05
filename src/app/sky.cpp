@@ -6,38 +6,24 @@
 
 namespace slopcap::app::sky {
 
-namespace {
-
-std::optional<analysis::Body> named(const QString& name) {
-    for (const auto b : analysis::kBodies)
-        if (name.compare(analysis::bodyName(b), Qt::CaseInsensitive) == 0) return b;
-    return std::nullopt;
-}
-
-}  // namespace
-
 QStringList bodies() {
     QStringList out;
-    for (const auto b : analysis::kBodies) out << analysis::bodyName(b);
+    for (const auto b : analysis::kAllBodies) out << analysis::bodyName(b);
     return out;
 }
 
 std::optional<Place> place(const QString& name, double jdUtc, std::optional<double> latitude, std::optional<double> longitude) {
-    const auto body = named(name.trimmed());
+    const auto body = analysis::bodyFromName(name.toStdString());
     if (!body) return std::nullopt;
-    const auto now = analysis::bodyPosition(*body, jdUtc);
+    // from the site where it is known: the Moon stands up to a degree from where the Earth's centre would see it
+    std::optional<analysis::Site> site;
+    if (latitude && longitude) site = analysis::Site{*latitude, *longitude};
+    const auto s = analysis::bodyState(*body, jdUtc, site);
     Place p;
     p.name = analysis::bodyName(*body);
-    p.ra = now.ra, p.dec = now.dec;
-    if (latitude && longitude) p.altitude = analysis::altitudeDeg(now.ra, now.dec, jdUtc, *latitude, *longitude);
-    // its motion: where it is a minute before and after
-    constexpr double kHalf = 60.0;   // seconds
-    const auto before = analysis::bodyPosition(*body, jdUtc - kHalf / 86400.0), after = analysis::bodyPosition(*body, jdUtc + kHalf / 86400.0);
-    double dRa = after.ra - before.ra;   // hours
-    if (dRa > 12) dRa -= 24;
-    if (dRa < -12) dRa += 24;
-    p.raRate = dRa * 15.0 * 3600.0 / (2 * kHalf);
-    p.decRate = (after.dec - before.dec) * 3600.0 / (2 * kHalf);
+    p.ra = s.ra, p.dec = s.dec;
+    if (s.sky) p.altitude = s.sky->altitudeDeg;
+    p.raRate = s.mountRaOffset, p.decRate = s.mountDecOffset;
     return p;
 }
 

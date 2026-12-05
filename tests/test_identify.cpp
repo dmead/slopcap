@@ -1,7 +1,8 @@
-// Target identification: ephemerides against libnova (values computed with libnova 0.16, precessed to date), the
-// image measurements on drawn targets, and the decision rules. The thresholds were calibrated on real recordings
-// (ASI585MC Jupiter and Saturn in 2022 and 2026, lunar captures), quoted in analysis/identify.cpp. No mount: the
-// identifier works from the image and the clock (and the site, when it's set).
+// Target identification: the ephemeris it leans on, coarsely against libnova (values computed with libnova 0.16,
+// precessed to date; tests/test_ephemeris.cpp has it against JPL Horizons), the image measurements on drawn targets,
+// and the decision rules. The thresholds were calibrated on real recordings (ASI585MC Jupiter and Saturn in 2022 and
+// 2026, lunar captures), quoted in analysis/identify.cpp. No mount: the identifier works from the image and the
+// clock (and the site, when it's set).
 #include "analysis/ephemeris.hpp"
 #include "analysis/identify.hpp"
 
@@ -19,7 +20,7 @@ using namespace slopcap::analysis;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-const double kOct2026 = 2461321.5 + 5.5 / 24;       // 2026-10-08 05:30 UTC: Saturn's rings 7.4° open, the Moon 6.7% lit
+const double kOct2026 = 2461321.5 + 5.5 / 24;       // 2026-10-08 05:30 UTC: Saturn's rings 7.3° open, the Moon 6.7% lit
 const double kFullMoon2026 = 2461043.5 + 7.2 / 24;  // 2026-01-03 07:12 UTC: the Moon 99.8% lit
 const double kGibbous2022 = 2459808.5 + 8.9 / 24;   // 2022-08-17 08:54 UTC: the Moon 68% lit
 const double kFullMoon2022 = 2459803.5 + 1.6 / 24;  // 2022-08-12 01:36 UTC: full Moon, Saturn's rings 14° open
@@ -79,16 +80,17 @@ TEST_CASE("ephemeris: planets and the Moon where libnova puts them") {
     for (const auto& r : refs) {
         const auto p = bodyPosition(r.b, kOct2026);
         INFO(bodyName(r.b));
-        CHECK(separationDeg(p.ra, p.dec, r.ra, r.dec) < 0.25);   // the elements are good to ~10' here
-        CHECK(p.distanceAu == Catch::Approx(r.dist).epsilon(0.005));
+        // (these places of libnova's are precessed only: nutation and aberration, in ours, are up to 40" together)
+        CHECK(separationDeg(p.ra, p.dec, r.ra, r.dec) < 0.02);
+        CHECK(p.distanceAu == Catch::Approx(r.dist).epsilon(0.001));
     }
-    CHECK(bodyPosition(Body::Jupiter, kOct2026).diameterArcsec == Catch::Approx(33.8).margin(0.2));
-    CHECK(bodyPosition(Body::Uranus, kOct2026).diameterArcsec == Catch::Approx(3.75).margin(0.05));
+    CHECK(bodyPosition(Body::Jupiter, kOct2026).diameterArcsec == Catch::Approx(33.8).margin(0.05));
+    CHECK(bodyPosition(Body::Uranus, kOct2026).diameterArcsec == Catch::Approx(3.75).margin(0.01));
 
     const auto m = bodyPosition(Body::Moon, kFullMoon2026);
-    CHECK(separationDeg(m.ra, m.dec, 6.8431, 27.3050) < 0.4);
-    CHECK(m.distanceAu * 149597870.7 == Catch::Approx(362014).epsilon(0.005));
-    CHECK(m.diameterArcsec == Catch::Approx(1976).margin(15));
+    CHECK(separationDeg(m.ra, m.dec, 6.8431, 27.3050) < 0.03);
+    CHECK(m.distanceAu * 149597870.7 == Catch::Approx(362014).epsilon(0.001));
+    CHECK(m.diameterArcsec == Catch::Approx(1979.9).margin(1));   // 1737.4 km at that distance
 }
 
 TEST_CASE("ephemeris: the Moon's phase and Mars's, as libnova has them") {
@@ -102,9 +104,9 @@ TEST_CASE("ephemeris: the Moon's phase and Mars's, as libnova has them") {
 }
 
 TEST_CASE("ephemeris: Saturn's ring tilt, separations and altitudes") {
-    CHECK(std::abs(bodyPosition(Body::Saturn, 2460757.5).ringTiltDeg) < 0.5);    // ring-plane crossing, 2025-03-23
-    CHECK(std::abs(bodyPosition(Body::Saturn, 2458042.5).ringTiltDeg) == Catch::Approx(27).margin(0.5));   // widest, Oct 2017
-    CHECK(std::abs(bodyPosition(Body::Saturn, kOct2026).ringTiltDeg) == Catch::Approx(7.4).margin(0.3));
+    CHECK(std::abs(bodyPosition(Body::Saturn, 2460757.5).ringTiltDeg) < 0.1);    // ring-plane crossing, 2025-03-23
+    CHECK(std::abs(bodyPosition(Body::Saturn, 2458042.5).ringTiltDeg) == Catch::Approx(27).margin(0.1));   // widest, Oct 2017
+    CHECK(std::abs(bodyPosition(Body::Saturn, kOct2026).ringTiltDeg) == Catch::Approx(7.3).margin(0.05));  // (7.32 by Horizons)
 
     CHECK(separationDeg(0, 0, 0, 10) == Catch::Approx(10));
     CHECK(separationDeg(1, 0, 23, 0) == Catch::Approx(30));      // across 0h

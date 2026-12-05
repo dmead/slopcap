@@ -1,6 +1,7 @@
 // What the window needs to know of the sky to point a mount: where a body is now (for a goto and a sync), how high
 // it stands (a goto below the horizon is refused), and how it moves against the stars (for a mount that can track at
-// a rate of its own). One place for it, on analysis/ephemeris.hpp.
+// a rate of its own). One place for it, on analysis/ephemeris.hpp: the apparent place of date, from the site where it
+// is known, for the Sun, the Moon and the planets.
 #pragma once
 
 #include <QString>
@@ -15,8 +16,9 @@ struct Place {
     double ra = 0;                    ///< hours, of date (what mounts report and take)
     double dec = 0;                   ///< degrees
     std::optional<double> altitude;   ///< degrees above the horizon, with a site
-    /// Its own motion against the stars, arcseconds per second: RA as an angle (15" = 1 s of time), eastward positive
-    /// (RA rising), and Dec northward positive.
+    /// Its own motion against the stars, arcseconds per second, as Mount::setRateOffsets() takes it to follow the body
+    /// on top of the sidereal rate: RA as an angle (15" = 1 s of time), positive when its RA grows (the Moon: about
+    /// +0.5), and Dec, positive northward.
     double raRate = 0, decRate = 0;
 };
 

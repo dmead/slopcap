@@ -106,8 +106,8 @@ public:
     virtual void setTrackRate(TrackRate) {}   ///< one of trackRates
     virtual void park() {}                 ///< caps.park
     virtual void unpark() {}               ///< caps.unpark
-    /// caps.rateOffsets: track this much faster than the chosen rate, arcseconds per SI second, RA (as an angle,
-    /// 15" = 1 s of time) and Dec; 0, 0 is the plain rate again.
+    /// caps.rateOffsets: follow something whose RA (as an angle, 15" = 1 s of time) and Dec grow this fast against the
+    /// stars, arcseconds per SI second, on top of the chosen rate; 0, 0 is the plain rate again.
     virtual void setRateOffsets(double /*raArcsecPerSec*/, double /*decArcsecPerSec*/) {}
     /// caps.settings: the mount's own settings as it has them now (a setting the firmware lacks is left out) ...
     virtual std::vector<MountSetting> settings() { return {}; }

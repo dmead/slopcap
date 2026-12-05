@@ -594,9 +594,7 @@ void Automation::followNow() {
         emit followChanged();
         return;
     }
-    // The mount's offsets are how much faster than its rate it tracks, which on the sky is westward: a body moving
-    // east against the stars (its RA rising) wants it slower.
-    mount.setRateOffsets(-p->raRate, p->decRate);
+    mount.setRateOffsets(p->raRate, p->decRate);   // (how the body's RA and Dec grow: the mount keeps up with that)
 }
 
 void Automation::track(const QJsonObject& request, const Done& done) {
@@ -633,7 +631,7 @@ void Automation::track(const QJsonObject& request, const Done& done) {
         followBody_ = p->name;
         lastBody_ = p->name;
         qInfo().noquote() << QString("track: following %1 · %2 arcsec/s in RA, %3 in Dec against the stars").arg(p->name).arg(round3(p->raRate)).arg(round3(p->decRate));
-        mount.setRateOffsets(-p->raRate, p->decRate);
+        mount.setRateOffsets(p->raRate, p->decRate);
         followTimer_->start(30000);
         emit followChanged();
         QJsonObject r = reply();

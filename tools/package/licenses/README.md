@@ -6,6 +6,7 @@ software, each under its own license:
 | | |
 |---|---|
 | `camera-sdks/` | the makers' drivers. ZWO's cameras, filter wheel (EFW) and focuser (EAF) (`zwo-asi.txt`: one text for the three libraries), QHY (`qhyccd.txt`), Player One (`player-one.txt`), ToupTek and MallinCam (`touptek-mallincam-LGPL-2.1.txt`). The texts are the ones INDI ships with each SDK (indi-3rdparty). |
+| `astronomy-engine.txt` | Astronomy Engine by Don Cross (MIT license), built into the program: where the Sun, the Moon and the planets are. <https://github.com/cosinekitty/astronomy> |
 | `qt/` (Windows, macOS) | Qt 6 (built into `slopcap.exe`; on macOS the frameworks and plugins in `SlopCap.app`), used under the GPL-3.0, with the libraries Qt includes (zlib, PCRE2, libpng, libjpeg, FreeType, HarfBuzz and others). `qtbase-*.spdx` lists each one with its license and copyright; the license texts are beside it. |
 | `mingw-runtime/` (Windows) | the GCC C++ runtime, winpthreads and the MinGW-w64 runtime, built into `slopcap.exe`. |
 | `homebrew/` (macOS) | the license files of each Homebrew package that a library in `SlopCap.app/Contents/Frameworks` comes from (ICU, GLib, OpenSSL, FreeType, HarfBuzz, libusb and others). |

@@ -71,7 +71,7 @@ Numeric / astronomy libraries (all permissive, so SlopCap's own licence stays op
 | FFT (registration, seeing metrics) | pocketfft (header-only) |
 | Nonlinear fits, if Eigen isn't enough | Ceres Solver |
 | FITS files | CFITSIO |
-| Time scales, precession, ephemerides | Own low-precision code (`analysis/ephemeris`, enough to identify targets); ERFA + Astronomy Engine if arcsecond work ever needs them |
+| Time scales, precession, ephemerides | Astronomy Engine (MIT, its C source in `third_party/astronomy`) under `analysis/ephemeris`: arcseconds for the Sun and Moon, under 20″ for the planets; the physical ephemeris (central meridians, libration, pole) is written on top of it. ERFA if milliarcsecond work ever needs it |
 | Units in the type system (µm, steps, arcsec) | mp-units |
 
 Avoided for licensing: FFTW and GSL (GPL). OpenCV only if its registration/filtering is actually needed.
@@ -441,9 +441,10 @@ M2 status (2026-10-16):
   - **Automatic target** (Target: Auto): the Moon, Mars, Jupiter, Saturn, Uranus or Neptune, from the image and the
     clock (`analysis/identify`). **Never the mount** (decided 2026-10-16): many planetary setups have no mount
     connection or are unguided, and the 2022 SharpCap logs here had RA out by 2.8 h on one night. Positions and phases
-    come from `analysis/ephemeris`: JPL's low-precision planetary elements and the Almanac's lunar series, written here
-    rather than pulling in Astronomy Engine. Against libnova over 2000-2045 they are within ~10' (planets) and 0.4°
-    (Moon), with lit fractions within 0.002. Evidence:
+    come from `analysis/ephemeris`: at first JPL's low-precision planetary elements and the Almanac's lunar series,
+    written here (within ~10' for the planets and 0.4° for the Moon); since 2026-12 Astronomy Engine, checked against
+    JPL Horizons (`tests/test_ephemeris.cpp`), which also gives the Sun, Mercury and Venus, central meridians, rise
+    and set times and the rates for planet-rate tracking. The automatic target still considers its six. Evidence:
     - shape at 15% of peak and point symmetry, matched against each body's expected shape tonight. The Moon's comes
       from its phase (a table of drawn phases: crescents long and lopsided, gibbous nearly round). Saturn's is ringed
       (2.3-2.7:1, symmetry 0.92-0.98 measured), or round when the rings are within 3° of edge-on. The rest are round.

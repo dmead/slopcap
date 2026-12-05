@@ -305,7 +305,7 @@ and where each is:
 | Leave PHD2's guide rate alone | the rate a move sets (`:Rn#`) is what guide pulses go at, and with GUIDE_SEPARATE_PULSE_RATE `:R0#`..`:R2#` are also stored as the pulse-guide rate | after the moves end the driver sends back the rates `:GU#` gave before them (the pulse-guide rate, then the guide rate unless it was custom) |
 | A goto right after a move | the mount is still slowing down and answers `8` (already moving) | asked again every 0.5 s for 6 s |
 | Tracking that really tracks | after `:ERESET#` the tracking rate is 0 and `:Te#` still says `1` | `:GT#` checked after `:Te#`; 0 → the chosen rate (`:TQ#`, `:TL#`, …) and `:Te#` again, else an error saying so |
-| A planet's own motion | `:SXTR,n#` / `:SXTD,n#`: rate offsets in arcseconds per sidereal second (±1800) | `IMountDriver::setRateOffsets()` (arcsec per SI second), `Caps::rateOffsets` from `:GXTR#`; `Mount::setRateOffsets()`. The panel's tracking rate has "The body's own motion" (`Automation::track`, `ctl track target`): minus the body's eastward rate in RA, its rate in Dec, sent again every 30 s. **To check on the P75: the sign of `:SXTR`.** The code takes a positive offset to mean tracking faster, so westward on the sky; if the Moon drifts twice as fast with it as without, OnStepX means the opposite, and the driver's RA value wants its sign turned |
+| A planet's own motion | `:SXTR,n#` / `:SXTD,n#`: rate offsets in arcseconds per sidereal second (±1800) | `IMountDriver::setRateOffsets()` (arcsec per SI second), `Caps::rateOffsets` from `:GXTR#`; `Mount::setRateOffsets()`. The panel's tracking rate has "The body's own motion" (`Automation::track`, `ctl track target`): `BodyState::mountRaOffset` / `mountDecOffset` on top of the sidereal rate, sent again every 30 s. The sign is §4's (planet-rate tracking); **to check on the P75**: with it on, the Moon should stay put, and if it drifts twice as fast as without, the driver's RA value wants its sign turned |
 | Clock and site | gotos land 15″ off per second of clock error; OnStep's `:GG#` offset doesn't follow daylight saving | at connect, `:GC#` + `:GL#` + `:GG#` against the computer's UTC (an hour out: "daylight saving?"), `:Gt#` / `:Gg#` (west positive) against Settings → Site; `MountInfo::notes`, said once. Read only: the mount's own app sets them (§5.5) |
 | Limits and setup for the log | horizon `:Gh#`, overhead `:Go#`, meridian `:GXE9#` / `:GXEA#`, mount type, pulse-guide rate | `MountInfo::details`, on the "mount: … is …" log line |
 | Home | the P75 starts at home (pole, counterweights down) | `OnStepDriver::home()` (`:hC#`), `MountStatus::atHome` |
@@ -339,10 +339,13 @@ GUIDE_SEPARATE_PULSE_RATE, and it isn't backlash: `:%BD#` says 0″. Still to ex
 - **INDI:** the mount opens its own client connection on its thread instead of sharing the focuser's (INDI servers
   take many clients). The focuser's "skip mounts" rule stays.
 - **Recordings' `.txt`:** RA / Dec (JNow) as now, plus pier side, altitude and the backend when known.
-- **Planet-rate tracking**, new and for every backend at once: rate offsets from the change in
-  `ephemeris::bodyPosition` over a minute, sent through `setRateOffsets` (INDI
-  `TELESCOPE_TRACK_RATE`, OnStep's custom rate, `AxisMount` directly). Mars near opposition
-  moves about 1″ a minute against the stars, about 13 px a minute at 0.0785″/px.
+- **Planet-rate tracking**, new and for every backend at once: rate offsets from the change in the body's apparent
+  place over a minute, seen from the site (`analysis::bodyState()`: `mountRaOffset`, `mountDecOffset`), sent through
+  `setRateOffsets` with the sidereal rate chosen (INDI `TELESCOPE_TRACK_RATE`, OnStep's custom rate, `AxisMount`
+  directly). Mars near opposition moves about 1″ a minute against the stars, about 13 px a minute at 0.0785″/px.
+  The sign is OnStepX's: its `:SXTR` offset comes off the hour-angle rate, so a positive one follows a body whose RA
+  grows (the Moon: about +0.5″/s), and that is what `bodyState()` gives. Not yet tried on a mount: a backend that
+  adds the offset to its westward rate instead needs the RA offset negated.
 - **Later, same façade:** a `remote` driver that carries mount commands over the remote-viewing protocol (one more
   message type), so a watching SlopCap can nudge the mount of the one that shares the camera; the REST API's
   `/v1/mount` (PLAN.md §7); and the focuser on the same layers (the ZWO EAF through ZWO's SDK, the Gemini EAF's

@@ -65,7 +65,8 @@ public:
     bool atHome() const;                   ///< (built-in drivers that say)
     QString fault() const;                 ///< what the mount says is wrong ("" when nothing; built-in drivers)
     bool canTrackOwnRate() const { return capabilities().rateOffsets; }   ///< (a built-in driver whose mount has them: OnStepX)
-    /// Track this much faster than the chosen rate (arcsec per second, RA as an angle, and Dec); 0, 0 to stop.
+    /// Follow something that moves against the stars, on top of the chosen rate: how fast its RA (as an angle: 15" =
+    /// 1 s of time) and Dec grow, arcsec per second (analysis::BodyState::mountRaOffset / mountDecOffset); 0, 0 to stop.
     void setRateOffsets(double raArcsecPerSec, double decArcsecPerSec);
     /// The mount's own settings (a built-in driver that has them: OnStep): read them (settingsRead() when they're
     /// in), change one (read again after), and the last read.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SlopCap VERSION 0.1.3 LANGUAGES CXX)
+project(SlopCap VERSION 0.1.3 LANGUAGES C CXX)   # C: third_party/astronomy only
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +21,16 @@ else()
                          -Woverloaded-virtual -Wimplicit-fallthrough $<$<BOOL:${SLOPCAP_WERROR}>:-Werror>)
 endif()
 
+# ---------------------------------------------------------------- third-party code
+# Astronomy Engine (third_party/astronomy: MIT, its README names the release): where the Sun, the Moon and the planets
+# are, for analysis/ephemeris. Upstream's C source as it is, built as C99 without the warning flags above; its clock
+# function, the one part that needs a system header, is left out. C compiles with CMAKE_C_FLAGS, so a preset's
+# CMAKE_CXX_FLAGS (sanitizers, coverage, -march) don't reach it.
+add_library(slopcap_astronomy STATIC third_party/astronomy/astronomy.c)
+set_target_properties(slopcap_astronomy PROPERTIES C_STANDARD 99)
+target_compile_definitions(slopcap_astronomy PRIVATE ASTRONOMY_ENGINE_NO_CURRENT_TIME)
+target_include_directories(slopcap_astronomy SYSTEM PUBLIC third_party/astronomy)
+
 # ---------------------------------------------------------------- core library
 add_library(slopcap_core STATIC
   src/io/ser.cpp
@@ -37,6 +47,7 @@ add_library(slopcap_core STATIC
   src/analysis/sweep.cpp
   src/analysis/collimation.cpp
   src/analysis/ephemeris.cpp
+  src/analysis/sidecar.cpp
   src/analysis/identify.cpp
   src/analysis/dispersion.cpp
   src/analysis/livestack.cpp
@@ -64,7 +75,7 @@ target_include_directories(slopcap_core PUBLIC src)
 if(NOT MSVC)
   target_compile_options(slopcap_core PRIVATE -fopenmp-simd)
 endif()
-target_link_libraries(slopcap_core PRIVATE slopcap_warnings)
+target_link_libraries(slopcap_core PRIVATE slopcap_warnings slopcap_astronomy)
 find_package(Threads REQUIRED)
 target_link_libraries(slopcap_core PUBLIC Threads::Threads)
 
@@ -445,7 +456,7 @@ if(SLOPCAP_BUILD_TESTS)
   if(Catch2_FOUND)
     enable_testing()
     add_executable(slopcap-tests tests/test_ser.cpp tests/test_sim_camera.cpp tests/test_pipeline.cpp tests/test_direct_writer.cpp tests/test_preview.cpp tests/test_focus.cpp tests/test_disc.cpp tests/test_sweep.cpp tests/test_collimation.cpp
-      tests/test_identify.cpp tests/test_dispersion.cpp tests/test_livestack.cpp)
+      tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_dispersion.cpp tests/test_livestack.cpp)
     target_link_libraries(slopcap-tests PRIVATE slopcap_core slopcap_warnings Catch2::Catch2WithMain)
     # Sony cameras against a fake one (tests/fakes/fake_sony.*), the probe's checks included
     target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/jpeg_writer.cpp tools/sonyprobe/probe.cpp

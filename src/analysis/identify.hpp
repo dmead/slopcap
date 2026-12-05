@@ -46,15 +46,11 @@ TargetFeatures measureTarget(std::span<const std::byte> pixels, int width, int h
 /// Jupiter / Saturn on any one camera. nullopt for mono or no signal.
 std::optional<double> colourIndex(const TargetFeatures& f);
 
-struct Site {
-    double latitude = 0, longitude = 0;   ///< degrees, east positive
-};
-
 struct IdentifyInput {
     TargetFeatures image;
     std::optional<double> arcsecPerPixel;   ///< image scale, if the focal length and pixel size are known
     double jdUtc = 0;                       ///< when the frame was taken
-    std::optional<Site> site;               ///< where, if known (Options → Site)
+    std::optional<Site> site;               ///< where, if known (Options → Site; the type is ephemeris.hpp's)
 };
 
 struct Identification {

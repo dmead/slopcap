@@ -85,6 +85,9 @@ bool shapeMatches(Body p, const TargetFeatures& im, double lit, double tilt) {
         case Body::Uranus:
         case Body::Neptune: return e <= 1.25 && s >= 0.9;   // small round discs
         case Body::Saturn: return ringed || (tilt < kEdgeOnTiltDeg && e <= kRoundElongation && s >= 0.9);   // edge-on: the globe
+        case Body::Sun:
+        case Body::Mercury:
+        case Body::Venus: break;   // not candidates (kBodies)
     }
     return true;
 }

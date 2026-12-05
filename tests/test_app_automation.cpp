@@ -27,6 +27,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QUuid>
@@ -517,10 +518,23 @@ TEST_CASE("window: what only a script could ask, from the window's own controls"
     CHECK(w.status()["limitFrames"].toInt() == 12);
     QJsonObject ended;
     QObject::connect(&w, &MainWindow::recordingEnded, &w, [&](const QJsonObject& e) { ended = e; });
+    REQUIRE(w.setNamed("Target", "Jupiter").isEmpty());
     REQUIRE(w.setNamed("Record", "1").isEmpty());
     REQUIRE(waitFor([&] { return !ended.isEmpty(); }, 30000));
     CHECK(ended["frames"].toInt() == 12);   // it ended by itself, at the count
     CHECK_FALSE(p.recording);
+    {   // the recording's sidecar says what the target looked like at its middle (no site here: no altitude)
+        QFile sidecar(QString(ended["path"].toString()).replace(QRegularExpression("\\.ser$"), ".txt"));
+        REQUIRE(sidecar.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(sidecar.readAll());
+        CHECK(text.contains("Target=Jupiter\n"));
+        CHECK(text.contains("\nDiameter="));
+        CHECK(text.contains("\nMagnitude="));
+        CHECK(text.contains("\nCM1="));
+        CHECK(text.contains("\nCM2="));
+        CHECK(text.contains("\nCM3="));
+        CHECK_FALSE(text.contains("\nAltitude="));
+    }
     // ... by name too, a count or seconds; the choice is kept
     CHECK(w.setNamed("Limit", "300f").isEmpty());
     CHECK(p.limit->currentText() == "300 frames");
@@ -743,13 +757,14 @@ TEST_CASE("mount: to a body by its name, told where it points, following its own
     // a body that is up at the pole now (one with a northern declination: there is always one among the six)
     QString up;
     for (const QString& name : sky::bodies())
-        if (const auto at = sky::place(name, jd, 89.9, 0.0); at && *at->altitude > 3 && name != "Moon") up = name;
+        if (const auto at = sky::place(name, jd, 89.9, 0.0); at && *at->altitude > 3 && name != "Moon" && name != "Sun") up = name;
     REQUIRE_FALSE(up.isEmpty());
     const auto there = *sky::place(up, jd, 89.9, 0.0);
     auto near = [&](double ra, double dec, double within) { return analysis::separationDeg(p.mount->ra(), p.mount->dec(), ra, dec) < within; };
 
     // ---- what it refuses
-    CHECK(go({{"arg", "Pluto"}})["error"].toString().startsWith("no body 'Pluto' (Moon, Mars, Jupiter"));
+    CHECK(go({{"arg", "Pluto"}})["error"].toString().startsWith("no body 'Pluto' (Sun, Moon, Mercury, Venus, Mars, Jupiter"));
+    CHECK(go({{"arg", "sun"}})["error"].toString().startsWith("the Sun only with a solar filter over the whole aperture"));
     CHECK(go({})["error"].toString().startsWith("goto NAME"));
     CHECK(go({{"ra", 30}, {"dec", 10}})["error"].toString().startsWith("goto wants ra= in hours"));
     CHECK(go({{"ra", 3.0}, {"dec", -45.0}})["error"].toString().contains("degrees below the horizon"));
@@ -798,9 +813,9 @@ TEST_CASE("mount: to a body by its name, told where it points, following its own
     CHECK(r["following"].toString() == up);
     CHECK(a.following() == up);
     CHECK(waitFor([&] { return p.mount->trackRate() == mounts::TrackRate::Sidereal; }, 5000));   // on top of the stars' rate
-    // the mount tracks faster by minus the body's eastward motion, and by its motion in declination
+    // the mount is told how the body's RA and Dec grow
     REQUIRE(waitFor([&] { return sim->state().raOffset != 0 || sim->state().decOffset != 0; }, 5000));
-    CHECK(sim->state().raOffset == Approx(-there.raRate).margin(0.002));
+    CHECK(sim->state().raOffset == Approx(there.raRate).margin(0.002));
     CHECK(sim->state().decOffset == Approx(there.decRate).margin(0.002));
     CHECK(w.status()["mount"].toObject()["following"].toString() == up);
     auto* rate = named<QComboBox>(p.mountSection, "Tracking rate");

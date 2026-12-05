@@ -46,9 +46,9 @@ void SimMount::advance() {
                          : s_.rate == TrackRate::King  ? 1.0 - 15.0369 / 15.041067
                                                        : 0.0;
     s_.ra += drift * kSiderealHoursPerSecond * dt;
-    // tracking faster than its rate: further west on the sky as time goes (RA falls), and in Dec as asked
+    // following something that moves against the stars: where it points goes that way too
     if (s_.tracking && !s_.parked && !s_.slewing) {
-        s_.ra -= s_.raOffset / 3600.0 / 15.0 * dt;
+        s_.ra += s_.raOffset / 3600.0 / 15.0 * dt;
         s_.dec = std::clamp(s_.dec + s_.decOffset / 3600.0 * dt, -90.0, 90.0);
     }
     if (s_.slewing) {
