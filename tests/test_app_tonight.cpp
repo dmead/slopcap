@@ -147,6 +147,8 @@ TEST_CASE("tonight: the night ahead from the site: tiles, a row per body, anothe
     page->setNow(std::nullopt);
     w.openMount("sim");
     REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
+    // (the page hears of it by a queued signal: under load a moment later)
+    REQUIRE(waitFor([&] { return !named<QPushButton>(page, "Go to " + page->bodies().front())->toolTip().startsWith("Connect the mount first"); }, 5000));
     const double real = analysis::julianDate(std::chrono::system_clock::now());
     QString up;
     for (const auto& name : page->bodies()) {

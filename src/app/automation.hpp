@@ -9,6 +9,8 @@
 //   goto      the mount to a body by its name (or to a place), refused below the horizon; sync: "you point at this
 //             body now"; track: tracking on and off, the mount's rates, and a body's own motion against the stars
 //             followed with the mount's rate offsets, kept up to date while it goes on
+//   drift     drift alignment: the target watched for a while as the mount tracks it, its drift in declination
+//             turned into how far the polar axis is off and which way to turn it (analysis/align.hpp)
 //   gate      a recording started when the air is steady: the live sharpness (app/seeing.hpp) up to a share of
 //             the best of the last minutes
 //   hold      the target kept in the middle from then on: looked at every couple of seconds and brought back when it
@@ -74,6 +76,13 @@ public:
     /// most: 600), frames or seconds (else the Capture tab's limit; with none of the three, refused: a recording the
     /// air starts has to end by itself). Answered when the recording is saved, with "seeing", the share it began at.
     void gate(const QJsonObject& request, const Done& done);
+    /// request: seconds (how long to watch: 120), every (seconds between looks: 2). Needs the mount (where it points
+    /// says what the drift means), the site, and the image scale (the focal length in Options); which way north is in
+    /// the picture is learnt from the mount's guide pulses first, centring the target, where it isn't known yet.
+    /// Answered with northRate and eastRate (arcseconds a minute, the target's own motion taken out), rateError,
+    /// scatter, samples, hourAngle, altitude, place, east / low / azimuthTurn (arcminutes), advice, and points: the
+    /// target's [seconds, arcseconds north] for a graph.
+    void drift(const QJsonObject& request, const Done& done);
     /// request: arg "on" or "off" (none: how it is doing), by ("auto": the frame where it can move and no recording
     /// runs, else the mount; "roi"; "mount"), tolerance (pixels off the middle that are let be; 0: 4 % of the frame's
     /// smaller side, 8 at least), period (seconds between looks: 2). Answered at once, or, where the mount's way

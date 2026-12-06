@@ -51,6 +51,7 @@ add_library(slopcap_core STATIC
   src/analysis/stars.cpp
   src/analysis/sidecar.cpp
   src/analysis/plan.cpp
+  src/analysis/align.cpp
   src/analysis/identify.cpp
   src/analysis/dispersion.cpp
   src/analysis/livestack.cpp
@@ -380,7 +381,7 @@ if(SLOPCAP_BUILD_GUI)
       src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
       src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_box.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
-      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp src/app/site.cpp src/app/tonight_page.cpp src/app/session_page.cpp src/app/sequence_panel.cpp src/app/seeing.cpp
+      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp src/app/site.cpp src/app/tonight_page.cpp src/app/session_page.cpp src/app/sequence_panel.cpp src/app/seeing.cpp src/app/align_panel.cpp
       src/app/guiding_pane.cpp src/app/sky_view.cpp src/app/sky_page.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)
     target_link_libraries(slopcap_app PUBLIC slopcap_gui slopcap_net PRIVATE slopcap_warnings)
@@ -473,7 +474,7 @@ if(SLOPCAP_BUILD_TESTS)
   if(Catch2_FOUND)
     enable_testing()
     add_executable(slopcap-tests tests/test_ser.cpp tests/test_sim_camera.cpp tests/test_pipeline.cpp tests/test_direct_writer.cpp tests/test_preview.cpp tests/test_focus.cpp tests/test_disc.cpp tests/test_sweep.cpp tests/test_collimation.cpp
-      tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_events.cpp tests/test_stars.cpp tests/test_dispersion.cpp tests/test_livestack.cpp tests/test_plan.cpp)
+      tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_events.cpp tests/test_stars.cpp tests/test_dispersion.cpp tests/test_livestack.cpp tests/test_plan.cpp tests/test_align.cpp)
     target_link_libraries(slopcap-tests PRIVATE slopcap_core slopcap_warnings Catch2::Catch2WithMain)
     # Sony cameras against a fake one (tests/fakes/fake_sony.*), the probe's checks included
     target_sources(slopcap-tests PRIVATE tests/test_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp

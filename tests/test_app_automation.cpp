@@ -1,7 +1,9 @@
 // app/automation.hpp against a drawn sky: a crescent Moon on the ZWO fake's sensor that brightens with the exposure and
 // moves with a simulated mount (the camera turned on the telescope, as it always is). Measuring it, exposing to a
 // level, centring it by moving the frame and by the mount's guide pulses, a sequence through the filters, stopping.
+#include "analysis/align.hpp"
 #include "app/automation.hpp"
+#include "app/align_panel.hpp"
 #include "app/control_port.hpp"
 #include "app/focus_controller.hpp"
 #include "app/mount_section.hpp"
@@ -18,6 +20,7 @@
 
 #include <QFrame>
 #include <QSpinBox>
+#include <QButtonGroup>
 #include <QComboBox>
 #include <QPushButton>
 #include <QLabel>
@@ -36,6 +39,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <memory>
 
@@ -61,6 +65,13 @@ struct Sky {
     std::atomic<double> perMs{0.04};            // the limb's level per millisecond of exposure (10 ms: 0.4)
     std::atomic<bool> there{true};
     std::atomic<bool> ringed{false};            // a globe in a wide ring, as Saturn: no limb that fits a circle
+    /// The target's own drift north on the sky, arcseconds a second (a polar axis that is off), from when it was set.
+    std::atomic<double> driftNorth{0};
+    std::chrono::steady_clock::time_point driftFrom = std::chrono::steady_clock::now();
+    void setDrift(double arcsecPerSecond) {
+        driftNorth = arcsecPerSecond;
+        driftFrom = std::chrono::steady_clock::now();
+    }
 
     Sky() {
         mount->guideRate = 0.006;
@@ -69,7 +80,9 @@ struct Sky {
     /// The Moon's centre on the sensor now.
     std::pair<double, double> centre() const {
         const auto s = mount->state();
-        const double east = -(s.ra - ra0) * 15 * kPxPerDegree, north = (s.dec - dec0) * kPxPerDegree;
+        const double drifted = driftNorth * std::chrono::duration<double>(std::chrono::steady_clock::now() - driftFrom).count() / 3600;
+        // (a target moving north on the sky is the picture moving as for the mount going south)
+        const double east = -(s.ra - ra0) * 15 * kPxPerDegree, north = (s.dec - dec0 - drifted) * kPxPerDegree;
         return {x0 + east * std::cos(kTurn) - north * std::sin(kTurn), y0 + east * std::sin(kTurn) + north * std::cos(kTurn)};
     }
     void draw() {
@@ -890,6 +903,109 @@ TEST_CASE("mount: to a body by its name, told where it points, following its own
     CHECK(waitFor([&] { return !p.mount->slewing(); }, 5000));
     CHECK_FALSE(near(13.0, 30.0, 5));
     CHECK(Modals::get().takeUnexpected().isEmpty());
+}
+
+TEST_CASE("align: the polar axis from the target's drift, on the meridian and in the east", "[app][automation][align]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    // the site so that the mount, at 5 h of right ascension, points at the meridian as the test runs; and the focal
+    // length that makes the fake camera's 2.9 um pixels the sky's 0.72" (5000 px a degree)
+    const double jd = analysis::julianDate(std::chrono::system_clock::now());
+    double lon = 5 * 15 - analysis::localSiderealDeg(jd, 0);
+    while (lon > 180) lon -= 360;
+    while (lon < -180) lon += 360;
+    const double lat = 40;
+    {
+        QSettings st;
+        st.setValue("site/latitude", lat);
+        st.setValue("site/longitude", lon);
+        st.setValue("optics/focalLengthMm", 206.265 * 2.9 / (3600.0 / kPxPerDegree));
+    }
+    TempDir dir;
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.setOutputDir(dir.file("out"));
+    w.resize(1600, 1000);
+    w.show();
+    auto& a = w.automation();
+    auto drift = [&](QJsonObject request, int ms = 120000) { return answer([&](const auto& done) { a.drift(request, done); }, ms); };
+
+    // what it needs, said
+    CHECK(drift({})["error"].toString() == "no camera");
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "15000").isEmpty());
+    REQUIRE(w.setNamed("Target", "Star").isEmpty());   // (no own motion to take out)
+    CHECK(drift({})["error"].toString().startsWith("no mount"));
+    CHECK(drift({{"seconds", 5}})["error"].toString().startsWith("seconds is"));
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sky.mount); });
+    REQUIRE(waitFor([&] { return p.mount->ready() && p.mount->hasCoords(); }, 5000));
+
+    // ---- the tab: where the mount points, and what a measurement there tells
+    p.modes->button(MainWindow::Align)->click();
+    REQUIRE(p.mode == MainWindow::Align);
+    CHECK(p.align->left()->isVisible());
+    CHECK(waitFor([&] { return p.align->where().contains("near the meridian: a measurement here tells the azimuth"); }, 5000));
+    CHECK(p.align->plot()->count() == 0);
+    CHECK(p.align->result().isEmpty());
+
+    // ---- on the meridian, the target drifting south 2" a minute: an axis 7.6' east of the pole, to turn west
+    sky.setDrift(-2.0 / 60);
+    REQUIRE(pick(named<QComboBox>(p.align->left(), "Watch for"), "30 seconds"));
+    button(p.align->left(), "Measure the drift")->click();
+    CHECK(p.align->measuring());
+    CHECK(waitFor([&] { return a.describe().startsWith("Measuring the drift") || a.describe().startsWith("Centring"); }, 5000));
+    REQUIRE(waitFor([&] { return !p.align->measuring() && !p.align->result().isEmpty(); }, 120000));
+    CAPTURE(p.align->result().toStdString(), p.align->advice().toStdString(), p.align->message().toStdString());
+    CHECK(p.align->message().isEmpty());
+    CHECK(p.align->result().contains("″ a minute south"));
+    CHECK(p.align->result().contains("near the meridian"));
+    CHECK(p.align->advice().contains("east of the pole"));
+    CHECK(p.align->advice().contains("moves west"));
+    CHECK(p.align->history().size() == 1);
+    CHECK(p.align->history()[0].contains("azimuth"));
+    CHECK(p.align->plot()->count() >= 15);
+    // the numbers, from the automation itself (the calibration is known now: no pulses first)
+    QJsonObject r = drift({{"seconds", 20}, {"every", 1}});
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["place"].toString() == "meridian");
+    CHECK(std::abs(r["hourAngle"].toDouble()) < 0.1);
+    CHECK(r["northRate"].toDouble() == Approx(-2.0).margin(std::max(0.25, 3 * r["rateError"].toDouble())));
+    CHECK(r["east"].toDouble() == Approx(7.62).margin(1.2));
+    CHECK(r["azimuthTurn"].toDouble() == Approx(r["east"].toDouble() / std::cos(lat * 3.14159265358979323846 / 180)).epsilon(0.02));
+    CHECK(r["points"].toArray().size() >= 15);
+    CHECK(r["ownMotion"].toDouble() == 0);
+
+    // ---- in the east (the mount 4.5 hours east of the meridian), drifting north 1.5" a minute: an axis too high
+    sky.ra0 = 9.5;
+    sky.mount->place(9.5, 20);
+    REQUIRE(waitFor([&] { return std::abs(p.mount->ra() - 9.5) < 0.01; }, 5000));
+    CHECK(waitFor([&] { return p.align->where().contains("in the east: a measurement here tells the altitude"); }, 5000));
+    sky.setDrift(1.5 / 60);
+    r = drift({{"seconds", 20}, {"every", 1}});
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["place"].toString() == "east");
+    CHECK(r["hourAngle"].toDouble() == Approx(-4.5).margin(0.1));
+    const auto expected = analysis::polarAdvice(1.5, r["hourAngle"].toDouble(), r["altitude"].toDouble(), lat);
+    CHECK(r["low"].toDouble() == Approx(*expected.lowArcmin).margin(1.2));
+    CHECK(r["low"].toDouble() < 0);   // (north in the east: too high)
+    CHECK(r["advice"].toString().contains("too high: lower"));
+    CHECK_FALSE(r.contains("east"));
+
+    // ---- stopped: answered as stopped, and the tab's button is Measure again
+    sky.setDrift(0);
+    button(p.align->left(), "Measure the drift")->click();
+    REQUIRE(waitFor([&] { return p.align->measuring(); }, 3000));
+    pump(1500);
+    button(p.align->left(), "Stop")->click();
+    CHECK(waitFor([&] { return !p.align->measuring() && p.align->message() == "Stopped."; }, 5000));
+    CHECK(button(p.align->left(), "Measure the drift"));
+    CHECK(Modals::get().takeUnexpected().isEmpty());
+    p.mount->close();
+    clearSettings();
 }
 
 #else

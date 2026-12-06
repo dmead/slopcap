@@ -200,6 +200,7 @@ struct MainWindowProbe {
     AdcPanel*& adc{w.adc_};
     BinocularPanel*& bino{w.bino_};
     SequencePanel*& sequence{w.sequence_};
+    AlignPanel*& align{w.align_};
     TipsWindow*& tips{w.tips_};
     MountSection*& mountSection{w.mountSection_};
     devices::FilterWheel*& wheel{w.wheel_};

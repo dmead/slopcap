@@ -117,8 +117,9 @@ TEST_CASE("window: settings, modes and dialogs without a camera", "[app]") {
     CHECK(p.headerInfo->text() == "Defocused-star collimation");
     p.modes->button(MainWindow::Capture)->click();
     CHECK(p.mode == MainWindow::Capture);
-    w.setMode(MainWindow::Align);   // designed, not built: stays
-    CHECK(p.mode == MainWindow::Capture);
+    w.setMode(MainWindow::Align);
+    CHECK(p.mode == MainWindow::Align);
+    w.setMode(MainWindow::Capture);
     w.showTab("capture");
 
     // nothing to record or set without a camera

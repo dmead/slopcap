@@ -16,7 +16,7 @@ section 9).
     ([Before you start](#before-you-start-the-site-and-tonight)).
   - **Equipment:** **Cameras**, **Filter wheel**, **Focuser**, **Mount** and **Guiding** (PHD2), each with a dot
     that is green while it's connected (Cameras: the first camera).
-  - **Set up:** the **Collimate**, **ADC** and **Focus** tabs (*Align* isn't finished yet).
+  - **Set up:** the **Collimate**, **ADC**, **Focus** and **Align** (polar alignment) tabs.
   - **Image:** the **Capture**, **Live stack** and **Sequence** tabs.
   - **Review:** **Session**, what has been recorded.
   - **Options** at the foot: the optics and the site.
@@ -616,6 +616,38 @@ SlopCap sent the mount and every reply and error). When something goes wrong, th
   and the park position. These change the mount itself, so nothing is written until you press **Apply changes**, and
   then only what you changed. The log, beside them, has every command SlopCap sent the mount and every reply and error.
 
+### Polar alignment by drift (Align tab)
+
+A polar axis that is a little off makes whatever the mount tracks wander slowly north or south: fine for a few
+seconds of video, but it walks the planet out of a small frame over a night, and it is what Hold and the guide
+pulses spend their time correcting. **Align** (under Set up in the rail) measures how far off the axis is from that
+wander, the drift method, which needs no view of the pole.
+
+It needs the mount connected (SlopCap's own connection, which takes guide pulses: the first time it learns which way
+north is in the picture by pulsing the mount, centring the target as it goes), the **Site** and the **Focal length**
+in Options (the drift is measured in arcseconds), a target in the frame (a planet, the Moon or a bright star), the
+mount tracking at the **sidereal** rate, and Hold off.
+
+1. Point near the **meridian** (within two hours of it), not far from the celestial equator. The right column says
+   where the mount points and what a measurement there tells (*near the meridian: a measurement here tells the
+   azimuth*). Press **Measure the drift**: SlopCap watches the target for the time chosen (two minutes unless you
+   pick another; longer tells a smaller error from the seeing's jitter), then says how fast it drifted and what to
+   do: *The polar axis points about 8′ east of the pole: turn the mount's azimuth so that it moves west by about
+   10′, then measure again.*
+2. Point three to nine hours **east or west** of the meridian, above 15° (lower, the air bends the light by an
+   amount that changes as the target moves). Measure again: this one tells the altitude (*too low: raise it by
+   about 5′*).
+3. Repeat both until the drift is too small to tell from the seeing (*No drift in declination that the seeing
+   doesn't hide*).
+
+The graph on the right is the target's place north and south at each look, with the straight line through them.
+A planet's or the Moon's own motion against the stars is taken out (unless the mount already follows it: *The body's
+own motion* as the tracking rate); for the Moon that is most of what is seen, so a bright star or a planet does the
+job better. The rule behind it: on the meridian, a target drifting south means the axis points east of the pole;
+in the east, a target drifting south means the axis is too low, and in the west too high (in the southern
+hemisphere north and south change places). An axis 1′ off makes a target drift 0.26″ a minute.
+`slopcap ctl drift [seconds=120]` does the same from a script.
+
 ## 10. Sequences (Sequence tab)
 
 **Sequence** (under Image in the rail) records a set of filters by itself, and the set again as often as asked: the
@@ -757,7 +789,7 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--mount SPEC` | drive the mount with SlopCap's own driver ([section 9](#9-the-mount-optional)) |
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
 | `--camera2 SPEC` | the Live stack tab's second camera, on a binocular's other telescope (the same specs) |
-| `--tab capture` / `focus` / `collimate` / `adc` / `livestack` / `sequence` | open on this tab (`binocular` still opens the Live stack) |
+| `--tab capture` / `focus` / `collimate` / `adc` / `align` / `livestack` / `sequence` | open on this tab (`binocular` still opens the Live stack) |
 | `--pane tonight` / `sky` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `session` / `options` | open this page of the rail |
 | `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
@@ -810,6 +842,7 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `track on` · `off` · `sidereal` · `lunar` · `solar` · `target [body=NAME]` | tracking on and off, the mount's rates, or a body's own motion followed (where the mount can); alone, says how it tracks | `tracking`, `rate`, `following` |
 | `hold on` · `hold off` · `hold` | keeps the target in the middle from now on (`by=auto`, `roi` or `mount`; `tolerance=` pixels; `period=` seconds between looks); alone, says how it is doing. Answered at once, or after the mount has centred the target once to learn its pulses | `holding`, `by`, `state`, `dx`, `dy`, `corrections` |
 | `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames (`R:30s`: that many seconds); the list as many times as `rounds=` | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
+| `drift [seconds=120] [every=2]` | drift alignment: watches the target's drift in declination and says how far the polar axis is off and which way to turn it ([Align](#polar-alignment-by-drift-align-tab)) | `northRate` (″ a minute), `rateError`, `hourAngle`, `altitude`, `place`, `east` or `low` (arcminutes), `azimuthTurn`, `advice`, `points` |
 | `gate [level=0.85] [wait=600] [frames=N] [seconds=S]` | waits until the air is steady (the seeing up to that share of the last minutes' best) and then records that much, else for the Capture tab's limit | `seeing`: the share it began at, and `recording` |
 | `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved). A hold stays on | |
 | `limit SECONDS` · `limit 5000f` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit by time (0: none) or by frames, the names, the folder | |

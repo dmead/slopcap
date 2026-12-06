@@ -5,7 +5,9 @@
 #include "app/seeing.hpp"
 #include "app/settings.hpp"
 #include "app/sky.hpp"
+#include "analysis/align.hpp"
 #include "analysis/ephemeris.hpp"
+#include "analysis/sidecar.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/focuser.hpp"
 #include "devices/mount.hpp"
@@ -955,6 +957,129 @@ void Automation::gate(const QJsonObject& request, const Done& given) {
     check();
 }
 
+// ================================================================ drift alignment
+
+void Automation::drift(const QJsonObject& request, const Done& given) {
+    const double seconds = number(request, "seconds", 120), every = number(request, "every", 2);
+    if (seconds < 20 || seconds > 1800) return given(refused("seconds is how long to watch the drift: 20 to 1800"));
+    if (every < 0.5 || every > seconds / 5) return given(refused("every is the seconds between looks: 0.5 to a fifth of the time watched"));
+    const QJsonObject status = w_.status();
+    const QJsonObject cam = status["camera"].toObject();
+    if (cam.isEmpty()) return given(refused("no camera"));
+    if (cam["remote"].toBool()) return given(refused("the drift is measured on the SlopCap that has the camera"));
+    if (holding()) return given(refused("not while the hold is on: it moves what is being measured"));
+    auto& mount = w_.mountDevice();
+    if (!mount.ready() || !mount.hasCoords()) return given(refused("no mount: the drift is the mount's, and where it points says what the drift means"));
+    const Settings& site = w_.settings();
+    if (!site.latitude || !site.longitude) return given(refused("no site: give it in Options (where it is says which way the pole is)"));
+    const auto scale = analysis::imageScale(site.focalLengthMm > 0 ? std::optional<double>(site.focalLengthMm) : std::nullopt,
+                                            cam["pixelUm"].toDouble(), std::max(1, cam["bin"].toInt()));
+    if (!scale) return given(refused("the image scale isn't known: give the focal length in Options (the drift is measured in arcseconds)"));
+    if (!calibration_.valid && !mount.canPulse())
+        return given(refused("which way north is in the picture is learnt from the mount's guide pulses, and this mount takes none"));
+
+    const bool showing = progress_.isEmpty();
+    if (showing) setProgress({{"running", "drift"}, {"left", seconds}});
+    const Done done = [this, showing, given](const QJsonObject& r) {
+        if (showing && progress_.value("running").toString() == "drift") setProgress({});
+        given(r);
+    };
+    const double arcsecPerPx = *scale;
+    auto watch = [this, seconds, every, arcsecPerPx, showing, done] {
+        const Op op = Op::begin(this, done);
+        struct Look {
+            double t, x, y;
+        };
+        auto looks = std::make_shared<std::vector<Look>>();
+        auto clock = std::make_shared<QElapsedTimer>();
+        auto busy = std::make_shared<bool>(false);
+        clock->start();
+        auto* timer = new QTimer(op.ctx);
+        auto finish = [this, op, looks, arcsecPerPx, seconds] {
+            if (looks->size() < 5)
+                return op.fail(QString("the target was found in only %1 of the looks: is it in the frame, and is the mount tracking?").arg(looks->size()));
+            // which way north and east are in the picture: the picture moves along the calibration's vectors when the
+            // mount is pulsed north or east, so a target that moves north on the sky moves the other way
+            const QPointF n = calibration_.north / std::hypot(calibration_.north.x(), calibration_.north.y());
+            const QPointF e = calibration_.east / std::hypot(calibration_.east.x(), calibration_.east.y());
+            std::vector<analysis::DriftSample> samples;
+            QJsonArray points;
+            for (const auto& l : *looks) {
+                const double dx = l.x - looks->front().x, dy = l.y - looks->front().y;
+                samples.push_back({l.t, -(dx * n.x() + dy * n.y()) * arcsecPerPx, -(dx * e.x() + dy * e.y()) * arcsecPerPx});
+                points.append(QJsonArray{round3(l.t), round3(samples.back().north)});
+            }
+            const auto fit = analysis::fitDrift(samples);
+            // the target's own motion against the stars is no drift of the mount's (unless the mount follows it already)
+            double own = 0;
+            const Settings& st = w_.settings();
+            const double jd = jdNow();
+            const QString target = w_.status()["target"].toString();
+            if (const auto body = analysis::bodyFromName(target.toStdString()); body && following().isEmpty())
+                own = analysis::bodyState(*body, jd, analysis::Site{*st.latitude, *st.longitude}).decRate * 60;
+            const double rate = fit.northRate - own;
+            auto& m = w_.mountDevice();
+            double hourAngle = analysis::localSiderealDeg(jd, *st.longitude) / 15 - m.ra();
+            while (hourAngle > 12) hourAngle -= 24;
+            while (hourAngle < -12) hourAngle += 24;
+            const double altitude = analysis::altitudeDeg(m.ra(), m.dec(), jd, *st.latitude, *st.longitude);
+            const auto advice = analysis::polarAdvice(rate, hourAngle, altitude, *st.latitude, fit.northRateError);
+            QJsonObject r{{"ok", true},
+                          {"northRate", round3(rate)},
+                          {"eastRate", round3(fit.eastRate)},
+                          {"rateError", round3(fit.northRateError)},
+                          {"scatter", round3(fit.northScatter)},
+                          {"ownMotion", round3(own)},
+                          {"samples", fit.samples},
+                          {"seconds", round1(fit.span)},
+                          {"hourAngle", round3(hourAngle)},
+                          {"altitude", round1(altitude)},
+                          {"place", analysis::driftPlaceName(advice.place)},
+                          {"advice", QString::fromStdString(advice.text)},
+                          {"points", points}};
+            if (advice.eastArcmin) r["east"] = round1(*advice.eastArcmin);
+            if (advice.lowArcmin) r["low"] = round1(*advice.lowArcmin);
+            if (advice.azimuthTurnArcmin) r["azimuthTurn"] = round1(*advice.azimuthTurnArcmin);
+            qInfo().noquote() << QString("drift: %1\"/min north (%2 own motion taken out, +-%3) over %4 s at hour angle %5 h, %6 deg up: %7")
+                                     .arg(round3(rate))
+                                     .arg(round3(own))
+                                     .arg(round3(fit.northRateError))
+                                     .arg(round1(fit.span))
+                                     .arg(round3(hourAngle))
+                                     .arg(round1(altitude))
+                                     .arg(QString::fromStdString(advice.text));
+            (void)seconds;
+            op.finish(r);
+        };
+        auto look = [this, op, looks, clock, busy, timer, seconds, showing, finish] {
+            if (!op.live() || *busy) return;
+            const double t = static_cast<double>(clock->elapsed()) / 1000;
+            if (t >= seconds) {
+                timer->stop();
+                return finish();
+            }
+            if (showing && progress_.value("running").toString() == "drift") setProgress({{"running", "drift"}, {"left", std::ceil(seconds - t)}});
+            *busy = true;
+            measure(1, 0, [op, looks, busy, t](const QJsonObject& m) {
+                *busy = false;
+                if (!op.live() || !m["ok"].toBool() || !m.contains("centre")) return;
+                const QJsonObject c = m["centre"].toObject();
+                looks->push_back({t, c["sensorX"].toDouble(), c["sensorY"].toDouble()});
+            });
+        };
+        connect(timer, &QTimer::timeout, op.ctx, look);
+        timer->start(static_cast<int>(every * 1000));
+        look();
+    };
+    if (calibration_.valid) return watch();
+    // first which way north is: the mount's pulses, centring the target as it goes
+    centreByMount(8, 180, [this, watch, done](const QJsonObject& r) {
+        if (!r["ok"].toBool()) return done(r);
+        if (!calibration_.valid) return done(refused("which way north is in the picture could not be learnt from the mount's pulses"));
+        watch();
+    });
+}
+
 // ================================================================ a sequence
 
 struct Automation::Sequence {
@@ -1198,6 +1323,7 @@ QString Automation::describe() const {
     const QString what = progress_.value("running").toString();
     if (what == "expose") return "Setting the exposure";
     if (what == "goto") return "Going to " + progress_.value("to").toString();
+    if (what == "drift") return QString("Measuring the drift: %1 s left").arg(progress_.value("left").toInt());
     if (what == "gate")
         return QString("Waiting for steady air: %1, %2 % wanted")
             .arg(progress_.contains("now") ? QString("now %1 % of the best").arg(std::lround(progress_.value("now").toDouble() * 100)) : QString("still watching"))

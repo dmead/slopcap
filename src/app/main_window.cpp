@@ -6,6 +6,7 @@
 
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
+#include "app/align_panel.hpp"
 #include "app/binocular_panel.hpp"
 #include "app/cameras_page.hpp"
 #include "app/collimation_panel.hpp"
@@ -247,8 +248,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     left_->addWidget(sideColumn(collim_->left(), 260, 300));      // Collimate
     left_->addWidget(sideColumn(adc_->left(), 260, 300));         // ADC
     left_->addWidget(sideColumn(bino_->left(), 260, 300));        // Binocular
-    left_->addWidget(sideColumn(new QWidget, 260, 300));          // Align: not built yet (its entry is disabled)
     sequence_ = new SequencePanel(*this, this);                   // (it asks the window's status: after the Capture column is there)
+    align_ = new AlignPanel(*this, this);
+    left_->addWidget(sideColumn(align_->left(), 280, 320));       // Align
     left_->addWidget(sideColumn(sequence_->left(), 300, 340));    // Sequence
     centre_->addWidget(buildPreviewPage());
     centre_->addWidget(chartPanel_);
@@ -268,7 +270,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     right_->addWidget(sideColumn(withFocuser(collim_->right()), 280, 320));
     right_->addWidget(sideColumn(withFocuser(adc_->right()), 280, 320));
     right_->addWidget(sideColumn(bino_->right(), 280, 320));
-    right_->addWidget(sideColumn(new QWidget, 280, 320));         // Align
+    right_->addWidget(sideColumn(align_->right(), 280, 320));     // Align
     right_->addWidget(sideColumn(withFocuser(sequence_->right()), 280, 320));
     for (auto* s : {left_, right_}) s->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     h->addWidget(rail_);
@@ -556,7 +558,7 @@ void MainWindow::buildRail() {
     tab(Collimate, "Collimate", "Line up the telescope's mirrors on a defocused star");
     tab(Adc, "ADC", "Atmospheric dispersion corrector: line up the planet's red and blue images");
     tab(Focus, "Focus", "A focus sweep, colour by colour, and the best focus from its curves");
-    tab(Align, "Align", "Drift alignment with the target outline: designed, not built yet")->setEnabled(false);
+    tab(Align, "Align", "Drift alignment: how far the mount's polar axis is off, from how the target drifts");
     rail_->addGroup("Image");
     tab(Capture, "Capture", "The live picture, the camera's settings and recording");
     tab(Binocular, "Live stack", "A live stack of the camera's frames, and one picture from two cameras on two telescopes side by side");
@@ -1510,7 +1512,6 @@ QWidget* MainWindow::buildPreviewPage() {
 // ================================================================ modes
 
 void MainWindow::setMode(Mode m) {
-    if (m == Align) return;   // (designed, not built yet)
     mode_ = m;
     if (!rail_ || rail_->open().isEmpty()) modes_->button(m)->setChecked(true);   // (a rail page showing: its entry is the one lit)
     left_->setCurrentIndex(m);
@@ -1525,6 +1526,7 @@ void MainWindow::setMode(Mode m) {
     adc_->setActive(m == Adc);
     bino_->setActive(m == Binocular);
     sequence_->setActive(m == Sequence);
+    align_->setActive(m == Align);
     updateFocusMode();
     updateStats();
 }
@@ -1538,6 +1540,7 @@ void MainWindow::showTab(const QString& name) {
     } else if (name.compare("adc", Qt::CaseInsensitive) == 0) setMode(Adc);
     else if (QStringList{"binocular", "livestack", "stack"}.contains(QString(name).remove(' ').remove('-').toLower())) setMode(Binocular);
     else if (name.compare("sequence", Qt::CaseInsensitive) == 0) setMode(Sequence);
+    else if (name.compare("align", Qt::CaseInsensitive) == 0) setMode(Align);
     else setMode(Capture);
 }
 
@@ -2587,11 +2590,13 @@ void MainWindow::updateStats() {
         nextFile_->setText(path.replace(QDir::separator(), QString(QDir::separator()) + QChar(0x200B)));
     }
     if (folder_) folder_->setText(QFileInfo(outDir_).fileName().isEmpty() ? "Folder…" : QFileInfo(outDir_).fileName());
-    headerInfo_->setText(mode_ == Focus ? (focus_->sweeping() ? "Sweep running · scored per colour channel" : "Focus sweep · scored per colour channel")
+    headerInfo_->setText(rail_ && !rail_->open().isEmpty() ? QString()
+                         : mode_ == Focus ? (focus_->sweeping() ? "Sweep running · scored per colour channel" : "Focus sweep · scored per colour channel")
                          : mode_ == Collimate ? "Defocused-star collimation"
                          : mode_ == Adc       ? "Atmospheric dispersion: line up red and blue"
                          : mode_ == Binocular ? "Live stack · two cameras, one picture"
                          : mode_ == Sequence  ? "Sequence · a recording per filter, round after round"
+                         : mode_ == Align     ? "Drift alignment · the polar axis from the target's drift"
                                               : "");
     if (mode_ == Adc) updateAdcContext();
     updateRemoteUi();
@@ -2937,6 +2942,8 @@ QJsonObject MainWindow::status() const {
         for (const auto& [name, box] : controlBoxes_) controls[QString::fromStdString(name)] = box->value();
         o["camera"] = QJsonObject{{"spec", camSpec_},
                                   {"model", QString::fromStdString(info.vendor + " " + info.model)},
+                                  {"pixelUm", info.pixelUm},
+                                  {"bin", std::max(1, r.bin)},
                                   {"sensor", QString("%1x%2").arg(info.sensorWidth).arg(info.sensorHeight)},
                                   {"roi", QString("%1x%2+%3+%4").arg(r.width).arg(r.height).arg(r.x).arg(r.y)},
                                   {"bits", cam_->bitDepth()},

@@ -9,7 +9,7 @@
 //   Live stack (Binocular in the code: it began as two cameras on a binocular) the two cameras and the stack | the
 //              live stack of both, fused | the picture's controls
 //   Sequence   the plan: filters, amounts, rounds | live preview | how the run is going (app/sequence_panel.hpp)
-//   Align: in the design, not built yet (shown disabled)
+//   Align      drift alignment: what to do, Measure, what to turn | live preview | the drift, where the mount points
 #pragma once
 
 #include "analysis/disc.hpp"
@@ -68,6 +68,7 @@ class RemoteServer;
 namespace slopcap::app {
 
 class AdcPanel;
+class AlignPanel;
 class Automation;
 class BinocularPanel;
 class CamerasPage;
@@ -109,7 +110,7 @@ public:
     void toggleRecording();
     void stopCapture() { stopSession(); }
     void printSummary() const;                   ///< status to stdout (smoke tests)
-    void showTab(const QString& name);           ///< capture / focus / collimate / adc / livestack (or binocular) / sequence
+    void showTab(const QString& name);           ///< capture / focus / collimate / adc / align / livestack (or binocular) / sequence
     /// Open one of the rail's panes: cameras, wheel, focuser, mount or options; empty: close the open one.
     /// mount:settings and mount:log open the Mount pane at that part.
     void showPane(const QString& name);
@@ -387,6 +388,7 @@ private:
     AdcPanel* adc_ = nullptr;
     BinocularPanel* bino_ = nullptr;
     SequencePanel* sequence_ = nullptr;
+    AlignPanel* align_ = nullptr;
     TipsWindow* tips_ = nullptr;                ///< made when first shown
     LiveInset* liveInset_ = nullptr;            ///< Focus tab: the camera, while the chart has the middle
     FocusCurveInset* curveInset_ = nullptr;     ///< the other tabs: the sweep's curves over a corner of the preview
