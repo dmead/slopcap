@@ -10,6 +10,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -37,6 +38,15 @@ QSpinBox* spin(int lo, int hi, int value, const QString& name, const QString& su
     b->setProperty("role", "mono");
     b->setAccessibleName(name);
     return b;
+}
+
+/// A box that takes the room its row gives it: its own idea of its width (the longest text it could show) would push
+/// the column wider than the window gives it, and the column's right part would be cut off.
+template <typename W>
+W* yielding(W* w) {
+    w->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    w->setMinimumWidth(40);
+    return w;
 }
 
 QString thousands(qint64 v) { return QLocale(QLocale::English).toString(v); }
@@ -77,46 +87,54 @@ SequencePanel::SequencePanel(MainWindow& window, QObject* parent) : QObject(pare
     l->addLayout(adders);
 
     l->addWidget(theme::section("Rounds"));
-    auto* rounds = new QHBoxLayout;
-    rounds->setSpacing(8);
-    rounds_ = spin(1, 10000, 1, "Rounds");
+    auto* rounds = new QGridLayout;
+    rounds->setHorizontalSpacing(8);
+    rounds->setVerticalSpacing(6);
+    rounds_ = yielding(spin(1, 10000, 1, "Rounds"));
     rounds_->setToolTip("How many times through the filters");
-    every_ = spin(0, 86400, 0, "A round every", " s");
+    every_ = yielding(spin(0, 86400, 0, "A round every", " s"));
     every_->setSpecialValueText("back to back");
     every_->setToolTip("From one round's start to the next's. Back to back: the next begins when the last has ended.");
-    rounds->addWidget(rounds_);
-    rounds->addWidget(theme::label("a round every", "muted"));
-    rounds->addWidget(every_, 1);
+    rounds->addWidget(theme::label("Times through", "muted"), 0, 0);
+    rounds->addWidget(rounds_, 0, 1);
+    rounds->addWidget(theme::label("A round every", "muted"), 1, 0);
+    rounds->addWidget(every_, 1, 1);
+    rounds->setColumnStretch(1, 1);
     l->addLayout(rounds);
 
     l->addWidget(theme::section("Before each recording"));
     auto* exposure = new QHBoxLayout;
     exposure->setSpacing(8);
-    expose_ = new QCheckBox("Set the exposure, to a peak of");
+    expose_ = new QCheckBox("Exposure to a peak of");
     expose_->setChecked(true);
     level_ = spin(5, 95, 80, "Exposure level", " %");
+    level_->setMaximumWidth(80);
     exposure->addWidget(expose_, 1);
     exposure->addWidget(level_);
     l->addLayout(exposure);
-    focus_ = new QCheckBox("Focus: a sweep around where the focuser is");
+    focus_ = new QCheckBox("Focus with a sweep");
     focus_->setChecked(true);
+    focus_->setToolTip("A focus sweep around where the focuser is, before each recording (the Focus tab's way, with these numbers)");
     l->addWidget(focus_);
     auto* sweep = new QHBoxLayout;
     sweep->setSpacing(6);
     sweep->setContentsMargins(22, 0, 0, 0);
-    range_ = spin(10, 20000, 150, "Sweep range", " steps");
+    range_ = yielding(spin(10, 20000, 150, "Sweep range"));
     range_->setPrefix("± ");
-    step_ = spin(1, 5000, 15, "Sweep step");
+    range_->setToolTip("How far either side of where the focuser is, in steps");
+    step_ = yielding(spin(1, 5000, 15, "Sweep step"));
     step_->setPrefix("by ");
-    frames_ = spin(1, 1000, 30, "Sweep frames", " frames");
+    step_->setToolTip("Steps between the positions tried");
+    frames_ = yielding(spin(1, 1000, 30, "Sweep frames", " fr"));
+    frames_->setToolTip("Frames scored at each position");
     sweep->addWidget(range_);
     sweep->addWidget(step_);
     sweep->addWidget(frames_);
     l->addLayout(sweep);
-    auto* centring = new QHBoxLayout;
-    centring->setSpacing(8);
-    centring->addWidget(theme::label("Centre the target", "muted"), 1);
-    centre_ = new QComboBox;
+    auto* centring = new QVBoxLayout;
+    centring->setSpacing(4);
+    centring->addWidget(theme::label("Centre the target", "muted"));
+    centre_ = yielding(new QComboBox);
     centre_->setAccessibleName("Centre the target by");
     centre_->addItem("where the frame can move", "auto");
     centre_->addItem("by moving the frame", "roi");
@@ -124,10 +142,10 @@ SequencePanel::SequencePanel(MainWindow& window, QObject* parent) : QObject(pare
     centre_->addItem("not at all", "off");
     centring->addWidget(centre_);
     l->addLayout(centring);
-    again_ = new QCheckBox("Find exposure and focus again every round");
+    again_ = new QCheckBox("Exposure and focus anew each round");
     again_->setToolTip("Otherwise the first round's are put back for each filter, which takes a moment where finding them takes a minute");
     l->addWidget(again_);
-    steady_ = new QCheckBox("Wait for steady air before each recording");
+    steady_ = new QCheckBox("Wait for steady air to record");
     steady_->setToolTip("Each recording starts once the target's sharpness is up to the share of the last minutes' best set beside "
                         "\"Record when steady\" on the Capture tab (it waits five minutes at most)");
     l->addWidget(steady_);
@@ -235,23 +253,23 @@ void SequencePanel::addRow(const QString& filter, quint64 amount, bool seconds) 
     auto* h = new QHBoxLayout(row.box);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(6);
-    row.filter = new QComboBox;
+    row.filter = yielding(new QComboBox);
     row.filter->setAccessibleName("Sequence filter");
-    row.filter->setMinimumContentsLength(4);
-    row.filter->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     row.filter->setProperty("wanted", filter);   // (kept until the wheel that has it is there)
-    row.amount = spin(1, 10'000'000, static_cast<int>(std::min<quint64>(amount, 10'000'000)), "Sequence amount");
-    row.unit = new QComboBox;
+    row.amount = yielding(spin(1, 10'000'000, static_cast<int>(std::min<quint64>(amount, 10'000'000)), "Sequence amount"));
+    row.unit = yielding(new QComboBox);
     row.unit->setAccessibleName("Sequence unit");
-    row.unit->addItems({"frames", "seconds"});
+    row.unit->addItem("frames");
+    row.unit->addItem("seconds");
+    row.unit->setToolTip("So many frames, or so many seconds");
     row.unit->setCurrentIndex(seconds ? 1 : 0);
     row.remove = theme::button("×");
     row.remove->setAccessibleName("Remove this filter");
     row.remove->setToolTip("Take this row out of the sequence");
     row.remove->setFixedWidth(30);
-    h->addWidget(row.filter, 2);
-    h->addWidget(row.amount, 2);
-    h->addWidget(row.unit, 2);
+    h->addWidget(row.filter, 3);
+    h->addWidget(row.amount, 3);
+    h->addWidget(row.unit, 3);
     h->addWidget(row.remove);
     rowsBox_->addWidget(row.box);
     rows_.push_back(row);
@@ -287,7 +305,7 @@ void SequencePanel::fillFilters() {
         box->clear();
         if (names.isEmpty()) {
             // no wheel: the one filter there is to name is the Filter box's, and the sequence leaves that alone
-            box->addItem("the Filter box's", "-");
+            box->addItem("Filter box", "-");
             box->setCurrentIndex(0);
             box->setToolTip("No filter wheel is connected: recordings are named after what the Filter box at the top says");
         } else {

@@ -588,11 +588,21 @@ void Automation::sync(const QJsonObject& request, const Done& done) {
     if (mount.slewing()) return done(refused("the mount is slewing"));
     const QString name = request.contains("arg") ? text(request["arg"]).trimmed() : QString();
     const Settings& site = w_.settings();
-    const auto p = sky::place(name, jdNow(), site.latitude, site.longitude);
-    if (!p) return done(refused(QString("sync NAME: the body the mount points at now (%1)").arg(sky::bodies().join(", "))));
-    mount.sync(p->ra, p->dec);
-    lastBody_ = p->name;
-    done({{"ok", true}, {"body", p->name}, {"ra", std::round(p->ra * 1e5) / 1e5}, {"dec", std::round(p->dec * 1e4) / 1e4}});
+    if (const auto p = sky::place(name, jdNow(), site.latitude, site.longitude)) {
+        mount.sync(p->ra, p->dec);
+        lastBody_ = p->name;
+        return done({{"ok", true}, {"body", p->name}, {"ra", std::round(p->ra * 1e5) / 1e5}, {"dec", std::round(p->dec * 1e4) / 1e4}});
+    }
+    // a place given by its numbers (a star picked on the Sky page): of date, as the mount has them
+    if (request.contains("ra") && request.contains("dec")) {
+        const double ra = number(request, "ra", -1), dec = number(request, "dec", 999);
+        if (ra < 0 || ra >= 24 || dec < -90 || dec > 90) return done(refused("sync wants ra= in hours (0 to 24) and dec= in degrees (-90 to 90), of date"));
+        mount.sync(ra, dec);
+        lastBody_.clear();   // (no body's own motion to follow)
+        const QString what = name.isEmpty() ? QString("RA %1 Dec %2").arg(sky::raText(ra), sky::decText(dec)) : name;
+        return done({{"ok", true}, {"body", what}, {"ra", std::round(ra * 1e5) / 1e5}, {"dec", std::round(dec * 1e4) / 1e4}});
+    }
+    done(refused(QString("sync NAME: the body the mount points at now (%1), or sync ra=HOURS dec=DEGREES").arg(sky::bodies().join(", "))));
 }
 
 QString Automation::following() const { return followBody_; }

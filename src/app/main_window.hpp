@@ -13,6 +13,7 @@
 #pragma once
 
 #include "analysis/disc.hpp"
+#include "analysis/plan.hpp"
 #include "app/settings.hpp"
 #include "camera/camera.hpp"
 #include "pipeline/capture_session.hpp"
@@ -90,6 +91,8 @@ class SequencePanel;
 class Seeing;
 class SeeingGraph;
 class SessionPage;
+class SkyPage;
+class GuidingPane;
 class SweepPanel;
 class TonightPage;
 
@@ -227,6 +230,10 @@ private:
     void showGate();                 ///< "Record when steady": waiting or not, and whether it can be pressed
     void showBodies();               ///< the mount panel's list: the bodies, and how high each stands now
     void goToBody(const QString& body);   ///< the mount to a body by its name, asking first where it is the Sun
+    /// The mount told that it points at `name` now: a body by its name, else (a star) the place given, asking first.
+    void syncOn(const QString& name, std::optional<std::pair<double, double>> raDec = std::nullopt);
+    /// What else to say about a body in a night's row: Jupiter's moons and Red Spot, what is on the Moon's terminator.
+    QStringList tonightExtra(const analysis::BodyPlan& body, const analysis::NightPlan& night) const;
     void updatePlanning();           ///< the site, the optics and the mount, to the pages that plan with them
     /// Gain, exposure and the camera's other settings kept for each target and filter, and the frame's size for each
     /// target (where "Keep settings per target and filter" is ticked): what was in force is put away under the target
@@ -358,6 +365,8 @@ private:
     OptionsPane* optionsPane_ = nullptr;
     CamerasPage* camerasPage_ = nullptr;
     TonightPage* tonightPage_ = nullptr;
+    SkyPage* skyPage_ = nullptr;
+    GuidingPane* guidingPane_ = nullptr;
     SessionPage* sessionPage_ = nullptr;
     std::vector<std::string> camLines_;     ///< the cameras plugged in, as last looked for (camera/open_camera.hpp)
     QString camError_;                      ///< why the camera last asked for didn't open; empty: it did

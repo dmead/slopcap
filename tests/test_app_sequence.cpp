@@ -84,7 +84,7 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
 
     // nothing connected: one row, for the filter the Filter box names; more rows want a wheel
     REQUIRE(filters(seq).size() == 1);
-    CHECK(filters(seq)[0]->currentText() == "the Filter box's");
+    CHECK(filters(seq)[0]->currentText() == "Filter box");
     CHECK_FALSE(filters(seq)[0]->isEditable());
     CHECK(amounts(seq)[0]->value() == 5000);
     CHECK(seq->filters() == "-:5000");
@@ -99,10 +99,10 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
     CHECK(now->text() == "No sequence is running");
     CHECK(seq->message().isEmpty());
     // Run without what it needs says so under the button, and starts nothing
-    CHECK(checkBox(seq->left(), "Focus: a sweep around where the focuser is")->isChecked());
+    CHECK(checkBox(seq->left(), "Focus with a sweep")->isChecked());
     run->click();
     CHECK(seq->message() == "Connect the focuser, or untick Focus.");
-    checkBox(seq->left(), "Focus: a sweep around where the focuser is")->setChecked(false);
+    checkBox(seq->left(), "Focus with a sweep")->setChecked(false);
     CHECK_FALSE(named<QSpinBox>(seq->left(), "Sweep range")->isEnabled());
     run->click();
     CHECK(seq->message() == "no camera");
@@ -116,7 +116,7 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
     REQUIRE(p.waitForFrames());
     p.target->setCurrentText("Moon");
     p.filter->setCurrentText("IR");
-    checkBox(seq->left(), "Set the exposure, to a peak of")->setChecked(false);
+    checkBox(seq->left(), "Exposure to a peak of")->setChecked(false);
     CHECK_FALSE(named<QSpinBox>(seq->left(), "Exposure level")->isEnabled());
     REQUIRE(pick(named<QComboBox>(seq->left(), "Centre the target by"), "not at all"));
     amounts(seq)[0]->setValue(20);
@@ -126,9 +126,9 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
     CHECK(seq->request()["centre"].toString() == "off");
     CHECK(seq->request()["rounds"].toInt() == 1);
     CHECK(seq->request()["steady"].toDouble() == 0);
-    checkBox(seq->left(), "Wait for steady air before each recording")->setChecked(true);
+    checkBox(seq->left(), "Wait for steady air to record")->setChecked(true);
     CHECK(seq->request()["steady"].toDouble() == 0.85);   // (the level set beside Record when steady)
-    checkBox(seq->left(), "Wait for steady air before each recording")->setChecked(false);
+    checkBox(seq->left(), "Wait for steady air to record")->setChecked(false);
     seq->setActive(true);   // (counts again, the camera running)
     CHECK(seq->estimate().startsWith("1 recording · about 0.0 GB of "));
     CHECK(seq->estimate().endsWith(" of recording"));
@@ -270,17 +270,17 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
     seq->setFilters("R:300,G:15s,B:300");
     rounds->setValue(3);
     every->setValue(90);
-    checkBox(seq->left(), "Find exposure and focus again every round")->setChecked(true);
+    checkBox(seq->left(), "Exposure and focus anew each round")->setChecked(true);
     w.close();
     MainWindow next;
     MainWindowProbe p2(next);
     auto* seq2 = p2.sequence;
     CHECK(named<QSpinBox>(seq2->left(), "Rounds")->value() == 3);
     CHECK(named<QSpinBox>(seq2->left(), "A round every")->value() == 90);
-    CHECK_FALSE(checkBox(seq2->left(), "Set the exposure, to a peak of")->isChecked());
-    CHECK_FALSE(checkBox(seq2->left(), "Focus: a sweep around where the focuser is")->isChecked());
+    CHECK_FALSE(checkBox(seq2->left(), "Exposure to a peak of")->isChecked());
+    CHECK_FALSE(checkBox(seq2->left(), "Focus with a sweep")->isChecked());
     CHECK(named<QComboBox>(seq2->left(), "Centre the target by")->currentData().toString() == "off");
-    CHECK(checkBox(seq2->left(), "Find exposure and focus again every round")->isChecked());
+    CHECK(checkBox(seq2->left(), "Exposure and focus anew each round")->isChecked());
     REQUIRE(filters(seq2).size() == 3);
     CHECK(amounts(seq2)[1]->value() == 15);
     CHECK(seq2->filters() == "-:300,-:15s,-:300");   // (no wheel yet)

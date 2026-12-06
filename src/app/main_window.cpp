@@ -22,6 +22,9 @@
 #include "app/seeing.hpp"
 #include "app/sequence_panel.hpp"
 #include "app/session_page.hpp"
+#include "app/sky_page.hpp"
+#include "app/guiding_pane.hpp"
+#include "analysis/events.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 #include "app/tips_window.hpp"
@@ -535,11 +538,17 @@ void MainWindow::buildRail() {
     rail_->addGroup("Plan");
     rail_->addPane("tonight", "Tonight", page(tonightPage_), false);
     rail_->entry("tonight")->setToolTip("What is up tonight from your site, when each target is best, and how long a recording may be");
+    skyPage_ = new SkyPage;
+    rail_->addPane("sky", "Sky", page(skyPage_, false), false);   // (the chart has the page)
+    rail_->entry("sky")->setToolTip("The whole sky over your site: find a target, see where the mount points, send it somewhere");
     rail_->addGroup("Equipment");
     rail_->addPane("cameras", "Cameras", page(camerasPage_, false));   // (it scrolls by itself)
     rail_->addPane("wheel", "Filter wheel", page(wheelPane_));
     rail_->addPane("focuser", "Focuser", page(focuserPane_));
     rail_->addPane("mount", "Mount", page(mountPane_, false));   // (its settings and its log scroll, each in its column)
+    guidingPane_ = new GuidingPane;
+    rail_->addPane("guiding", "Guiding", page(guidingPane_));
+    rail_->entry("guiding")->setToolTip("PHD2, the guiding program: watched and steered from here (in PHD2: Tools > Enable Server)");
     rail_->addGroup("Set up");
     tab(Collimate, "Collimate", "Line up the telescope's mirrors on a defocused star");
     tab(Adc, "ADC", "Atmospheric dispersion corrector: line up the planet's red and blue images");
@@ -611,6 +620,27 @@ void MainWindow::buildRail() {
         message(QString("The target is %1").arg(body));
     });
     connect(tonightPage_, &TonightPage::goToRequested, this, &MainWindow::goToBody);
+    tonightPage_->setExtra([this](const analysis::BodyPlan& b, const analysis::NightPlan& n) { return tonightExtra(b, n); });
+    // the Sky page: the same, and a star by its place
+    connect(skyPage_, &SkyPage::siteRequested, this, [this] { showPane("options"); });
+    connect(skyPage_, &SkyPage::targetRequested, this, [this](const QString& body) {
+        target_->setCurrentText(body);
+        message(QString("The target is %1").arg(body));
+    });
+    connect(skyPage_, &SkyPage::goToRequested, this, [this](const QString& name, double ra, double dec) {
+        if (analysis::bodyFromName(name.toStdString())) return goToBody(name);   // (a body keeps its tracking rate, and is followed)
+        automation_->goTo({{"ra", ra}, {"dec", dec}}, [this, name](const QJsonObject& r) {
+            message(r["ok"].toBool() ? QString("The mount is at %1").arg(name) : "Go to: " + r["error"].toString());
+        });
+    });
+    connect(skyPage_, &SkyPage::syncRequested, this, [this](const QString& name, double ra, double dec) {
+        syncOn(name, analysis::bodyFromName(name.toStdString()) ? std::nullopt : std::optional<std::pair<double, double>>({ra, dec}));
+    });
+    connect(mount_, &devices::Mount::coordsChanged, skyPage_, [this](double ra, double dec) { skyPage_->setMountPointing(ra, dec); });
+    connect(target_, &QComboBox::currentTextChanged, skyPage_, [this](const QString& t) { skyPage_->setTarget(t); });
+    // the Guiding page: its dot, and what PHD2 says to the footer
+    connect(guidingPane_, &GuidingPane::connectedChanged, this, &MainWindow::updateRail);
+    connect(guidingPane_, &GuidingPane::message, this, &MainWindow::message);
     connect(mount_, &devices::Mount::readyChanged, this, &MainWindow::updatePlanning);
     connect(focus_, &FocusController::focuserChanged, this, &MainWindow::updateRail);
     connect(mount_, &devices::Mount::readyChanged, this, &MainWindow::updateRail);
@@ -770,6 +800,7 @@ void MainWindow::updateRail() {
     rail_->setConnected("wheel", wheel_->ready());
     rail_->setConnected("focuser", focus_->focuser().ready());
     rail_->setConnected("mount", mount_->ready());
+    if (guidingPane_) rail_->setConnected("guiding", guidingPane_->connected());
 }
 
 void MainWindow::updateColumns() {
@@ -1274,16 +1305,7 @@ QWidget* MainWindow::buildCaptureRight() {
     v->addWidget(mountSection_);
     // where to: the window knows the sky (app/sky.hpp) and asks before what can't be taken back
     connect(mountSection_, &MountSection::goToRequested, this, &MainWindow::goToBody);
-    connect(mountSection_, &MountSection::syncRequested, this, [this](const QString& body) {
-        if (!unattended_ && QMessageBox::question(this, "SlopCap",
-                                                  QString("Tell the mount that it points at %1 now?\n\nWith %1 centred in the camera: the mount's gotos "
-                                                          "land on what it is told here.")
-                                                      .arg(body)) != QMessageBox::Yes)
-            return;
-        automation_->sync({{"arg", body}}, [this](const QJsonObject& r) {
-            message(r["ok"].toBool() ? QString("The mount was told that it points at %1").arg(r["body"].toString()) : "Sync: " + r["error"].toString());
-        });
-    });
+    connect(mountSection_, &MountSection::syncRequested, this, [this](const QString& body) { syncOn(body); });
     connect(mountSection_, &MountSection::followRequested, this, [this](const QString& body) {
         QJsonObject request{{"arg", "target"}};
         if (!body.isEmpty()) request["body"] = body;
@@ -1956,6 +1978,63 @@ void MainWindow::followProfile() {
     if (put) message(QString("%1%2: the settings it was last used with").arg(target.isEmpty() ? QString("No target") : target, filter.isEmpty() ? QString() : " · " + filter));
 }
 
+void MainWindow::syncOn(const QString& name, std::optional<std::pair<double, double>> raDec) {
+    if (!unattended_ && QMessageBox::question(this, "SlopCap",
+                                              QString("Tell the mount that it points at %1 now?\n\nWith %1 centred in the camera: the mount's gotos "
+                                                      "land on what it is told here.")
+                                                  .arg(name)) != QMessageBox::Yes)
+        return;
+    QJsonObject request{{"arg", name}};
+    if (raDec) request["ra"] = raDec->first, request["dec"] = raDec->second;
+    automation_->sync(request, [this](const QJsonObject& r) {
+        message(r["ok"].toBool() ? QString("The mount was told that it points at %1").arg(r["body"].toString()) : "Sync: " + r["error"].toString());
+    });
+}
+
+QStringList MainWindow::tonightExtra(const analysis::BodyPlan& b, const analysis::NightPlan& night) const {
+    QStringList out;
+    if (b.body == analysis::Body::Jupiter) {
+        // what happens while it stands at least 15 degrees up
+        double from = 0, to = 0;
+        for (const auto& pt : b.curve)
+            if (pt.altitudeDeg >= 15) {
+                if (from == 0) from = pt.jdUtc;
+                to = pt.jdUtc;
+            }
+        if (from == 0 || to <= from) return out;
+        analysis::JupiterEventOptions o;
+        o.eclipses = o.occultations = false;   // (the ones to plan a recording round: on the disc)
+        o.redSpotWindowDeg = 0;
+        QStringList said;
+        for (const auto& e : analysis::jupiterEvents(from, to, o)) {
+            QString text = QString::fromStdString(e.text);
+            if (e.kind == analysis::SkyEventKind::RedSpotTransit) text = "the Red Spot crosses the middle";
+            else text[0] = text[0].toLower();
+            said << QString("%1 %2").arg(tonightPage_->timeText(e.jdUtc), text);
+        }
+        if (!said.isEmpty()) {
+            const analysis::RedSpot spot;
+            out << QString("While it is up: %1.").arg(said.join(", "));
+            out << QString("(The Red Spot taken at %1° in System II on %2: check a current value before relying on its times.)")
+                       .arg(std::lround(spot.longitudeAt(b.highestJd)))
+                       .arg(QDateTime::fromMSecsSinceEpoch(std::llround((spot.epochJd - 2440587.5) * 86400000.0), QTimeZone::UTC).toString("d MMM yyyy"));
+        }
+    }
+    if (b.body == analysis::Body::Moon && b.atHighest.colongitudeDeg) {
+        analysis::TerminatorOptions o;
+        o.limit = 6;
+        o.librationLongitudeDeg = b.atHighest.librationLongitudeDeg;
+        o.librationLatitudeDeg = b.atHighest.librationLatitudeDeg;
+        const auto features = analysis::featuresNearTerminator(*b.atHighest.colongitudeDeg, o);
+        QStringList names;
+        for (const auto& f : features) names << QString::fromUtf8(f.feature->name);
+        if (!names.isEmpty())
+            out << QString("On the %1 terminator: %2.").arg(features.front().terminator == analysis::Terminator::Morning ? "morning" : "evening", names.join(", "));
+    }
+    (void)night;
+    return out;
+}
+
 void MainWindow::updatePlanning() {
     if (!tonightPage_) return;
     std::optional<analysis::Site> site;
@@ -1965,6 +2044,8 @@ void MainWindow::updatePlanning() {
         if (const int at = siteAt(settings_.sites, *settings_.latitude, *settings_.longitude); at >= 0) name = settings_.sites[at].name;
     }
     tonightPage_->setSite(site, name);
+    skyPage_->setSite(settings_.latitude, settings_.longitude);
+    skyPage_->setMountReady(mount_->ready());
     TonightPage::Optics optics{settings_.focalLengthMm, settings_.focalRatio, 0, 1};
     if (cam_) optics.pixelUm = cam_->info().pixelUm, optics.binning = std::max(1, cam_->roi().bin);
     tonightPage_->setOptics(optics);

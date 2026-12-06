@@ -54,7 +54,7 @@ const char* const kUsage =
     "  goto NAME | goto ra=HOURS dec=DEGREES\n"
     "                                the mount to a body (Moon, Jupiter, ...) or a place of date; answered when it\n"
     "                                is there. Refused below the horizon (with the site in Options)\n"
-    "  sync NAME                     the mount points at this body now (it was just centred)\n"
+    "  sync NAME | sync ra=H dec=D   the mount points at this body (or place, of date) now (it was just centred)\n"
     "  track on|off|sidereal|lunar|solar|target [body=NAME]\n"
     "                                tracking; target: the body's own motion followed, where the mount can\n"
     "  gate [level=0.85] [wait=600] [frames=N|seconds=S]   a recording started when the air is steady: the live\n"

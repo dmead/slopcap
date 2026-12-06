@@ -84,7 +84,8 @@ public:
     /// sun=yes says a solar filter is on. Answered when the slew has ended; the tracking rate is then the body's kind
     /// where the mount has it (lunar for the Moon, solar for the Sun, sidereal for the rest).
     void goTo(const QJsonObject& request, const Done& done);
-    /// request: arg, a body's name: "the mount points at it now" (it was just centred in the camera).
+    /// request: arg, a body's name: "the mount points at it now" (it was just centred in the camera); or ra= (hours)
+    /// and dec= (degrees) of date, with arg as the name to say (a star).
     void sync(const QJsonObject& request, const Done& done);
     /// request: arg "on" or "off", one of the mount's rates ("sidereal", "lunar", "solar", "king"), or "target": the own
     /// motion against the stars of body= (else the body last gone to or synced on) followed with the mount's rate
