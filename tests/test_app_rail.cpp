@@ -18,6 +18,7 @@
 #endif
 #include "preview/preview_widget.hpp"
 
+#include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -37,6 +38,8 @@
 #include <QTest>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <map>
 
 using namespace slopcap;
 using namespace slopcap::app;
@@ -88,6 +91,27 @@ QWidget* header(MainWindow& w) {
         if (f->property("role").toString() == "header") return f;
     return nullptr;
 }
+
+/// How the rail's entries looked when last painted, and that as it stood when a page was shown: the rail is to show
+/// the choice before the page it opens is laid out and drawn (a page that takes a moment would otherwise leave the
+/// old entry lit beside the new one meanwhile).
+class PaintWatch : public QObject {
+public:
+    PaintWatch(const QList<QAbstractButton*>& entries, QWidget* page) {
+        for (auto* b : entries) b->installEventFilter(this);
+        page->installEventFilter(this);
+    }
+    std::map<QAbstractButton*, bool> painted;   ///< each entry: lit when it was last painted
+    std::optional<std::map<QAbstractButton*, bool>> atShow;   ///< `painted` when the page was first shown
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override {
+        auto* b = qobject_cast<QAbstractButton*>(o);
+        if (b && e->type() == QEvent::Paint) painted[b] = b->isChecked();
+        if (!b && e->type() == QEvent::Show && !atShow) atShow = painted;
+        return false;
+    }
+};
 
 bool pickable(CameraArea* area, int line) { return static_cast<bool>(area->box()->model()->flags(area->box()->model()->index(line, 0)) & Qt::ItemIsEnabled); }
 
@@ -277,6 +301,30 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
     CHECK(rail->open().isEmpty());
     CHECK(p.mode == MainWindow::Capture);
     CHECK(p.preview->isVisible());
+
+    // the rail is painted with the choice before the page is shown: one entry lit, never two while a page is built
+    {
+        QList<QAbstractButton*> entries = p.modes->buttons();
+        for (const QString& key : rail->keys()) entries << rail->entry(key);
+        auto* capture = p.modes->button(MainWindow::Capture);
+        pump(100);
+        PaintWatch toPage(entries, p.framingPage);
+        rail->entry("framing")->click();
+        REQUIRE(toPage.atShow);
+        CHECK(toPage.atShow->count(rail->entry("framing")));
+        CHECK(toPage.atShow->count(capture));
+        CHECK(toPage.atShow->at(rail->entry("framing")) == true);
+        CHECK(toPage.atShow->at(capture) == false);
+        pump(100);
+        PaintWatch toTab(entries, p.left);
+        capture->click();
+        REQUIRE(toTab.atShow);
+        CHECK(toTab.atShow->count(rail->entry("framing")));
+        CHECK(toTab.atShow->count(capture));
+        CHECK(toTab.atShow->at(rail->entry("framing")) == false);
+        CHECK(toTab.atShow->at(capture) == true);
+        CHECK(rail->open().isEmpty());
+    }
 
     // full view: the picture has the screen, without the rail or a pane; back, they are as they were
     w.showPane("options");

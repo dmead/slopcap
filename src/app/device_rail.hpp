@@ -45,6 +45,10 @@ public:
     bool connected(const QString& key) const;
 
 signals:
+    /// A pane is about to open (or, empty, the one open to close): its entry is lit already, the pane not yet shown. The
+    /// window lights its other entries to match here, and the rail is painted at once after it: a page that takes a
+    /// moment to build doesn't leave two entries lit meanwhile.
+    void aboutToOpen(const QString& key);
     void openChanged(const QString& key);
 
 private:

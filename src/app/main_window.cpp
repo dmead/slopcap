@@ -587,8 +587,19 @@ void MainWindow::buildRail() {
     rail_->entry("options")->setToolTip("The optics and the site");
     // (a tab picked while one of the rail's pages shows: back to the tabs, at that one)
     connect(modes_, &QButtonGroup::idClicked, this, [this](int id) {
+        // the rail shows the choice at once (the clicked tab is lit already, a page's entry goes out), before the tab's
+        // columns are laid out and drawn
+        for (const QString& key : rail_->keys()) rail_->entry(key)->setChecked(false);
+        rail_->repaint();
         showPane({});
         setMode(static_cast<Mode>(id));
+    });
+    // a page about to open: no tab lit beside its entry, painted at once with it
+    connect(rail_, &DeviceRail::aboutToOpen, this, [this](const QString& key) {
+        if (key.isEmpty()) return;
+        modes_->setExclusive(false);
+        for (auto* b : modes_->buttons()) b->setChecked(false);
+        modes_->setExclusive(true);
     });
 
     connect(rail_, &DeviceRail::openChanged, this, [this](const QString& key) {

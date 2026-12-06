@@ -26,6 +26,7 @@
 #include <QUrl>
 #include <QWidget>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -142,6 +143,9 @@ private:
     FramingView* view_ = nullptr;
     QTimer* timer_ = nullptr;
     int ticks_ = 0;
+    int draws_ = 0;                     ///< draw() so far (loadPicture draws once)
+    std::optional<std::array<double, 3>> sunDisc_;   ///< the Sun's picture's disc: its middle and radius
+    QString pictureKey_, pictureSource_, pictureCredit_;   ///< what the Moon's or the Sun's picture was drawn for
     bool adopted_ = false;   ///< the window's target has been taken
 };
 

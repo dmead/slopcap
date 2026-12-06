@@ -233,6 +233,8 @@ TEST_CASE("framing: the Sun today, turned to its pole; the sky around a planet; 
     auto& page = t.page;
     page.show();
     REQUIRE(QTest::qWaitForWindowExposed(&page));
+    // (the window's target first, once the page is up: the Moon's map fetched and kept, for doing without below)
+    REQUIRE(waitFor([&] { return page.source().startsWith("The Moon tonight"); }, 5000));
 
     // ---- the Sun: the spot half a radius toward solar east and north is drawn where the Sun's pole angle puts it
     REQUIRE(page.chooseTarget("Sun"));

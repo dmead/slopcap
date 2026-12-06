@@ -340,7 +340,11 @@ void FramingPage::showEvent(QShowEvent* e) {
                 target_->setCurrentIndex(i);
             }
     }
-    refresh();
+    // the picture after the page is on the screen: drawing the Moon takes a moment, and the rail and the page should
+    // show at once (from the last picture, if there is one)
+    QTimer::singleShot(20, this, [this] {
+        if (isVisible()) refresh();
+    });
     timer_->start();
 }
 
@@ -400,22 +404,31 @@ void FramingPage::loadPicture(bool again) {
         view_->setPicture({}, {}, 1, "Pick a target");
         return;
     }
+    const int drawsBefore = draws_;
     if (a->name == "Moon") {
         view_->fit(a->diameter * 1.3);
         if (moonMap_.isNull() || again)
             get(kMoonMap, "moon-lroc-color-2k.jpg", -1, again, [this](const QImage& img, const QString& error) {
-                if (!img.isNull()) moonMap_ = img;
+                if (!img.isNull()) moonMap_ = img.convertToFormat(QImage::Format_RGB32);   // (once: it is read pixel by pixel)
                 sourceText_ = error;
                 draw();
             });
     } else if (a->name == "Sun") {
         view_->fit(a->diameter * 1.3);
-        get(kSunNow, "sun-hmi-1024.jpg", 3600, again, [this](const QImage& img, const QString& error) {
-            if (!img.isNull()) sunPicture_ = img;
-            sunFetched_ = QFileInfo(cacheDir_ + "/sun-hmi-1024.jpg").lastModified().toUTC();
-            sourceText_ = error;
-            draw();
-        });
+        // today's picture is kept for an hour: within it, the one in memory
+        const bool fresh = !sunPicture_.isNull() && sunFetched_.isValid() && sunFetched_.secsTo(QDateTime::currentDateTimeUtc()) < 3600;
+        if (!fresh || again)
+            get(kSunNow, "sun-hmi-1024.jpg", 3600, again, [this](const QImage& img, const QString& error) {
+                if (!img.isNull()) {
+                    sunPicture_ = img.convertToFormat(QImage::Format_RGB32);
+                    sunDisc_ = std::nullopt;
+                    double cx = 0, cy = 0, r = 0;
+                    if (findDisc(sunPicture_, cx, cy, r)) sunDisc_ = std::array<double, 3>{cx, cy, r};
+                }
+                sunFetched_ = QFileInfo(cacheDir_ + "/sun-hmi-1024.jpg").lastModified().toUTC();
+                sourceText_ = error;
+                draw();
+            });
     } else {
         // the sky around it: wide enough to find it by, and the frame several times over
         const auto field = ctx_.field ? ctx_.field(whole_->isChecked()) : std::nullopt;
@@ -437,10 +450,11 @@ void FramingPage::loadPicture(bool again) {
             });
         }
     }
-    draw();
+    if (draws_ == drawsBefore) draw();   // (once: a picture already at hand has been drawn by its callback)
 }
 
 void FramingPage::draw() {
+    ++draws_;
     const auto a = anchor();
     const auto site = ctx_.site ? ctx_.site() : std::nullopt;
     noSite_->setVisible(!site && target() == "Moon");
@@ -451,6 +465,22 @@ void FramingPage::draw() {
     std::vector<FramingView::Marker> markers;
     QString source, credit;
     const QString why = sourceText_.isEmpty() ? QString() : QString(" (%1)").arg(sourceText_);
+    // the Moon and the Sun are drawn again only when what they look like may have changed: another body, minute, site
+    // or picture (a page shown again within the minute shows what it drew)
+    const QString pictureKey = QString("%1|%2|%3|%4|%5|%6")
+                                   .arg(a->name)
+                                   .arg(static_cast<qint64>(std::floor(jd * 1440)))
+                                   .arg(site ? QString("%1,%2").arg(site->first).arg(site->second) : QString())
+                                   .arg(moonMap_.cacheKey())
+                                   .arg(sunPicture_.cacheKey())
+                                   .arg(sourceText_);
+    if ((a->name == "Moon" || a->name == "Sun") && pictureKey == pictureKey_) {
+        if (!busy_) source_->setText(pictureSource_);
+        credit_->setText(pictureCredit_);
+        view_->setMarkers({});
+        drawFrame();
+        return;
+    }
     if (a->name == "Moon" || a->name == "Sun") {
         const auto st = analysis::bodyState(*analysis::bodyFromName(a->name.toStdString()), jd, where);
         const double span = st.diameterArcsec * 1.3, per = span / kPicture;
@@ -459,7 +489,7 @@ void FramingPage::draw() {
         if (a->name == "Moon") {
             const analysis::MoonView m{st.diameterArcsec, st.poleAngleDeg, st.librationLongitudeDeg.value_or(0), st.librationLatitudeDeg.value_or(0),
                                        st.colongitudeDeg.value_or(90)};
-            const QImage map = moonMap_.isNull() ? QImage() : moonMap_.convertToFormat(QImage::Format_RGB32);
+            const QImage& map = moonMap_;
             for (int y = 0; y < kPicture; ++y) {
                 auto* row = reinterpret_cast<QRgb*>(img.scanLine(y));
                 for (int x = 0; x < kPicture; ++x) {
@@ -482,9 +512,9 @@ void FramingPage::draw() {
                                                  "librated and lit as it is now.");
             credit = moonMap_.isNull() ? QString() : QString("Moon map: NASA's Scientific Visualization Studio, CGI Moon Kit (LRO).");
         } else {
-            double cx = 0, cy = 0, r = 0;
-            const bool picture = findDisc(sunPicture_, cx, cy, r);
-            const QImage sun = picture ? sunPicture_.convertToFormat(QImage::Format_RGB32) : QImage();
+            const bool picture = !sunPicture_.isNull() && sunDisc_.has_value();
+            const double cx = picture ? (*sunDisc_)[0] : 0, cy = picture ? (*sunDisc_)[1] : 0, r = picture ? (*sunDisc_)[2] : 0;
+            const QImage& sun = sunPicture_;
             for (int y = 0; y < kPicture; ++y) {
                 auto* row = reinterpret_cast<QRgb*>(img.scanLine(y));
                 for (int x = 0; x < kPicture; ++x) {
@@ -509,7 +539,9 @@ void FramingPage::draw() {
             credit = picture ? QString("Sun: courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.") : QString();
         }
         view_->setPicture(img, {}, per);
+        pictureKey_ = pictureKey, pictureSource_ = source, pictureCredit_ = credit;
     } else {
+        pictureKey_.clear();
         // the sky: the survey's picture where there is one, else the catalogue's stars; the planets on it as they are now
         const double fov = skyFov_ > 0 ? skyFov_ : 1.0;
         const double half = fov * 3600 / 2 * 1.42;

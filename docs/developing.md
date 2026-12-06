@@ -109,6 +109,12 @@ solar north up, and the cut-out with north up and east to the left, as the page 
 fell on the Pleiades' stars. NASA's server would not complete a TLS handshake with Windows 10's own TLS (the Windows
 build's Qt uses it); Windows 11 can.
 
+**How long the rail's switches take:** `slopcap-app-tests "[.timing]"` clicks each entry and tab twice, with a
+camera running and a mount, and prints the time spent in the click and to the window painted after it. It doesn't
+pass or fail. In December 2026 (debug build) each switch took 1 to 60 ms except the Framing page's first time, whose
+Moon is drawn just after the page shows; the rail itself is painted with the new choice before any page is built,
+which `rail: the one menu…` checks.
+
 **Screenshots for the docs:** the README's Focus tab picture comes from a hidden test that sweeps INDI's focuser
 simulator with a test camera whose colours focus apart: `SLOPCAP_DOCS_DIR=DIR slopcap-app-tests "[docs]"` (under
 Xvfb in the build image) writes `DIR/focus.png` (the README's `docs/images/focus-sweep.png`), and

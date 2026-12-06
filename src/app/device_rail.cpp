@@ -105,6 +105,10 @@ void DeviceRail::setOpen(const QString& key) {
     if (!key.isEmpty() && !item) return;
     for (const auto& i : items_) i.button->setChecked(&i == item);
     const QString now = item ? item->key : QString();
+    if (now != open_) {
+        emit aboutToOpen(now);
+        repaint();   // (now, before the page is laid out and drawn)
+    }
     if (item) panes_->setCurrentWidget(item->pane);
     if (now == open_) return;
     open_ = now;
