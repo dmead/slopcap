@@ -355,7 +355,8 @@ if(SLOPCAP_BUILD_GUI)
     add_executable(slopcap-mountprobe tools/mountprobe/main.cpp)
     target_link_libraries(slopcap-mountprobe PRIVATE slopcap_mounts slopcap_warnings)
     # Devices (focuser and mount over INDI, the mount also through slopcap_mounts). Qt Core + Network only.
-    add_library(slopcap_devices STATIC src/devices/indi_client.cpp src/devices/focuser.cpp src/devices/serial_focusers.cpp src/devices/mount.cpp src/devices/filter_wheel.cpp)
+    add_library(slopcap_devices STATIC src/devices/indi_client.cpp src/devices/focuser.cpp src/devices/serial_focusers.cpp src/devices/mount.cpp src/devices/filter_wheel.cpp
+      src/devices/phd2.cpp)
     set_target_properties(slopcap_devices PROPERTIES AUTOMOC ON)
     target_include_directories(slopcap_devices PUBLIC src)
     target_link_libraries(slopcap_devices PUBLIC slopcap_mounts Qt6::Core Qt6::Network PRIVATE slopcap_warnings)
@@ -378,7 +379,8 @@ if(SLOPCAP_BUILD_GUI)
       src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
       src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_box.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
-      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp src/app/site.cpp src/app/tonight_page.cpp src/app/session_page.cpp src/app/sequence_panel.cpp src/app/seeing.cpp)
+      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp src/app/site.cpp src/app/tonight_page.cpp src/app/session_page.cpp src/app/sequence_panel.cpp src/app/seeing.cpp
+      src/app/guiding_pane.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)
     target_link_libraries(slopcap_app PUBLIC slopcap_gui slopcap_net PRIVATE slopcap_warnings)
     # qt_add_executable: with a static Qt it also links the platform plugin (qwindows) into the exe
@@ -517,9 +519,11 @@ if(SLOPCAP_BUILD_TESTS)
       add_executable(slopcap-gl-tests tests/test_gl_render.cpp)
       target_link_libraries(slopcap-gl-tests PRIVATE slopcap_gui slopcap_warnings Catch2::Catch2)
       add_test(NAME gl-render COMMAND slopcap-gl-tests)
-      add_executable(slopcap-qt-tests tests/test_indi.cpp)
+      # (with the link to PHD2 against a fake PHD2: tests/fakes/fake_phd2.*)
+      add_executable(slopcap-qt-tests tests/test_indi.cpp tests/test_phd2.cpp tests/fakes/fake_phd2.cpp)
       target_link_libraries(slopcap-qt-tests PRIVATE slopcap_devices slopcap_warnings Catch2::Catch2)
-      slopcap_add_shards(indi-devices slopcap-qt-tests 5)   # one test case each: the mount's takes 50 s on its own
+      target_include_directories(slopcap-qt-tests PRIVATE tests)
+      slopcap_add_shards(indi-devices slopcap-qt-tests 13)   # one test case each: the mount's takes 50 s on its own
       # The built-in mount drivers against fakes that speak each protocol (tests/fakes/fake_mounts.*) over memory,
       # a pseudo-terminal, TCP and UDP, and the Mount they sit behind.
       add_executable(slopcap-mount-tests tests/test_mounts.cpp tests/fakes/fake_mounts.cpp)
@@ -537,7 +541,8 @@ if(SLOPCAP_BUILD_TESTS)
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_control.cpp tests/test_app_automation.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
           tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/test_app_focuser.cpp tests/fakes/fake_mounts.cpp tests/fakes/fake_focusers.cpp
           tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
-          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp tests/test_app_site.cpp tests/test_app_tonight.cpp tests/test_app_session.cpp tests/test_app_sequence.cpp tests/test_app_profiles.cpp tests/test_app_seeing.cpp)
+          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp tests/test_app_site.cpp tests/test_app_tonight.cpp tests/test_app_session.cpp tests/test_app_sequence.cpp tests/test_app_profiles.cpp tests/test_app_seeing.cpp
+          tests/test_app_guiding.cpp tests/fakes/fake_phd2.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)
