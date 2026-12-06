@@ -159,6 +159,7 @@ TEST_CASE("tonight: the night ahead from the site: tiles, a row per body, anothe
             if (up.isEmpty()) up = name;
         }
         if (below) {
+            CAPTURE(name.toStdString(), go->toolTip().toStdString());
             CHECK_FALSE(go->isEnabled());
             CHECK(go->toolTip().contains("below the horizon now"));
         }

@@ -309,7 +309,7 @@ TEST_CASE("panels: the same mount panel for every mount, and what only some have
     };
     // the core: where it points, the pad, its speeds and pulses (its settings and log: the rail's Mount pane)
     auto core = [&](MountSection& ms) {
-        CHECK(labelWith(&ms, "RA ") != nullptr);
+        CHECK(labelWith(&ms, "RA") != nullptr);
         for (const char* b : {"N", "E", "W", "S", "Stop"}) {
             CAPTURE(b);
             CHECK(shown(button(&ms, b), &ms));
@@ -339,7 +339,7 @@ TEST_CASE("panels: the same mount panel for every mount, and what only some have
             return std::make_unique<mounts::Lx200Driver>(fakeLink(fakeLx200(sim, mounts::Lx200Dialect::MeadeClassic), std::make_shared<LinkState>()),
                                                          mounts::Lx200Dialect::MeadeClassic);
         });
-        CHECK(waitFor([&] { return labelWith(&ms, "RA ") != nullptr && mount.slewRates().size() == 4; }, 3000));
+        CHECK(waitFor([&] { return labelWith(&ms, "RA") != nullptr && mount.slewRates().size() == 4; }, 3000));
         core(ms);
         for (const char* b : {"Park", "Unpark", "Start tracking"}) CHECK_FALSE(shown(button(&ms, b), &ms));
         CHECK(trackRates(ms).isEmpty());

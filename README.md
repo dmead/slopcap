@@ -22,10 +22,10 @@ and filter wheel.</sub>
 
 ## Live stack
 
-The Binocular tab centres each frame on the planet, undoes the seeing's shifts, averages the last 5, 10 or 20 seconds
+The Live stack tab centres each frame on the planet, undoes the seeing's shifts, averages the last 5, 10 or 20 seconds
 and sharpens. With one camera, that is all it does.
 
-![The Binocular tab's picture over 18 seconds: blurred at first, then sharp as the stack fills and the second camera is lined up](docs/images/binocular-stack.gif)
+![The Live stack tab's picture over 18 seconds: blurred at first, then sharp as the stack fills and the second camera is lined up](docs/images/binocular-stack.gif)
 
 <sub>Simulated data: a synthetic Jupiter through simulated seeing, as two recordings replayed as cameras.</sub>
 

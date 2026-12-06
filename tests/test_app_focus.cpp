@@ -113,7 +113,7 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
         b->click();
         pump(250);
     }
-    CHECK(labelWith(ms, "RA "));
+    CHECK(labelWith(ms, "RA"));
 
     // Focus mode: a sweep around the focuser
     p.modes->button(MainWindow::Focus)->click();

@@ -485,8 +485,11 @@ void MainWindow::applySettings(const Settings& s) {
                       << "· folder" << outDir_;
     std::optional<mounts::Site> site;
     if (s.latitude && s.longitude) site = mounts::Site{*s.latitude, *s.longitude};
-    mount_->setSpec(s.mountSpec, site);   // (closes a built-in mount whose spec or site changed)
-    if (connectMount) mount_->openBuiltIn();
+    // (closes a built-in mount whose spec or site changed: one that was connected is connected again, with the new
+    // site, so that switching between saved sites doesn't leave the mount let go of)
+    const bool wasOpen = mount_->builtIn() && s.mountSpec == settings_.mountSpec;
+    mount_->setSpec(s.mountSpec, site);
+    if (connectMount || (wasOpen && !mount_->builtIn())) mount_->openBuiltIn();
     focus_->focuser().setBacklash(s.backlash);
     focus_->focuser().setApproachOutward(s.approachOutward);
     focus_->setOptics(s.focalRatio, s.micronsPerStep);

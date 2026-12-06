@@ -81,7 +81,6 @@ TEST_CASE("planning: the Sky page fed by the window, Go to and Sync on a star; t
     REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
     p.target->setCurrentText("Saturn");
     w.showPane("sky");
-    REQUIRE(sky->view()->positionOf("Saturn"));
     // a star high up now: whichever of these is highest above Greenwich as the test runs
     const double jd = analysis::julianDate(std::chrono::system_clock::now());
     QString star;

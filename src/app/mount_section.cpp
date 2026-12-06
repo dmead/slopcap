@@ -70,6 +70,7 @@ MountSection::MountSection(devices::Mount& mount, FocusController& fc, QWidget* 
     on->setContentsMargins(0, 0, 0, 0);
     on->setSpacing(4);
     coords_ = theme::label("—", "mono");
+    coords_->setWordWrap(true);
     state_ = theme::label("", "muted");
     state_->setWordWrap(true);
     on->addWidget(coords_);
@@ -336,7 +337,11 @@ void MountSection::refresh() {
         return;
     }
 
-    coords_->setText(mount_.hasCoords() ? QString("RA %1   Dec %2").arg(formatRa(mount_.ra()), formatDec(mount_.dec())) : QString("RA —   Dec —"));
+    // RA and Dec each held together, with room to go onto two lines between them: on one line they are wider than a
+    // narrow column, which then cut off the right of everything in it
+    auto keep = [](QString t) { return t.replace(' ', QChar(0x00A0)); };
+    coords_->setText(mount_.hasCoords() ? keep("RA " + formatRa(mount_.ra())) + "   " + keep("Dec " + formatDec(mount_.dec()))
+                                        : QString("RA —   Dec —"));
     const auto parked = mount_.parked();
     const auto tracking = mount_.tracking();
     QStringList state;

@@ -7,36 +7,137 @@ section 9).
 
 ## The screen
 
-![SlopCap's main window, replaying a recording of Jupiter](images/jupiter-capture.png)
+![SlopCap's main window on the Capture tab, replaying a recording of Saturn](images/capture.png)
 
-- **Top bar:** the mode tabs (**Capture**, **Focus**, **Collimate**, **ADC**, **Binocular**; *Align* and *Sequence* aren't finished yet), the
-  **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md), the
-  **camera pill** (which camera is connected; click it for the Cameras page).
-- **Far left: the rail.** One entry per kind of device, **Cameras**, **Filter wheel**, **Focuser** and **Mount**,
-  each with a dot that is green while it's connected (Cameras: the first camera), and **Options** at the foot. Click
-  one and its page takes the whole window to the right of the rail, with that device's connection and all of its
-  settings; click it again, or pick one of the tabs at the top, and the tab is back as it was. There are no settings
-  windows: what you change on a page counts at once (a typed field when you press Enter or leave it) and is
-  remembered.
+- **Top bar:** the **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md),
+  the **camera pill** (which camera is connected; click it for the Cameras page).
+- **Far left: the rail**, the one menu, in the order of a night:
+  - **Plan:** **Tonight**, what is up tonight and when each target is at its best, and **Sky**, a chart of the sky
+    ([Before you start](#before-you-start-the-site-and-tonight)).
+  - **Equipment:** **Cameras**, **Filter wheel**, **Focuser**, **Mount** and **Guiding** (PHD2), each with a dot
+    that is green while it's connected (Cameras: the first camera).
+  - **Set up:** the **Collimate**, **ADC** and **Focus** tabs (*Align* isn't finished yet).
+  - **Image:** the **Capture**, **Live stack** and **Sequence** tabs.
+  - **Review:** **Session**, what has been recorded.
+  - **Options** at the foot: the optics and the site.
+
+  A tab is one of the screens with the live view in the middle and a column either side. Everything else is a page:
+  click its entry and it takes the whole window to the right of the rail; click the entry again, or a tab, and the
+  tab is back as it was. There are no settings windows: what you change on a page counts at once (a typed field when
+  you press Enter or leave it) and is remembered.
 - **Left: the camera.** Gain and exposure, region of interest (ROI), 8 or 16 bit, readout mode, and the capture
   options with the big **Record** button at the bottom.
 - **Middle: the live view.** The toolbar above it sets the zoom (Fit, 100 %, 200 %), the stretch (Linear or Auto),
   how many frames a second it shows (30 fps unless you pick 15, 60 or the screen's rate; recordings keep every frame),
   colour (Debayer, Auto WB) and overlays (Target box, Reticle), and has **Full screen**. Under it: the histogram, live
   sharpness and dispersion numbers, and the frame size.
-- **Right: what the telescope is doing.** The target SlopCap thinks it sees, the focuser, the mount, and a raw
-  histogram (the camera's real numbers, per colour channel, before any stretch).
+- **Right: what the telescope is doing.** The target SlopCap thinks it sees, how steady the air is (Seeing), the
+  focuser, the mount, and a raw histogram (the camera's real numbers, per colour channel, before any stretch).
 - **Bottom bar:** frame rate at the camera, frames dropped (should stay at 0), recording speed and free disk space.
 
-When SlopCap starts, a small window says what the Collimate, ADC and Binocular tabs are for and gives their steps.
+When SlopCap starts, a small window says what the Collimate, ADC and Live stack tabs are for and gives their steps.
 Tick **Don't show again** in it and it stays away; **How this works** at the top of each of those tabs opens it
 again, at that tab's part.
+
+## Before you start: the site, and tonight
+
+### The site
+
+SlopCap works out what is up, and when, from the clock and where you are. Give it your site once, in **Options** in
+the rail: **Latitude** and **Longitude** (south and west are negative).
+
+You needn't know the numbers. **Open Google Maps** opens the map in your browser; right-click the spot you observe
+from and click the coordinates at the top of the menu, which copies them. Come back to SlopCap and they are offered
+under the button (*Copied: 40.7128° N, 74.0060° W*): **Use these** makes them the site. You can also paste or type
+them into **Coordinates or a map address** and press Enter, as decimal degrees (`40.7128, -74.0060`), with N S E W
+(`40.7128° N 74.0060° W`), in degrees, minutes and seconds (`40°42'46"N 74°00'22"W`), or as a map page's address
+from Google Maps, OpenStreetMap, Bing or Apple Maps. A short link (`maps.app.goo.gl/…`) says nothing by itself: open
+it in the browser and copy the address it turns into. SlopCap itself never asks a map or the network where you are.
+
+**Saved sites.** Type a name in **Site name** (*Garden*, *Dark-sky field*) and press **Save site**. **Saved site**
+then lists them, and picking one makes it the site at once; **Remove** forgets the one picked, **Show this site on
+the map** opens the map there to check it. A script names one with `--set Site=Garden` (or `Site=40.71,-74.01`).
+
+### Tonight (Tonight in the rail)
+
+**Tonight** lays out the night ahead from your site. At the top: sunset, the hours of full darkness, sunrise, the
+Moon's phase, and what the sky is doing now. Below, a row for the Moon and each planet, in the order they stand
+highest through the night:
+
+- what it will look like: its size, brightness, phase, and for Saturn how far the rings are open; and when it is
+  highest, and how high;
+- its height through the night as a curve over the twilight, with **the best stretch in green**: the time around its
+  highest point when it is seen through no more than a tenth more air than at best. For a planet that climbs to 60°
+  that is everything above 52°; for one that only reaches 30°, above 27°, since every degree counts down there.
+  The white line is now;
+- under it, in words: when that stretch is, when it rises or sets, **how long a recording may be** before the
+  planet's turning smears the detail (with the focal length and focal ratio in Options; the camera's pixel size too
+  once one is connected), and when the air spreads its colours enough to want the ADC even at its highest;
+- for **Jupiter**, the moons' shadows and the moons crossing the disc while it stands 15° up, and the times the
+  **Great Red Spot** crosses the middle. The Red Spot drifts: the row says the longitude it was taken at and when that
+  was measured, and the further from that date, the less its times can be trusted;
+- for **the Moon**, the craters and mountains on its terminator, where the low Sun shows them best.
+
+**Target** makes the body the Capture tab's target; **Go to** sends the mount there (with a mount connected and the
+body above the horizon now). **Night after** and **Night before** look at other nights. The page works the night out
+again every minute while it is open.
+
+### The sky (Sky in the rail)
+
+**Sky** in the rail opens a chart of the whole sky over your site: what is up, where the mount points, and a quick
+way to send it somewhere. It is drawn by SlopCap itself from what it carries, so it works at the telescope with no
+network. It needs the **Site** from Options (latitude and longitude; south and west are negative); without one the
+page says so, and **Set the site** takes you there.
+
+![The Sky page before dawn: Jupiter picked, Mars and the Moon beside it](images/sky-page.png)
+
+The chart is the sky as you see it lying on your back: the zenith in the middle, the horizon round the edge, **north
+up and east to the left**. Stars are sized by brightness and tinted by colour, with the brightest named; the
+constellations have their lines and names; the dashed line is the ecliptic, where the planets are. The Sun, the Moon
+(with tonight's phase, turned as it is in the sky) and the planets carry their names. The two faint circles are 30°
+and 60° above the horizon. A **green reticle** is where the mount points, an **amber ring** is the target of the
+Capture tab, and a **white ring** is what you picked.
+
+- **Wheel** zooms about the pointer (more stars and more names appear as you go in), **drag** moves the chart,
+  **double click** shows the whole sky again.
+- **Point** at something and the foot of the chart names it, with its magnitude, altitude and azimuth; over empty
+  sky it reads the altitude and azimuth under the pointer.
+- **Click** a planet, the Moon, the Sun or a star to pick it. A star must have a name or a designation (α Lyr, 61
+  Cyg) to be picked; the faintest have neither.
+
+The column on the right:
+
+- **Time.** The chart shows the sky now and keeps up with the clock. The slider runs through tonight, from sunset
+  to sunrise, to see when a planet clears the trees or how high it will be at midnight; **Now** goes back to the
+  clock. (Where the Sun doesn't set or rise, the slider is the next 24 hours.) The time is this computer's, with UTC
+  under it.
+- **Show** turns the constellation lines and names, the star names, the ecliptic and the altitude circles off and on.
+- **Picked** says what you clicked: its RA and Dec (of date, as the mount has them), its altitude and azimuth at the
+  chart's time, its magnitude, and for the Sun, the Moon and the planets when it next rises, crosses the meridian
+  (and how high) and sets.
+- **Go to** sends the mount there and **Sync** tells the mount that this is what it points at (centre it in the
+  camera first). Both need a connected mount and something that is above the horizon *now*: they always use where
+  it is at this moment, even while the chart shows another time, and a line under the buttons says so then.
+- **Set as target** makes a planet, the Moon or the Sun the Capture tab's target.
+
+A star is good for more than looking at: go to a bright one near the planet to focus or collimate on it, or to Sync
+the mount on before going to a planet that is hard to find in a small field.
+
+**How exact it is.** The planets and the Moon are where the ephemeris has them (arcseconds). The stars' places are
+the catalogue's for the year 2000 brought to tonight's coordinates, without the stars' own motion since then: for
+most that is a few arcseconds, for the fast ones more (Arcturus is an arcminute from where the chart has it, Sirius
+and Procyon half of one, Rigil Kentaurus over one and a half). A go-to lands that far off, which most mounts are
+anyway; for a Sync that has to be exact, use a planet or a star that isn't one of these. Altitudes are without
+refraction, which lifts things at the horizon by half a degree.
+
+The stars are from d3-celestial's data (from the Hipparcos catalogue, 8,876 of them to magnitude 6.5), their names
+the International Astronomical Union's; `licenses/` in each download has the details.
 
 ## 1. Connect the camera
 
 Click **Cameras** in the rail on the left (or the camera pill at the top right). The page has two areas, laid out
 alike: **Camera 1 · capture**, the camera everything below is about, and under it **Camera 2 · binocular
-(optional)**, a second camera for the Binocular tab (section 6).
+(optional)**, a second camera for the Live stack tab (section 6).
 
 In an area's top row, the box lists every camera that's plugged in, by maker (`asi:0 ASI585MC`, `qhy:0 QHY533M …`,
 `playerone:0 Uranus-C`, `touptek:0 …`, `mallincam:0 …`; a Sony or a Nikon DSLR on USB too: see the two sections
@@ -220,10 +321,20 @@ class and any Device Manager problem) and what to do about it.
   hold keeps the planet from leaving the frame. Declination is not turned round for a small error, since a mount's
   gears have slack. Without a mount that takes guide pulses, a frame that follows the target stops at the sensor's
   edge, and the line says so.
-- While something runs by itself (the exposure being set, centring, a sequence a script started), a strip under the
-  header says what, with a **Stop** that ends it (a hold stays on: its own button turns it off).
+- **Seeing**, under the Target panel, is how steady the air is as the camera sees it: the target's sharpness over the
+  last three minutes, as a share of the best second in that time. The sharpness doesn't change with exposure or gain,
+  so with the focus left alone what moves it is the air. **Record when steady** waits until it is up to the share
+  beside it (85 % unless you change it) and then records for the Capture tab's limit (section 8); pressed again while
+  it waits, it stops waiting. It starts watching afresh when the camera, the frame or the focus changes, and needs a
+  few seconds before it says anything.
+- While something runs by itself (the exposure being set, centring, waiting for steady air, a sequence), a strip
+  under the header says what, with a **Stop** that ends it (a hold stays on: its own button turns it off).
 - **8-bit or 16-bit:** 8-bit is faster and is fine for planets; 16-bit keeps the camera's full range (the Moon, the
   Sun, faint moons).
+- **Keep settings per target and filter**, at the foot of the camera's settings: when ticked, the gain, the exposure
+  and the camera's other settings are remembered for each target with each filter, and the frame's size for each
+  target. Picking Jupiter with the red filter (in the boxes at the top, by the wheel turning, or from a script) then
+  puts back what Jupiter in red was last used with. Not during a recording: the change waits until it has ended.
 - **Settings**, on the rail's Cameras page, has the rest: white balance, USB traffic, offset, and whatever else
   the camera offers.
 
@@ -341,9 +452,9 @@ air causes at the planet's altitude right now. With **Options → Optics → Foc
 arcseconds as well as pixels. Uncorrected, the measured dispersion should come close to that figure; well over it
 usually means the focal length in Options is wrong.
 
-## 6. A live stack, and two cameras on a binocular (Binocular tab)
+## 6. A live stack, and two cameras on a binocular (Live stack tab)
 
-A single frame of a planet is noisy, and the air has bent and blurred it. The **Binocular** tab adds the frames up as
+A single frame of a planet is noisy, and the air has bent and blurred it. The **Live stack** tab adds the frames up as
 they arrive, the way a stacking program does after the night: every frame is centred on the planet (so drift and
 shake are gone), its parts are moved back to where the air took them from, and the mean of the last few seconds is
 sharpened. The result is a steady, clean, detailed picture that follows the planet live, good for showing on a
@@ -358,7 +469,7 @@ the seeing blurs infrared light less, so the mono side has the finer detail and 
 1. Connect the first camera as usual (the rail's Cameras page, or `--camera`).
 2. On the same page, in **Camera 2 · binocular (optional)**, pick the second camera from the box (its last line,
    **Replay a recording…**, plays a `.ser` file over and over as the second camera) and press **Connect**, or start
-   SlopCap with `--camera2`. Its exposure, gain and other controls are in that area's Settings. The Binocular tab says how it is
+   SlopCap with `--camera2`. Its exposure, gain and other controls are in that area's Settings. The Live stack tab says how it is
    doing. It is only stacked, never recorded; **Record** still records the first camera.
 3. Wait a few seconds. Each camera's frames go into a stack of their own, since the two telescopes look through
    different air. SlopCap then finds how the two pictures lie against each other (their sizes, a rotation, a shift)
@@ -406,7 +517,7 @@ and why; when it can't decide, it says what's left ("Moon or Jupiter") and recor
 
 Two settings help it a lot, both in the rail's **Options**: **Optics → Focal length** (with the camera's pixel size
 this gives the image scale, so a planet's size in pixels means something) and **Site** (latitude and longitude, so it
-knows what's above the horizon). South and west are negative.
+knows what's above the horizon: [Before you start](#before-you-start-the-site-and-tonight) says how to find them).
 
 Pick the target yourself when you know better; the name can't change during a recording either way. **Filter** adds
 the filter to the file name (L, R, G, B, IR, CH4, UV): `2026-10-17-0315_4-L-Saturn.ser`.
@@ -444,7 +555,9 @@ first), **Unpark**, **Start tracking** and **Stop tracking**, and **Tracking rat
 to**: the mount slews there and tracks, at the lunar rate for the Moon where it has one. The strip under the header
 says where it is going, and its **Stop** halts the slew. How close it lands depends on the mount's own alignment and
 on its clock and site. When the body is in the camera and centred, **Sync** tells the mount that it points at it
-now (it asks first), and the next gotos land truer.
+now (it asks first), and the next gotos land truer. The Tonight and Sky pages have **Go to** too, and on the Sky
+page a bright star can be picked, gone to and synced on: handy for focusing, or to sync near a planet that is hard to
+find in a small field.
 
 **A body's own motion.** The planets and the Moon move against the stars, the Moon by half a degree an hour. On a
 mount that can track a little faster or slower than a rate (OnStepX), the tracking rate's list has **The body's own
@@ -503,8 +616,115 @@ SlopCap sent the mount and every reply and error). When something goes wrong, th
   and the park position. These change the mount itself, so nothing is written until you press **Apply changes**, and
   then only what you changed. The log, beside them, has every command SlopCap sent the mount and every reply and error.
 
+## 10. Sequences (Sequence tab)
+
+**Sequence** (under Image in the rail) records a set of filters by itself, and the set again as often as asked: the
+timed colour sets that WinJUPOS derotates, or one filter over and over for a time-lapse. Its left column is the plan,
+its right column how the run is going; the live view stays in the middle.
+
+- **Filters:** a row per recording: the filter (the connected wheel's; without a wheel the one row records with
+  whatever the Filter box at the top says), and how much, in **frames** or **seconds**. **Add a filter** adds a row
+  for the wheel's next filter; **One per slot** makes a row for each of the wheel's filters, with the first row's
+  amount; **×** takes a row out.
+- **Rounds:** how many **times through** the list, and **a round every** so many seconds from one round's start to
+  the next's (*back to back*: the next begins as the last ends). With four filters of 60 seconds and a round every
+  five minutes, each set of four is a minute's colour picture and there is one every five minutes.
+- **Before each recording:** the wheel turns, and then, as ticked: the target is centred (where the frame can move,
+  by moving the frame, with the mount, or not), the **exposure** set for a peak of so much of full scale, a **focus**
+  sweep run around where the focuser is (range, step, frames at each position), and the exposure checked again.
+  After the first round the exposure and focus found for each filter are put back rather than found again, which
+  takes a moment rather than a minute and keeps a round's timing; **Exposure and focus anew each round** finds them
+  every time. **Wait for steady air to record** waits, before each recording, for the seeing to come up to the level
+  set beside **Record when steady** on the Capture tab (five minutes at most).
+
+Under the plan, what it comes to: how many recordings, how much disk, how long. **Run the sequence** checks that the
+filters are on the wheel, that the focuser is there if it is to focus, and that the frames fit on the disk with 10 GB
+to spare, and then goes; the button is then **Stop the sequence**, and the strip under the header says where it is
+("round 2 of 4 · R (2 of 4) · focusing"). Each recording is listed on the right as it is saved, named after its
+filter. Stopped, the recording under way is kept. A sequence a script started (`slopcap ctl sequence`) shows here
+too, with the same Stop. The plan is remembered.
+
+## 11. Guiding with PHD2 (optional)
+
+SlopCap doesn't guide. If you already guide with [PHD2](https://openphdguiding.org) (a guide scope or an off-axis
+guider, PHD2's own camera, star and calibration), SlopCap can watch it and tell it what to do, so you needn't switch
+windows to see whether the star is still held or to start guiding again after a slew. **Guiding** in the rail is
+the page for it.
+
+**In PHD2, before the first time:**
+
+- **Tools → Enable Server** has to be ticked. PHD2 remembers it. This is the one thing SlopCap needs switched on;
+  without it SlopCap says *PHD2 isn't running on …, or its server is off*.
+- PHD2 has to be running with its equipment profile chosen, and its equipment connected (**Connect Equipment**, the
+  plug at the bottom left of PHD2's window). SlopCap doesn't connect PHD2's camera or mount: while they aren't
+  connected, the page says so and **Start guiding** stays grey.
+- For the page to show arcseconds, PHD2 has to know its own image scale: the guide scope's focal length and the
+  guide camera's pixel size, in the profile (PHD2's new-profile wizard asks for both). Without them SlopCap shows
+  pixels, as PHD2 itself then does.
+- PHD2 on another computer: that computer's firewall has to let PHD2's port (4400) in. Windows asks about it the
+  first time PHD2 opens its server; say yes for your own network.
+
+**Connecting.** The field at the top says where PHD2 is: `localhost:4400` for a PHD2 on the same computer, which is
+what it holds until you type something else. For another computer type its name or address (`nuc.lan`,
+`192.168.1.20`); the port after the colon is only needed when it isn't 4400. A second PHD2 running on the same
+computer has 4401, a third 4402. Press **Connect**. If it doesn't connect, the line under the field says why in
+plain words. **Connect at start** connects when SlopCap starts; PHD2 has to be running by then, as SlopCap tries
+once. A dot on the rail's Guiding entry shows the connection.
+
+SlopCap never reconnects by itself. If PHD2 is closed or the network drops, the page says so (*PHD2 on … closed the
+connection*), the buttons go grey, and **Connect** connects again when PHD2 is back. **Disconnect**, or closing
+SlopCap, leaves PHD2 doing whatever it was doing: guiding goes on.
+
+**What the page shows:**
+
+| | |
+|---|---|
+| **State** | what PHD2 is doing, in its own terms: Stopped, Star selected, Looping, Calibrating, Guiding, Star lost, Paused; with *settling* while it waits for the star to steady |
+| **PHD2 version**, **Profile** | which PHD2 and which of its equipment profiles |
+| **Equipment** | whether PHD2's camera and mount are connected |
+| **Lock position** | where on the guide camera PHD2 holds the star, in pixels |
+| **Star SNR** | the guide star's signal-to-noise ratio in the last frame |
+| **Pixel scale** | the guide camera's image scale as PHD2 works it out, or *Not known to PHD2* |
+| **RMS RA**, **RMS Dec**, **RMS total** | how much the star wandered over the graph's steps, in arcseconds with the pixels in brackets (pixels alone without a pixel scale) |
+
+**The buttons** are grey whenever they would do nothing:
+
+- **Start guiding**: PHD2 starts taking frames, picks a guide star, calibrates if it has no calibration for this
+  mount (a few minutes, the first time), guides, and waits until the star is steady. The line under the buttons
+  follows it and ends with *Settled: guiding is steady*, or with PHD2's reason why not.
+- **Stop**: PHD2 stops guiding and stops taking frames. It keeps its star, so Start guiding picks up again.
+- **Pause** and **Resume**: PHD2 goes on watching the star but sends the mount nothing, for a moment when its
+  corrections would do harm (the tube being touched, a cloud passing over the star).
+- **Dither**: PHD2 moves the place where it holds the star by a random few pixels and settles there. **Dither
+  by** is the most it moves (PHD2 multiplies it by its own dither scale); **Dither in RA only** keeps the move to
+  one axis. PHD2 refuses a dither while an earlier one is still settling, so the button is grey until then.
+
+The three settle numbers go with Start guiding and Dither: PHD2 calls guiding steady once the star has stayed
+within **Settle within** pixels of its place for **Settle for** seconds, and gives up after **Settle timeout**
+seconds. SlopCap keeps these, the dither's size, the address and Connect at start for the next time.
+
+**The graph** shows the last hundred guide steps: the star's distance from its place in RA (blue, solid) and in
+Dec (red, dashed), the newest step at the right, zero in the middle. The axis fits the steps (±0.5, ±1, ±2, ±4, …)
+and says its scale at the left, in arcseconds or pixels. The **RMS** in its corner and in the facts is counted the
+way PHD2's own graph counts its "RMS error": the scatter about the mean over those hundred steps, leaving out the
+steps taken while PHD2 was settling after a start or a dither. With PHD2's graph set to 100 points the two should
+agree.
+
+**What else the page tells you.** When PHD2 loses the guide star the page says so once, with PHD2's reason (*low
+SNR*, *low mass*: usually cloud, or the star has drifted off), and again when the star is back. Messages PHD2
+puts up in its own window (*PHD2 says: …*) are passed on, and so is PHD2's answer when it refuses something. The
+same lines go to SlopCap's status bar, so you see them from the Capture tab as well.
+
+The link is written from PHD2's published protocol and tested against a simulation of it; it has not yet been
+tried with a real PHD2.
+
 ## Afterwards
 
+- **Session** in the rail lists the recordings in the recording folder, newest first: when, target, filter, frames,
+  length, frame rate, dropped frames, size, exposure and gain, read from the `.txt` beside each. Dropped frames and a
+  recording that ended with an error show in red. Click one to see its notes in full. It shows tonight's (since
+  noon) unless you pick the last week's or everything; **Open the folder** opens it in the system's file manager.
+  Nothing on the page changes a file.
 - Stack the recordings as usual (AutoStakkert!, PSS…). The `.txt` files keep what you used.
 - `slopcap-diag --png OUT/ *.ser` stacks the best frames of each recording and reports how good the optics and the
   night were: colour dispersion, edge sharpness per colour and side, halo, jitter.
@@ -536,9 +756,9 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--sweep` | with `--focuser`: run a focus sweep once the focuser is ready (`--sweep-range STEPS`, `--sweep-step STEPS`, `--sweep-frames N`) |
 | `--mount SPEC` | drive the mount with SlopCap's own driver ([section 9](#9-the-mount-optional)) |
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
-| `--camera2 SPEC` | the Binocular tab's second camera (the same specs) |
-| `--tab capture` / `focus` / `collimate` / `adc` / `binocular` | open on this tab |
-| `--pane cameras` / `wheel` / `focuser` / `mount` / `options` | open this page of the rail |
+| `--camera2 SPEC` | the Live stack tab's second camera, on a binocular's other telescope (the same specs) |
+| `--tab capture` / `focus` / `collimate` / `adc` / `livestack` / `sequence` | open on this tab (`binocular` still opens the Live stack) |
+| `--pane tonight` / `sky` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `session` / `options` | open this page of the rail |
 | `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |
@@ -586,10 +806,11 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8) | `value`, `peak`, `clipped` |
 | `centre` · `centre by=mount` · `centre by=auto` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses (auto: the frame where it can move, else the mount) | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
 | `goto NAME` · `goto ra=HOURS dec=DEGREES` | sends the mount to a body (Moon, Mars, Jupiter, Saturn, Uranus, Neptune) or a place of date, and answers when it is there. Refused below the horizon (with the site set), and while parked | `to`, `ra`, `dec`, `altitude`, `seconds` |
-| `sync NAME` | tells the mount that it points at that body now | `body`, `ra`, `dec` |
+| `sync NAME` · `sync ra=HOURS dec=DEGREES` | tells the mount that it points at that body (or place, of date) now | `body`, `ra`, `dec` |
 | `track on` · `off` · `sidereal` · `lunar` · `solar` · `target [body=NAME]` | tracking on and off, the mount's rates, or a body's own motion followed (where the mount can); alone, says how it tracks | `tracking`, `rate`, `following` |
 | `hold on` · `hold off` · `hold` | keeps the target in the middle from now on (`by=auto`, `roi` or `mount`; `tolerance=` pixels; `period=` seconds between looks); alone, says how it is doing. Answered at once, or after the mount has centred the target once to learn its pulses | `holding`, `by`, `state`, `dx`, `dy`, `corrections` |
-| `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
+| `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames (`R:30s`: that many seconds); the list as many times as `rounds=` | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
+| `gate [level=0.85] [wait=600] [frames=N] [seconds=S]` | waits until the air is steady (the seeing up to that share of the last minutes' best) and then records that much, else for the Capture tab's limit | `seeing`: the share it began at, and `recording` |
 | `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved). A hold stays on | |
 | `limit SECONDS` · `limit 5000f` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit by time (0: none) or by frames, the names, the folder | |
 | `wait camera,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s) | |
@@ -597,7 +818,8 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `quit` | saves, stops a sweep and puts the focuser back, closes | |
 
 - `set` takes camera controls by their names on the Cameras page (`Gain`, `Exposure` in microseconds, ...) and
-  `Record`, `RecordFrames`, `Limit`, `Filter`, `Roi`, `Bits`, `Focus`, `Target`, `Slots`, `Out`. `--set
+  `Record`, `RecordFrames`, `Limit`, `Filter`, `Roi`, `Bits`, `Focus`, `Target`, `Slots`, `Out`, `Site` (a saved
+  site's name, or `LAT,LON`). `--set
   NAME=VALUE@SECONDS` takes the same names when SlopCap is started.
 - A recording asked for by its frame count ends at that count; the Capture tab's limit does not cut it short.
 - `measure`'s disc is the whole Moon's or planet's, from the circle of its limb: a crescent's centre is the Moon's
@@ -610,7 +832,10 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
   half the sidereal rate the picture moves about 7 arcseconds a second.
 - `sequence` takes `level=0.8` (`0`: leave the exposure), `sweep=150/15/30` (range, step, frames; `off`: no
   focusing), `centre=roi`, `mount` or `off` (unless said: the frame follows the disc when it is smaller than the
-  sensor) and `reserve=10` (GB). Before anything moves it checks the filters are on the wheel and that the frames fit
+  sensor), `reserve=10` (GB), `rounds=N` (times through the list), `every=SECONDS` (from one round's start to the
+  next's), `again=yes` (each round finds exposure and focus anew; else the first round's are put back) and
+  `steady=0.85` (each recording waits for steady air, as `gate` does; `steadyWait=300` seconds at most). A filter
+  `-` asks for none: the Filter box is left as it is. Before anything moves it checks the filters are on the wheel and that the frames fit
   on the disk with the reserve left. It carries on if the script that asked goes away; `slopcap ctl status` shows
   `running` (the filter, the step), and `slopcap ctl stop` ends it. If a step fails it stops there and says which
   (`at`).

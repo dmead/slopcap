@@ -237,8 +237,12 @@ TEST_CASE("site: Options: found on a map, saved under a name, switched between",
     CHECK(box->currentIndex() == 1);
     CHECK(box->currentText().startsWith("Dark field"));
 
-    // switching: picking a saved site makes it the site, at once
+    // switching: picking a saved site makes it the site, at once; a mount that is connected stays so (its driver is
+    // given the new site)
+    w.openMount("sim");
+    REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
     REQUIRE(pick(box, "Garden"));
+    CHECK(waitFor([&] { return p.mount->ready(); }, 5000));
     CHECK(*p.settings.latitude == Approx(40.7128));
     CHECK(*p.settings.longitude == Approx(-74.006));
     CHECK(name->text() == "Garden");
@@ -318,6 +322,7 @@ TEST_CASE("site: Options: found on a map, saved under a name, switched between",
     CHECK(box2->currentText().startsWith("dark field"));
     CHECK(named<QLineEdit>(p2.optionsPane, "Site name")->text() == "dark field");
     CHECK(opened.size() == 2);   // (nothing opened a browser by itself)
+    p.mount->close();
     CHECK(m.takeUnexpected().isEmpty());
     QGuiApplication::clipboard()->clear();
     clearSettings();
