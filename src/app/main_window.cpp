@@ -25,6 +25,8 @@
 #include "app/sequence_panel.hpp"
 #include "app/session_page.hpp"
 #include "app/sky_page.hpp"
+#include "app/framing_page.hpp"
+#include "app/sky_view.hpp"
 #include "app/guiding_pane.hpp"
 #include "analysis/events.hpp"
 #include "app/temperature_graph.hpp"
@@ -228,6 +230,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     header_ = buildHeader();
+    // the pages that follow the Target box (made with the rail, before the header was there)
+    connect(target_, &QComboBox::currentTextChanged, skyPage_, [this](const QString& t) { skyPage_->setTarget(t); });
+    connect(target_, &QComboBox::currentTextChanged, framingPage_, [this](const QString& t) { framingPage_->chooseTarget(t.trimmed()); });
     v->addWidget(header_);
     v->addWidget(buildAutomationBar());
 
@@ -550,6 +555,9 @@ void MainWindow::buildRail() {
     skyPage_ = new SkyPage;
     rail_->addPane("sky", "Sky", page(skyPage_, false), false);   // (the chart has the page)
     rail_->entry("sky")->setToolTip("The whole sky over your site: find a target, see where the mount points, send it somewhere");
+    framingPage_ = new FramingPage;
+    rail_->addPane("framing", "Framing", page(framingPage_, false), false);
+    rail_->entry("framing")->setToolTip("A real picture of the target with the camera's frame on it: place the target, then send the mount there");
     rail_->addGroup("Equipment");
     rail_->addPane("cameras", "Cameras", page(camerasPage_, false));   // (it scrolls by itself)
     rail_->addPane("wheel", "Filter wheel", page(wheelPane_));
@@ -647,7 +655,47 @@ void MainWindow::buildRail() {
         syncOn(name, analysis::bodyFromName(name.toStdString()) ? std::nullopt : std::optional<std::pair<double, double>>({ra, dec}));
     });
     connect(mount_, &devices::Mount::coordsChanged, skyPage_, [this](double ra, double dec) { skyPage_->setMountPointing(ra, dec); });
-    connect(target_, &QComboBox::currentTextChanged, skyPage_, [this](const QString& t) { skyPage_->setTarget(t); });
+    // the Framing page: what it asks of the window, and its Go to
+    {
+        FramingPage::Context c;
+        c.site = [this]() -> std::optional<std::pair<double, double>> {
+            if (settings_.latitude && settings_.longitude) return std::make_pair(*settings_.latitude, *settings_.longitude);
+            return std::nullopt;
+        };
+        c.field = [this](bool whole) -> std::optional<std::pair<double, double>> {
+            if (!cam_ || settings_.focalLengthMm <= 0 || cam_->info().pixelUm <= 0) return std::nullopt;
+            const Roi r = cam_->roi();
+            const double scale = 206.265 * cam_->info().pixelUm * std::max(1, r.bin) / settings_.focalLengthMm;
+            const double w = whole ? cam_->info().sensorWidth / std::max(1, r.bin) : r.width, h = whole ? cam_->info().sensorHeight / std::max(1, r.bin) : r.height;
+            return std::make_pair(w * scale, h * scale);
+        };
+        c.cameraAngle = [this] { return automation_->cameraAngle(); };
+        c.mountReady = [this] { return mount_->ready(); };
+        c.mountPointing = [this]() -> std::optional<std::pair<double, double>> {
+            if (!mount_->hasCoords()) return std::nullopt;
+            return std::make_pair(mount_->ra(), mount_->dec());
+        };
+        c.mosaicPlan = [this](const QString& body, bool turned) {
+            return automation_->mosaicPlan({{"body", body}, {"turned", turned ? "yes" : "no"}, {"overlap", QSettings().value("mosaic/overlap", 20).toInt() / 100.0}});
+        };
+        c.target = [this] { return target_->currentText(); };
+        framingPage_->setContext(c);
+    }
+    connect(framingPage_, &FramingPage::siteRequested, this, [this] { showPane("options"); });
+    connect(framingPage_, &FramingPage::goToRequested, this, [this](const QString& what, double ra, double dec, const QString& body) {
+        if (body == "Sun" && (unattended_ || QMessageBox::question(this, "SlopCap", "Go to the Sun?\n\nOnly with a solar filter over the whole aperture, and the "
+                                                                                       "finder covered or filtered too.") != QMessageBox::Yes))
+            return;
+        automation_->goTo({{"ra", ra}, {"dec", dec}}, [this, what, body](const QJsonObject& r) {
+            if (!r["ok"].toBool()) return message("Go to: " + r["error"].toString());
+            message(QString("The mount is at %1").arg(what));
+            // a goto by place tracks at the sidereal rate: the Moon's and the Sun's own where the mount has them
+            if (body == "Moon" || body == "Sun") automation_->track({{"arg", body == "Moon" ? "lunar" : "solar"}}, [](const QJsonObject&) {});
+        });
+    });
+    connect(skyPage_->view(), &SkyView::objectPicked, framingPage_, [this](const QString& name, SkyView::Kind, double ra, double dec) {
+        framingPage_->setSkyPick(name, ra, dec);
+    });
     // the Guiding page: its dot, and what PHD2 says to the footer
     connect(guidingPane_, &GuidingPane::connectedChanged, this, &MainWindow::updateRail);
     connect(guidingPane_, &GuidingPane::message, this, &MainWindow::message);

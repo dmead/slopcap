@@ -12,8 +12,8 @@ section 9).
 - **Top bar:** the **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md),
   the **camera pill** (which camera is connected; click it for the Cameras page).
 - **Far left: the rail**, the one menu, in the order of a night:
-  - **Plan:** **Tonight**, what is up tonight and when each target is at its best, and **Sky**, a chart of the sky
-    ([Before you start](#before-you-start-the-site-and-tonight)).
+  - **Plan:** **Tonight**, what is up tonight and when each target is at its best, **Sky**, a chart of the sky, and
+    **Framing**, a real picture of the target with the camera's frame on it ([Before you start](#before-you-start-the-site-and-tonight)).
   - **Equipment:** **Cameras**, **Filter wheel**, **Focuser**, **Mount** and **Guiding** (PHD2), each with a dot
     that is green while it's connected (Cameras: the first camera).
   - **Set up:** the **Collimate**, **ADC**, **Focus** and **Align** (polar alignment) tabs.
@@ -132,6 +132,37 @@ refraction, which lifts things at the horizon by half a degree.
 
 The stars are from d3-celestial's data (from the Hipparcos catalogue, 8,876 of them to magnitude 6.5), their names
 the International Astronomical Union's; `licenses/` in each download has the details.
+
+### Framing (Framing in the rail)
+
+**Framing** shows a real picture of the target with your camera's frame on it, at its true size and angle, so you can
+see what will be in the frame before the mount goes there: which craters, whether Jupiter's moons fit, how much of
+the Sun.
+
+- **The Moon** is drawn from NASA's colour map of its surface (the Lunar Reconnaissance Orbiter's camera, from NASA's
+  Scientific Visualization Studio), as it is tonight: turned to the angle of its pole, with its libration, and lit to
+  its phase. The night side is drawn dim rather than black, so you can frame what will be lit later.
+- **The Sun** is today's picture from NASA's Solar Dynamics Observatory, with today's sunspots, turned to the angle
+  of the Sun's pole and scaled to its size. It is fetched again after an hour, or with **Load again**.
+- **A planet**, or a star picked on the Sky page, is shown on a picture of the sky from the DSS2 survey (cut out by the
+  CDS's hips2fits service), with the planets drawn where they are now and Jupiter's four moons beside it. The survey's
+  plates are decades old, so the planets on them are not the planets you see: SlopCap draws them.
+
+The pictures come from the internet the first time and are kept on this computer (the Moon's map for good, the sky
+cut-outs for good, the Sun's for an hour). Nothing about you goes with a request: the maps are fixed addresses, and a
+sky cut-out is asked for by its place in the sky. Untick **Images from the internet** and the page draws what it has
+itself: the Moon and the Sun as discs, lit to their phase, and the sky from the star catalogue.
+
+**The frame** is the frame you are recording (or the **Whole sensor**), from the camera's pixel size and the focal
+length in Options. Its **Angle** is where the top of the picture points on the sky (0 north, 90 east): type it, or
+press **From the mount** once the mount has been pulsed east and north (Centre, Hold and Align learn which way the
+picture moves). **Drag the frame** to where you want the target to sit; drag elsewhere to move the picture, use the
+wheel to zoom, double-click to see it all again. The line under the buttons says where the frame is (*3.2′ west,
+1.5′ south of Moon's centre*). **On the target** puts it back in the middle, **Where the mount is** puts it where the
+mount points now (the green reticle), and **Go to the frame** sends the mount there: the target's place at that
+moment plus the frame's offset, so a frame on a crater stays on it while the Moon moves, and the mount then tracks at
+the lunar or solar rate where it has one. **Show the mosaic's tiles** draws the Mosaic tab's tiles on the Moon or the
+Sun. The page follows the Target box at the top.
 
 ## 1. Connect the camera
 
@@ -816,7 +847,7 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
 | `--camera2 SPEC` | the Live stack tab's second camera, on a binocular's other telescope (the same specs) |
 | `--tab capture` / `focus` / `collimate` / `adc` / `align` / `livestack` / `sequence` / `mosaic` | open on this tab (`binocular` still opens the Live stack) |
-| `--pane tonight` / `sky` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `session` / `options` | open this page of the rail |
+| `--pane tonight` / `sky` / `framing` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `session` / `options` | open this page of the rail |
 | `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |

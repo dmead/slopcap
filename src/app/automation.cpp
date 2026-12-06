@@ -7,6 +7,7 @@
 #include "app/sky.hpp"
 #include "analysis/align.hpp"
 #include "analysis/ephemeris.hpp"
+#include "analysis/framing.hpp"
 #include "analysis/mosaic.hpp"
 #include "analysis/sidecar.hpp"
 #include "devices/filter_wheel.hpp"
@@ -609,6 +610,11 @@ void Automation::sync(const QJsonObject& request, const Done& done) {
 }
 
 QString Automation::following() const { return followBody_; }
+
+std::optional<double> Automation::cameraAngle() const {
+    if (!calibration_.valid) return std::nullopt;
+    return analysis::cameraAngle(calibration_.east.x(), calibration_.east.y(), calibration_.north.x(), calibration_.north.y());
+}
 
 void Automation::followOff() {
     if (followBody_.isEmpty()) return;

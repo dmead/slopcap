@@ -95,6 +95,7 @@ class Seeing;
 class SeeingGraph;
 class SessionPage;
 class SkyPage;
+class FramingPage;
 class GuidingPane;
 class SweepPanel;
 class TonightPage;
@@ -375,6 +376,7 @@ private:
     CamerasPage* camerasPage_ = nullptr;
     TonightPage* tonightPage_ = nullptr;
     SkyPage* skyPage_ = nullptr;
+    FramingPage* framingPage_ = nullptr;
     GuidingPane* guidingPane_ = nullptr;
     SessionPage* sessionPage_ = nullptr;
     std::vector<std::string> camLines_;     ///< the cameras plugged in, as last looked for (camera/open_camera.hpp)

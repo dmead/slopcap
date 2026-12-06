@@ -34,6 +34,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 class QTimer;
 
@@ -112,6 +113,9 @@ public:
     /// offsets, sent again every half minute. None: how it is tracking.
     void track(const QJsonObject& request, const Done& done);
     QString following() const;       ///< the body whose own motion the mount follows ("" none)
+    /// The camera's angle on the sky (analysis::cameraAngle: where the picture's top points, from north through east),
+    /// from how the picture moved when the mount was pulsed; none until Centre, Hold or Align has learnt it.
+    std::optional<double> cameraAngle() const;
     bool holding() const;
     QJsonObject holdState() const;   ///< {} while off: else by, state, dx, dy, corrections
     QString describeHold() const;    ///< ... in words, for the window ("" while off)

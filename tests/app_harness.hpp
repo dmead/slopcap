@@ -12,6 +12,7 @@
 #include "app/mount_pane.hpp"
 #include "app/session_page.hpp"
 #include "app/sky_page.hpp"
+#include "app/framing_page.hpp"
 #include "app/guiding_pane.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/tonight_page.hpp"
@@ -213,6 +214,7 @@ struct MainWindowProbe {
     CamerasPage*& camerasPage{w.camerasPage_};
     TonightPage*& tonightPage{w.tonightPage_};
     SkyPage*& skyPage{w.skyPage_};
+    FramingPage*& framingPage{w.framingPage_};
     GuidingPane*& guidingPane{w.guidingPane_};
     SessionPage*& sessionPage{w.sessionPage_};
     QStackedWidget*& left{w.left_};
