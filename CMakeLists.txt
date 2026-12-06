@@ -377,7 +377,8 @@ if(SLOPCAP_BUILD_GUI)
       src/app/focus_views.cpp src/app/collimation_panel.cpp src/app/mount_section.cpp src/app/mount_pane.cpp
       src/app/filter_wheel_pane.cpp src/app/device_rail.cpp src/app/device_box.cpp src/app/device_panes.cpp src/app/cameras_page.cpp src/app/temperature_graph.cpp
       src/app/raw_histogram.cpp src/app/session_log.cpp src/app/full_view_bar.cpp src/app/adc_panel.cpp src/app/binocular_panel.cpp src/app/live_inset.cpp
-      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp)
+      src/app/tips_window.cpp src/app/arguments.cpp src/app/control_port.cpp src/app/automation.cpp src/app/sky.cpp
+      src/app/sky_view.cpp src/app/sky_page.cpp)
     set_target_properties(slopcap_app PROPERTIES AUTOMOC ON)
     target_link_libraries(slopcap_app PUBLIC slopcap_gui slopcap_net PRIVATE slopcap_warnings)
     # qt_add_executable: with a static Qt it also links the platform plugin (qwindows) into the exe
@@ -536,7 +537,7 @@ if(SLOPCAP_BUILD_TESTS)
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_control.cpp tests/test_app_automation.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
           tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/test_app_focuser.cpp tests/fakes/fake_mounts.cpp tests/fakes/fake_focusers.cpp
           tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
-          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp)
+          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp tests/test_app_sky.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)

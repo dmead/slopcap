@@ -78,7 +78,8 @@ They are:
 
 - **slopcap-tests:** the core: SER reading and writing (including damaged files), the capture pipeline and its drop
   counting, the simulated camera, the CPU preview, focus scoring and sweeps, collimation, target identification, and
-  the ephemeris against JPL Horizons ([below](#the-ephemeris)).
+  the ephemeris against JPL Horizons ([below](#the-ephemeris)), the star catalogue against SIMBAD and the U.S. Naval
+  Observatory ([below](#the-star-catalogue)).
 - **gl-render:** the GPU preview against the CPU reference. Needs a screen (or Xvfb); skipped where there's none,
   such as over SSH on a Mac.
 - **indi-devices:** the INDI client, focuser and mount against INDI's simulators on a private `indiserver`. Skipped
@@ -99,7 +100,8 @@ They are:
 **Screenshots for the docs:** the README's Focus tab picture comes from a hidden test that sweeps INDI's focuser
 simulator with a test camera whose colours focus apart: `SLOPCAP_DOCS_DIR=DIR slopcap-app-tests "[docs]"` (under
 Xvfb in the build image) writes `DIR/focus.png` (the README's `docs/images/focus-sweep.png`), and
-`DIR/capture-sweep.png`, the Capture tab halfway through with the curves over the preview. The ADC and
+`DIR/capture-sweep.png`, the Capture tab halfway through with the curves over the preview; and `DIR/sky.png`
+(`docs/images/sky-page.png`) and `DIR/sky-zoomed.png`, the Sky page over Greenwich before a dawn of October 2026. The ADC and
 full-view pictures are a real 2022 Jupiter recording replayed as the camera (`--camera sim:FILE.ser`); the recording
 isn't in the repository. The user guide's Capture picture and the README's GIFs are replays too (a simulated Jupiter,
 a real Saturn; `--camera sim-loop:FILE.ser` with `--wheel sim:7 --mount sim --focuser sim`), their frames taken with
@@ -389,7 +391,7 @@ They are compiled in (`src/analysis/stars_data.inc`, 320 KB in the program), so 
 | `src/analysis/stars.*`, `third_party/stars/`, `tools/stars/` | the star catalogue ([above](#the-star-catalogue)): the tables, where their data comes from and under which licenses, and the script that makes them |
 | `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
-| `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log |
+| `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log, the Sky page (`sky_view.*` the chart, `sky_page.*` the page round it) |
 | `tools/` | the command-line tools above, packaging (`package.sh`), coverage, macOS and remote-test scripts; `tools/perf/` compares SlopCap with SharpCap and FireCapture (its README has the procedure) |
 | `tests/` | Catch2 tests; `tests/fakes/` the camera SDK fakes, the mounts', a Sony camera's and a Nikon's (with a small JPEG encoder); `tests/app_harness.*` the application tests' helpers |
 
