@@ -201,4 +201,38 @@ double allowedSmearArcsec(double apertureMm, double pixels, double arcsecPerPixe
 /// π · D per turn). None for the Moon and the Sun, or without a diameter or a smear.
 std::optional<double> longestRecordingSeconds(Body b, double diameterArcsec, double smearArcsec);
 
+// ---------------------------------------------------------------- the whole sky at once
+
+/// A direction on the sky as a unit vector. On equatorial axes: x to the equinox, y to RA 6 h, z to the north pole.
+struct Direction {
+    double x = 0, y = 0, z = 0;
+};
+/// The direction of RA (hours) / Dec (degrees), and back (RA 0..24).
+Direction directionOf(double raHours, double decDegrees);
+void raDecOf(const Direction& d, double& raHours, double& decDegrees);
+
+/// The sky over a site at one moment, for a chart with thousands of stars (analysis/stars.hpp): three matrices worked
+/// out once, after which a star costs one of them, not a precession, a nutation and a sidereal time of its own.
+/// Rows are the new axes written on the old ones.
+struct SkyFrame {
+    double jdUtc = 0;
+    double toDate[3][3] = {};          ///< J2000 axes to the true equator and equinox of date (precession and nutation)
+    double toHorizon[3][3] = {};       ///< axes of date to the site's horizon: x north, y east, z up
+    double j2000ToHorizon[3][3] = {};  ///< the two in one
+    Direction aberration;              ///< the Earth's velocity over the speed of light, on J2000 axes (20" at most)
+
+    /// A star's catalogue place (a J2000 direction) as it is seen now: with the annual aberration, on the axes of date
+    /// (what Mount::goTo takes, through raDecOf()), and over the horizon. No proper motion, parallax or refraction.
+    Direction starOfDate(const Direction& j2000) const;
+    Direction starOverHorizon(const Direction& j2000) const;
+    /// A place of date (a body's from bodyState(), the mount's) over the horizon.
+    Direction overHorizon(const Direction& ofDate) const;
+};
+SkyFrame skyFrame(double jdUtc, const Site& site);
+
+/// Of a direction over the horizon (x north, y east, z up): its altitude, and its azimuth from north through east,
+/// 0..360, in degrees.
+double altitudeOf(const Direction& overHorizon);
+double azimuthOf(const Direction& overHorizon);
+
 }  // namespace slopcap::analysis
