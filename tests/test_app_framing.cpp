@@ -3,6 +3,7 @@
 // sky from a cut-out (and what was asked for it), the frame dragged and sent to, the cache, and doing without.
 #include "analysis/ephemeris.hpp"
 #include "analysis/framing.hpp"
+#include "analysis/stars.hpp"
 #include "app/framing_page.hpp"
 #include "app/framing_view.hpp"
 #include "app_harness.hpp"
@@ -12,6 +13,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
@@ -62,6 +64,12 @@ QImage sunWithSpot() {
     p.drawEllipse(QPointF(512, 512), 400, 400);
     p.setBrush(QColor(20, 10, 5));
     p.drawEllipse(QPointF(512 - 200, 512 - 200), 14, 14);   // half a radius east (left) and north (up)
+    // a caption in the corner, as SDO's have ("SDO/HMI Quick-Look Continuum: ...")
+    p.setPen(QColor(170, 170, 170));
+    QFont f;
+    f.setPixelSize(12);
+    p.setFont(f);
+    p.drawText(QPointF(4, 1018), "SDO/HMI Quick-Look Continuum: 20261206_033000");
     return s;
 }
 
@@ -109,7 +117,7 @@ struct Page {
 
 TEST_CASE("framing: the Moon from its map, as it is tonight; the frame dragged and gone to", "[app][framing]") {
     clearSettings();
-    // 2026-12-24 20:00 UTC, a day before full: most of the disc lit
+    // 2026-12-24 20:00 UTC, some 19 hours after the full Moon: all but its western edge lit
     const double jd = 2461399.333333;
     Page t(jd);
     auto& page = t.page;
@@ -302,6 +310,52 @@ TEST_CASE("framing: the Sun today, turned to its pole; the sky around a planet; 
     REQUIRE(page.chooseTarget("Mars"));
     CHECK(waitFor([&] { return page.source().contains("Host not found"); }, 3000));
     clearSettings();
+}
+
+// Hidden: the page drawn from the real pictures, for a person to look at. SLOPCAP_FRAMING_LIVE=DIR holds moon.jpg
+// (FramingPage::kMoonMap), sun.jpg (kSunNow, fetched the moment it is run) and sky.jpg (hips2fits, DSS2 colour,
+// 1000 x 1000, 1.5 degrees about Alcyone); the pictures drawn go to DIR as *-drawn.png, with the catalogue's names on
+// the sky's stars.
+TEST_CASE("framing: drawn from the real pictures", "[.live]") {
+    const QString dir = qEnvironmentVariable("SLOPCAP_FRAMING_LIVE");
+    if (dir.isEmpty()) SKIP("SLOPCAP_FRAMING_LIVE is not set");
+    clearSettings();
+    TempDir cache;
+    FramingPage page;
+    FramingPage::Context c;
+    c.site = [] { return std::make_optional(std::make_pair(51.4779, -0.0015)); };
+    c.field = [](bool) { return std::make_optional(std::make_pair(1080.0, 810.0)); };   // (a sky cut-out 1.5 degrees across)
+    page.setContext(c);
+    page.setCacheDir(cache.q());
+    page.setFetcher([dir](const QUrl& url, std::function<void(const QByteArray&, const QString&)> done) {
+        QFile f(dir + (url == FramingPage::kMoonMap ? "/moon.jpg" : url == FramingPage::kSunNow ? "/sun.jpg" : "/sky.jpg"));
+        if (!f.open(QIODevice::ReadOnly)) return done({}, "no such file");
+        done(f.readAll(), {});
+    });
+    page.resize(1300, 900);
+    page.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&page));
+    auto shoot = [&](const QString& name) {
+        pump(300);
+        page.grab().save(dir + "/" + name + "-drawn.png");
+    };
+    page.setNow(2461399.333333);   // 2026-12-24 20:00 UTC, the evening after the full Moon
+    REQUIRE(page.chooseTarget("Moon"));
+    REQUIRE(waitFor([&] { return page.source().startsWith("The Moon tonight"); }, 5000));
+    shoot("moon");
+    page.setNow(std::nullopt);
+    REQUIRE(page.chooseTarget("Sun"));
+    REQUIRE(waitFor([&] { return page.source().startsWith("The Sun today"); }, 5000));
+    shoot("sun");
+    const auto* alcyone = analysis::findStar("Alcyone");
+    REQUIRE(alcyone);
+    double ra = alcyone->ra, dec = alcyone->dec;
+    analysis::j2000ToDate(ra, dec, analysis::julianDate(std::chrono::system_clock::now()));
+    page.setSkyPick("Alcyone", ra, dec);
+    REQUIRE(page.chooseTarget("Alcyone"));
+    REQUIRE(waitFor([&] { return page.source().startsWith("The sky here: the DSS2 survey"); }, 5000));
+    page.view()->fit(5400);
+    shoot("sky");
 }
 
 TEST_CASE("framing: in the window, the mount sent to the frame", "[app][framing]") {

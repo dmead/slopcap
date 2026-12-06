@@ -49,23 +49,29 @@ QString arcmin(double arcsec) {
     return std::abs(arcsec) >= 60 ? QString("%1′").arg(arcsec / 60, 0, 'f', std::abs(arcsec) >= 3600 ? 0 : 1) : QString("%1″").arg(arcsec, 0, 'f', 0);
 }
 
-/// Where the disc is on a picture of the Sun: its middle and radius, from where it is brighter than the sky.
+/// Where the disc is on a picture of the Sun: its middle and radius, from the rows that cross it. A row counts by its
+/// longest run brighter than the sky, so that a caption in a corner (SDO's pictures have one) is no part of the disc.
 bool findDisc(const QImage& img, double& cx, double& cy, double& r) {
     if (img.isNull()) return false;
     const QImage g = img.convertToFormat(QImage::Format_Grayscale8);
+    const int minRun = std::max(24, g.width() / 25);
     int top = -1, bottom = -1, left = g.width(), right = -1;
     for (int y = 0; y < g.height(); ++y) {
         const uchar* row = g.constScanLine(y);
-        int first = -1, last = -1;
-        for (int x = 0; x < g.width(); ++x)
-            if (row[x] > 40) {
-                if (first < 0) first = x;
-                last = x;
+        int bestFirst = -1, bestLength = 0;
+        for (int x = 0; x < g.width();) {
+            if (row[x] <= 40) {
+                ++x;
+                continue;
             }
-        if (first < 0) continue;
+            const int first = x;
+            while (x < g.width() && row[x] > 40) ++x;
+            if (x - first > bestLength) bestFirst = first, bestLength = x - first;
+        }
+        if (bestLength < minRun) continue;
         if (top < 0) top = y;
         bottom = y;
-        left = std::min(left, first), right = std::max(right, last);
+        left = std::min(left, bestFirst), right = std::max(right, bestFirst + bestLength - 1);
     }
     if (top < 0 || right - left < 20 || bottom - top < 20) return false;
     cx = (left + right + 1) / 2.0, cy = (top + bottom + 1) / 2.0;

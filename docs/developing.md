@@ -98,6 +98,17 @@ They are:
   functions take the real libraries' place there), so every SDK call and error path runs without a camera. ToupTek's
   fake is written once (`fake_toup.inc`) and compiled under MallinCam's names too, as the backend is.
 
+**The Framing page against the real pictures:** its tests use pictures made in the test (a Moon map whose colours
+encode longitude and latitude, a Sun with a spot in a known place), so they say nothing about which way the real
+sources face. A hidden test draws the page from the real ones for a person to look at: fetch NASA's
+`lroc_color_2k.jpg` (`FramingPage::kMoonMap`) as `moon.jpg`, SDO's latest HMI picture (`kSunNow`) as `sun.jpg`, and a
+1000 x 1000 DSS2 colour cut-out from hips2fits, 1.5 degrees about Alcyone, as `sky.jpg`, into a folder; then
+`SLOPCAP_FRAMING_LIVE=DIR slopcap-app-tests "[.live]"` writes `moon-drawn.png`, `sun-drawn.png` and `sky-drawn.png`
+there. In December 2026 they showed the map with east to the right (Mare Crisium right of centre), SDO's pictures with
+solar north up, and the cut-out with north up and east to the left, as the page assumes; the star catalogue's names
+fell on the Pleiades' stars. NASA's server would not complete a TLS handshake with Windows 10's own TLS (the Windows
+build's Qt uses it); Windows 11 can.
+
 **Screenshots for the docs:** the README's Focus tab picture comes from a hidden test that sweeps INDI's focuser
 simulator with a test camera whose colours focus apart: `SLOPCAP_DOCS_DIR=DIR slopcap-app-tests "[docs]"` (under
 Xvfb in the build image) writes `DIR/focus.png` (the README's `docs/images/focus-sweep.png`), and

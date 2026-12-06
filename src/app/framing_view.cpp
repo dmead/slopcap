@@ -108,9 +108,12 @@ void FramingView::paintEvent(QPaintEvent*) {
         p.setPen(QPen(m.colour, 1.2));
         p.setBrush(m.radiusArcsec > 0 ? QBrush(QColor(m.colour.red(), m.colour.green(), m.colour.blue(), 60)) : QBrush(m.colour));
         p.drawEllipse(at, r, r);
-        if (!m.name.isEmpty()) {
+        if (!m.name.isEmpty()) {   // (with a dark edge: names sit on bright nebulae and on the Sun)
+            const QPointF t = at + QPointF(r + 4, 4);
+            p.setPen(QColor(0, 0, 0, 200));
+            for (const QPointF d : {QPointF(-1, 0), QPointF(1, 0), QPointF(0, -1), QPointF(0, 1)}) p.drawText(t + d, m.name);
             p.setPen(m.colour);
-            p.drawText(at + QPointF(r + 4, 4), m.name);
+            p.drawText(t, m.name);
         }
     }
     // where the mount points
@@ -130,6 +133,10 @@ void FramingView::paintEvent(QPaintEvent*) {
         const auto c = analysis::frameCorners(frame_, frameCentre_);
         QPolygonF poly;
         for (const auto& k : c) poly << screenOf(k);
+        // a dark line under the bright one: it shows on the Sun's orange and on the Moon's highlands alike
+        p.setPen(QPen(QColor(0, 0, 0, 170), 4));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolygon(poly);
         p.setPen(QPen(theme::kAccent, 2));
         p.setBrush(QColor(theme::kAccent.red(), theme::kAccent.green(), theme::kAccent.blue(), 25));
         p.drawPolygon(poly);
