@@ -536,7 +536,7 @@ if(SLOPCAP_BUILD_TESTS)
           tests/test_app_panels.cpp tests/test_app_remote.cpp tests/test_app_program.cpp tests/test_app_control.cpp tests/test_app_automation.cpp tests/test_app_adc.cpp tests/test_app_wheel.cpp
           tests/test_app_binocular.cpp tests/test_app_rail.cpp tests/test_app_focuser.cpp tests/fakes/fake_mounts.cpp tests/fakes/fake_focusers.cpp
           tests/test_app_sony.cpp tests/fakes/fake_sony.cpp tests/fakes/fake_ptp.cpp tests/fakes/jpeg_writer.cpp
-          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp tests/test_app_site.cpp tests/test_app_tonight.cpp tests/test_app_session.cpp tests/test_app_sequence.cpp)
+          tests/test_app_nikon.cpp tests/fakes/fake_nikon.cpp tests/test_app_site.cpp tests/test_app_tonight.cpp tests/test_app_session.cpp tests/test_app_sequence.cpp tests/test_app_profiles.cpp)
         target_link_libraries(slopcap-app-tests PRIVATE slopcap_app slopcap_warnings Catch2::Catch2 Qt6::Test)
         target_compile_definitions(slopcap-app-tests PRIVATE SLOPCAP_PROGRAM="$<TARGET_FILE:slopcap>")
         add_dependencies(slopcap-app-tests slopcap)

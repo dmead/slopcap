@@ -1059,6 +1059,17 @@ QWidget* MainWindow::buildCaptureLeft() {
     connect(readout_, &QComboBox::activated, this, [this] { applyFormat(std::nullopt, std::nullopt, readout_->currentData().toInt()); });
 
     // (white balance, USB traffic, offset and the camera's other controls: the rail's Cameras page)
+    profiles_ = new QCheckBox("Keep settings per target and filter");
+    profiles_->setToolTip("Gain, exposure and the camera's other settings are remembered for each target with each filter, and the "
+                          "frame's size for each target: picking Jupiter with the red filter puts back what Jupiter in red was last "
+                          "recorded with. Off: the settings stay as they are when the target or the filter changes.");
+    profiles_->setChecked(QSettings().value("profiles/on", false).toBool());
+    connect(profiles_, &QCheckBox::toggled, this, [this](bool on) {
+        QSettings().setValue("profiles/on", on);
+        profileKnown_ = false;   // (from now on: what is set now is the present target and filter's)
+        followProfile();
+    });
+    cb->addWidget(profiles_);
     cam->addWidget(cameraBox_);
     v->addLayout(cam);
     v->addStretch(1);
@@ -1554,6 +1565,7 @@ void MainWindow::disconnectCamera() {
     stopSession();
     saveSettings();
     cam_.reset();
+    profileKnown_ = false;
     rawHist_->clear();
     liveInset_->clear();
     adc_->reset();
@@ -1834,6 +1846,52 @@ void MainWindow::goToBody(const QString& body) {
     automation_->goTo(request, [this](const QJsonObject& r) {
         message(r["ok"].toBool() ? QString("The mount is at %1").arg(r["to"].toString()) : "Go to: " + r["error"].toString());
     });
+}
+
+namespace {
+QString profileName(const QString& text) { return text.trimmed().isEmpty() ? QString("none") : sanitize(text.trimmed()); }
+}  // namespace
+
+void MainWindow::storeProfile(QSettings& st) const {
+    if (!profileKnown_ || !cam_ || remote_) return;
+    st.beginGroup("cameras/" + cameraKey() + "/profiles/" + profileName(profileTarget_));
+    const Roi r = cam_->roi();
+    st.setValue("roi", QSize(r.width, r.height));
+    st.beginGroup(profileName(profileFilter_));
+    for (const auto& [name, box] : controlBoxes_)
+        if (rememberedControl(name)) st.setValue("controls/" + QString::fromStdString(name), box->value());
+    st.endGroup();
+    st.endGroup();
+}
+
+void MainWindow::followProfile() {
+    if (!profiles_ || !profiles_->isChecked() || !cam_ || remote_ || recording_) return;
+    // a name being typed is no name yet
+    for (auto* box : {target_, filter_})
+        if (box->lineEdit() && box->lineEdit()->hasFocus()) return;
+    const QString target = target_->currentText().trimmed(), filter = filter_->currentText().trimmed();
+    if (profileKnown_ && target == profileTarget_ && filter == profileFilter_) return;
+    QSettings st;
+    storeProfile(st);
+    const bool first = !profileKnown_, anotherTarget = profileKnown_ && target != profileTarget_;
+    profileTarget_ = target, profileFilter_ = filter, profileKnown_ = true;
+    if (first) return;   // (the camera has its settings of last time: they are this target and filter's)
+    st.beginGroup("cameras/" + cameraKey() + "/profiles/" + profileName(target));
+    // the frame's size goes with the target; its place is found again by whoever centres it
+    if (anotherTarget) {
+        const QSize size = st.value("roi").toSize();
+        const Roi r = cam_->roi();
+        if (size.isValid() && !size.isEmpty() && (size.width() != r.width || size.height() != r.height)) applyFormat(size);
+    }
+    st.beginGroup(profileName(filter) + "/controls");
+    const QStringList kept = st.childKeys();
+    int put = 0;
+    for (const QString& key : kept)
+        if (controlBoxes_.contains(key.toStdString()) && rememberedControl(key.toStdString())) {
+            setControl(key.toStdString(), st.value(key).toDouble());
+            ++put;
+        }
+    if (put) message(QString("%1%2: the settings it was last used with").arg(target.isEmpty() ? QString("No target") : target, filter.isEmpty() ? QString() : " · " + filter));
 }
 
 void MainWindow::updatePlanning() {
@@ -2140,6 +2198,7 @@ void MainWindow::saveSettings() const {
     st.endArray();
     st.setValue("focus/metric", analysis::metricName(focus_->liveMetric()));
     if (!cam_ || remote_) return;
+    if (profiles_ && profiles_->isChecked()) storeProfile(st);
     st.beginGroup("cameras/" + cameraKey());
     const Roi r = cam_->roi();
     st.setValue("roi", QRect(r.x, r.y, r.width, r.height));
@@ -2371,6 +2430,7 @@ void MainWindow::writeSidecar(const QString& serPath, const CaptureStats& s, con
 
 void MainWindow::updateStats() {
     if (!fState_) return;
+    followProfile();   // (the target or the filter may be another: by the user, the wheel or a script)
     // next file name, as it will be at the start (renamed to mid-capture when it ends)
     if (nextFile_ && !recording_) {
         // ~ for home, and a break opportunity after each separator so a long path wraps inside the column

@@ -240,8 +240,12 @@ void CaptureSession::runPosted() {
 
 void CaptureSession::stop() {
     stopRequested_.store(true);
-    if (captureThread_.joinable()) captureThread_.join();
+    const bool capturing = captureThread_.joinable();
+    if (capturing) captureThread_.join();
     if (writerThread_.joinable()) writerThread_.join();
+    // What the capture thread didn't get to between its last frames: the camera is the caller's now. (Only by the
+    // stop that ended the capture: what is posted after that is too late, as it always was.)
+    if (capturing && hasPosted_.load(std::memory_order_acquire)) runPosted();
 }
 
 bool CaptureSession::wait(std::chrono::milliseconds timeout) {

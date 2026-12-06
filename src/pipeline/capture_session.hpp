@@ -79,13 +79,16 @@ public:
     CaptureSession& operator=(const CaptureSession&) = delete;
 
     void start();                 ///< starts the camera stream and both threads; throws on setup errors
-    void stop();                  ///< asks capture to stop; the writer drains the ring; joins both threads
+    /// Asks capture to stop; the writer drains the ring; joins both threads. What was posted and hadn't run yet runs
+    /// then, on the caller's thread (the camera is no one else's by then): a gain set just before the stream stops
+    /// is not lost.
+    void stop();
     /// Wait until the limit is reached, the stream ends, an error occurs, or `timeout` passes. True if finished.
     bool wait(std::chrono::milliseconds timeout);
     CaptureStats stats() const;
     /// Run `action` on the capture thread between frames: the way to change exposure, gain etc. mid-stream, since
-    /// cameras aren't thread-safe. Exceptions it throws land in stats().notice. Actions posted after the capture
-    /// thread has finished never run.
+    /// cameras aren't thread-safe. Exceptions it throws land in stats().notice. Actions still waiting when the
+    /// session stops run in stop(); those posted after stop() has returned never run.
     void post(std::function<void(ICamera&)> action);
 
 private:

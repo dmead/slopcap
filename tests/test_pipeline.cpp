@@ -532,3 +532,20 @@ TEST_CASE("CaptureSession runs posted actions on the capture thread and reports 
     CHECK(s.error.empty());
     CHECK_FALSE(s.notice.empty());
 }
+
+TEST_CASE("CaptureSession runs what was posted and hadn't run yet when it stops", "[pipeline]") {
+    TempDir dir;
+    // a camera that waits a long while between frames: the capture thread doesn't get round to what is posted
+    SimCamera cam(makeSer(dir, 32, 16, 50, 59'500), {SimPace::Realtime, true});
+    CaptureOptions opt;
+    CaptureSession session(cam, opt);
+    session.start();
+    const double before = cam.control("Gain").value();
+    session.post([before](ICamera& c) { c.setControl("Gain", before + 7); });
+    session.stop();   // at once: whether or not a frame came between
+    CHECK(cam.control("Gain").value() == before + 7);
+    // after it has stopped, nothing more runs
+    session.post([before](ICamera& c) { c.setControl("Gain", before + 9); });
+    session.stop();
+    CHECK(cam.control("Gain").value() == before + 7);
+}

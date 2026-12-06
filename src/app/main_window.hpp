@@ -44,6 +44,7 @@ class QLabel;
 class QSpinBox;
 class QPushButton;
 class QScreen;
+class QSettings;
 class QShortcut;
 class QSlider;
 class QStackedWidget;
@@ -223,6 +224,12 @@ private:
     void showBodies();               ///< the mount panel's list: the bodies, and how high each stands now
     void goToBody(const QString& body);   ///< the mount to a body by its name, asking first where it is the Sun
     void updatePlanning();           ///< the site, the optics and the mount, to the pages that plan with them
+    /// Gain, exposure and the camera's other settings kept for each target and filter, and the frame's size for each
+    /// target (where "Keep settings per target and filter" is ticked): what was in force is put away under the target
+    /// and filter it was used with, and what was last used with the ones now chosen is put back. Not during a
+    /// recording, nor while a name is still being typed.
+    void followProfile();
+    void storeProfile(QSettings& st) const;   ///< ... what is in force, under the target and filter it is for
     void updateTargetInfo();
     void logDevices();                           ///< INDI, focuser, mount and sweep events into the session log
     bool isAutoTarget() const;
@@ -398,6 +405,9 @@ private:
     QWidget* bitsBox_ = nullptr;
     QButtonGroup* bits_ = nullptr;
     QCheckBox* highSpeed_ = nullptr;
+    QCheckBox* profiles_ = nullptr;         ///< keep settings per target and filter
+    QString profileTarget_, profileFilter_; ///< the target and filter the camera's settings are for now
+    bool profileKnown_ = false;             ///< ... once a camera is there and they were looked at
     QComboBox* readout_ = nullptr;
     std::map<std::string, QDoubleSpinBox*> controlBoxes_;   ///< every control's box (on the Cameras page)
     QComboBox* limit_ = nullptr;

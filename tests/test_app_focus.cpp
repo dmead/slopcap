@@ -286,7 +286,7 @@ TEST_CASE("focus: a sweep from outside focus finds it; camera and focuser on eve
     p.modes->button(MainWindow::Focus)->click();
 
     // a set of focuser controls on every tab; the Focus tab's nudges move the range along with the focuser
-    CHECK(w.findChildren<FocuserControls*>().size() == 4);
+    CHECK(w.findChildren<FocuserControls*>().size() == 5);   // (Capture, Focus, Collimate, ADC, Sequence)
     auto* focusControls = p.left->widget(MainWindow::Focus)->findChild<FocuserControls*>();
     REQUIRE(focusControls);
     auto* sp = p.sweepPanel;
