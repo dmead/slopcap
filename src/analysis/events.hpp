@@ -22,8 +22,14 @@
 //   From the Earth's centre. A site changes nothing one could see: a moon's parallax against Jupiter is under
 //   0.01", an event's time moves by under a second.
 // How good (tests/test_events.cpp):
-//   place against the disc   TODO
-//   event times              TODO
+//   a moon's place       against JPL Horizons at 14 moments from 2024 to 2030: Io within 0.045", Europa 0.037",
+//                        Ganymede 0.091", Callisto 0.132" (Astronomy Engine's theory of the moons against JPL's)
+//   a shadow's place     within 0.0026 of Jupiter's radius (Callisto 0.0049), some 0.06", of a separate working
+//                        from Horizons' state vectors (Horizons gives no shadow places)
+//   event times          against the IMCCE's 141 phenomena of 2024 to 2030: Io -1 to +10 s, Europa -7 to +6 s,
+//                        Ganymede -37 to +19 s, Callisto -48 to -3 s
+//   Red Spot crossings   within 1.1 s of the IMCCE's for the same longitude; what matters is the longitude (below)
+//   the terminator       a feature's sunrise within 0.84 of a day of the RASC's "Explore the Moon" list
 //
 // THE GREAT RED SPOT crosses the central meridian when Jupiter's System II central meridian (ephemeris.hpp: of the
 // geometric disc, no correction for phase) reads the spot's longitude. THE SPOT DRIFTS, so its longitude is a

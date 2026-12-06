@@ -7,6 +7,14 @@
 // EXTRA_PREC=YES, QUANTITIES=1,2,6,12,13,14,17,20, at the fourteen moments of kHorizonsMoons (TLIST = the Julian
 // dates there). Its visibility code says what a moon is doing, "limb to limb" and on a round Jupiter: t in transit,
 // O occulted, u in the umbra, U both, * clear; the moments are away from the minutes in which that changes.
+// Horizons has no place for a moon's SHADOW. kShadowPlaces was worked out from its state vectors (EPHEM_TYPE=VECTORS,
+// CENTER=500@10, REF_PLANE=FRAME, VEC_CORR=NONE: the Earth at each moment, Jupiter and the moon when Horizons' own
+// light-time says Jupiter's light left) by a separate program in another language, sharing nothing with events.cpp:
+// the moon moved back along its velocity by the light-time from it to its shadow, the ray from the Sun through it
+// met with the ellipsoid (71492 km, 66854 km, the IAU's pole) by the quadratic, the hit kept when the ellipsoid's
+// normal there has the Earth on its side, and its right ascension and declination of date against Jupiter's. That
+// program's moons are within 0.004" of Horizons' own table where a moon is near the disc; it finds a shadow on the
+// visible disc for the same twelve moons at the same moments, and no other.
 //
 // The IMCCE's phenomena (https://opale.imcce.fr/api/v1/phenomena/satellites/599, the service behind
 // https://ssp.imcce.fr/forms/satellites-events; ephemerides INPOP19A and NOE-5-2021): date=<day>T00:00:00, nbd=2,
@@ -169,6 +177,23 @@ const MoonsRow kHorizonsMoons[] = {
       {{226.927095258, -16.682632594}, -465.599, 133.883, '*'}}},
 };
 // HORIZONS-MOONS-END
+
+/// Where the shadows are at those moments, in equatorial radii east and north of the disc's centre: not Horizons'
+/// output (it has none for shadows) but worked out from its state vectors by a separate program, as the top of this
+/// file says.
+struct ShadowRow {
+    double jd;
+    JupiterMoon moon;
+    double east, north;
+};
+const ShadowRow kShadowPlaces[] = {
+    {2460620.104166667, JupiterMoon::Io, -0.3130, -0.3095},       {2460750.208333333, JupiterMoon::Europa, -0.2595, -0.4081},
+    {2460959.950000000, JupiterMoon::Io, -0.7813, -0.0300},       {2460959.950000000, JupiterMoon::Europa, -0.8592, -0.0697},
+    {2461050.875000000, JupiterMoon::Callisto, -0.1030, -0.5500}, {2461381.104166667, JupiterMoon::Io, 0.6455, -0.2654},
+    {2461448.916666667, JupiterMoon::Ganymede, 0.4106, -0.1099},  {2461843.041666667, JupiterMoon::Io, 0.1962, 0.1166},
+    {2461843.041666667, JupiterMoon::Ganymede, 0.3175, 0.3679},   {2462152.791666667, JupiterMoon::Io, -0.1671, 0.3780},
+    {2462729.697916667, JupiterMoon::Io, 0.4335, 0.1973},         {2462729.697916667, JupiterMoon::Europa, 0.7068, 0.2548},
+};
 
 struct EventRow {
     const char* when;
@@ -503,14 +528,21 @@ TEST_CASE("events: Jupiter's moons where Horizons has them", "[events]") {
             if (m.aspect == MoonAspect::Transit) CHECK(m.inFront);
             if (m.aspect == MoonAspect::Occulted || m.eclipsed) CHECK_FALSE(m.inFront);
 
-            // its shadow: on the disc between the IMCCE's ingress and egress, inside the limb, and (but near
-            // opposition, when it is all but under the moon) on the side of the moon away from the Sun
+            // its shadow: on the disc between the IMCCE's ingress and egress; where the separate working-out from
+            // Horizons' vectors puts it (measured: within 0.0026 radii, Callisto's 0.0049: as far as the moons
+            // themselves are from Horizons'; a radius is 19" to 23"); and, but near opposition when it is all but
+            // under the moon, on the side of the moon away from the Sun
             const bool expected = std::string_view(r.shadows).find(moonName(m.moon)[0]) != std::string_view::npos;
             CHECK(m.shadowOnDisc == expected);
             if (m.shadowOnDisc) {
                 ++shadows;
                 CHECK(m.inFront);
-                CHECK(std::hypot(m.shadow.eastRadii, m.shadow.northRadii) < 1.0);
+                const auto place = std::find_if(std::begin(kShadowPlaces), std::end(kShadowPlaces),
+                                                [&](const ShadowRow& s) { return s.jd == r.jd && s.moon == m.moon; });
+                REQUIRE(place != std::end(kShadowPlaces));
+                const double limit = m.moon == JupiterMoon::Callisto ? 0.008 : 0.004;
+                CHECK(m.shadow.eastRadii == Approx(place->east).margin(limit));
+                CHECK(m.shadow.northRadii == Approx(place->north).margin(limit));
                 CHECK(m.shadow.eastArcsec == Approx(m.shadow.eastRadii * r.diameter / 2).epsilon(3e-4));
                 CHECK(m.shadow.northArcsec == Approx(m.shadow.northRadii * r.diameter / 2).epsilon(3e-4));
                 if (sun.angle < 170) {
