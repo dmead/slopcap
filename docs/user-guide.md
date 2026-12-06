@@ -17,7 +17,7 @@ section 9).
   - **Equipment:** **Cameras**, **Filter wheel**, **Focuser**, **Mount** and **Guiding** (PHD2), each with a dot
     that is green while it's connected (Cameras: the first camera).
   - **Set up:** the **Collimate**, **ADC**, **Focus** and **Align** (polar alignment) tabs.
-  - **Image:** the **Capture**, **Live stack** and **Sequence** tabs.
+  - **Image:** the **Capture**, **Live stack**, **Sequence** and **Mosaic** tabs.
   - **Review:** **Session**, what has been recorded.
   - **Options** at the foot: the optics and the site.
 
@@ -676,6 +676,32 @@ to spare, and then goes; the button is then **Stop the sequence**, and the strip
 filter. Stopped, the recording under way is kept. A sequence a script started (`slopcap ctl sequence`) shows here
 too, with the same Stop. The plan is remembered.
 
+### Mosaics of the Moon and the Sun (Mosaic tab)
+
+At a long focal length the Moon or the Sun is larger than the frame. **Mosaic** (under Image in the rail) records it
+in tiles: the mount goes to each in turn, waits for the picture to settle, and records, and a stitching program
+(Microsoft ICE, or AutoStakkert!'s and PIPP's helpers) puts the stacked tiles together afterwards.
+
+Before you start: the mount connected and aligned well enough that a go-to lands within a fraction of a tile (a sync
+on the Moon helps), the **Site** and the **Focal length** in Options (they give the disc's size and the field), the
+frame as it will be recorded (its size is the field), and the camera square with the sky, its long side east-west
+(or tick **Camera turned a quarter** for its long side north-south).
+
+- **Body:** the Moon or the Sun (the Sun asks first about the solar filter).
+- **Overlap:** how much of the field neighbouring tiles share (20 % unless you change it): stitching needs some to
+  match them.
+- **Each tile:** so many frames or seconds. **Settle:** seconds after each slew before recording.
+
+The right column shows the tiles over the disc as they are now (north up, east to the left), numbered in the order
+they will be taken: the northern row first, each row the other way from the last, and only tiles with some of the
+disc in them. Under the plan: how many tiles, the field, and about how long and how much disk. **Run the mosaic**
+goes; while it runs the tile under way is lit, the strip under the header says where it is, and each tile's
+recording is listed as it is saved. The recordings are named after their tile (`…-Moon-tile03.ser`), and each
+`.txt` says which tile it is, its row and column, and how far it is from the disc's centre. Before each tile the
+mount goes to where the body's centre is at that moment plus the tile's offset, so the body's motion during the
+mosaic doesn't open gaps, and it tracks at the lunar or solar rate where the mount has one.
+`slopcap ctl mosaic Moon frames=500` does the same from a script.
+
 ## 11. Guiding with PHD2 (optional)
 
 SlopCap doesn't guide. If you already guide with [PHD2](https://openphdguiding.org) (a guide scope or an off-axis
@@ -789,7 +815,7 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--mount SPEC` | drive the mount with SlopCap's own driver ([section 9](#9-the-mount-optional)) |
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
 | `--camera2 SPEC` | the Live stack tab's second camera, on a binocular's other telescope (the same specs) |
-| `--tab capture` / `focus` / `collimate` / `adc` / `align` / `livestack` / `sequence` | open on this tab (`binocular` still opens the Live stack) |
+| `--tab capture` / `focus` / `collimate` / `adc` / `align` / `livestack` / `sequence` / `mosaic` | open on this tab (`binocular` still opens the Live stack) |
 | `--pane tonight` / `sky` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `session` / `options` | open this page of the rail |
 | `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
@@ -842,6 +868,7 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `track on` · `off` · `sidereal` · `lunar` · `solar` · `target [body=NAME]` | tracking on and off, the mount's rates, or a body's own motion followed (where the mount can); alone, says how it tracks | `tracking`, `rate`, `following` |
 | `hold on` · `hold off` · `hold` | keeps the target in the middle from now on (`by=auto`, `roi` or `mount`; `tolerance=` pixels; `period=` seconds between looks); alone, says how it is doing. Answered at once, or after the mount has centred the target once to learn its pulses | `holding`, `by`, `state`, `dx`, `dy`, `corrections` |
 | `sequence L:10000,R:3334,G:3334,B:3334` | for each filter: the wheel, centre, expose, a focus sweep, expose, centre, record that many frames (`R:30s`: that many seconds); the list as many times as `rounds=` | `filters`: for each its `exposure`, `peak`, `focus` and `recording` |
+| `mosaic Moon` · `mosaic Sun sun=yes` | the disc in tiles: the mount to each, a recording of each (`overlap=0.2`, `frames=N` or `seconds=S` a tile, `settle=3`, `turned=yes`) | `tiles`: for each its `row`, `column`, `east`, `north`, `ra`, `dec` and `recording` |
 | `drift [seconds=120] [every=2]` | drift alignment: watches the target's drift in declination and says how far the polar axis is off and which way to turn it ([Align](#polar-alignment-by-drift-align-tab)) | `northRate` (″ a minute), `rateError`, `hourAngle`, `altitude`, `place`, `east` or `low` (arcminutes), `azimuthTurn`, `advice`, `points` |
 | `gate [level=0.85] [wait=600] [frames=N] [seconds=S]` | waits until the air is steady (the seeing up to that share of the last minutes' best) and then records that much, else for the Capture tab's limit | `seeing`: the share it began at, and `recording` |
 | `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved). A hold stays on | |

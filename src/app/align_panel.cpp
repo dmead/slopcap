@@ -25,6 +25,15 @@
 
 namespace slopcap::app {
 
+namespace {
+/// The automation's answers are for scripts too, so they begin in lower case: as a sentence on the page, a capital.
+QString sentence(QString s) {
+    if (!s.isEmpty()) s[0] = s[0].toUpper();
+    return s;
+}
+
+}  // namespace
+
 // ---------------------------------------------------------------- the plot
 
 DriftPlot::DriftPlot(QWidget* parent) : QWidget(parent) {
@@ -171,7 +180,7 @@ void AlignPanel::measure() {
     message_->hide();
     w_.automation().drift({{"seconds", watch_->currentData().toInt()}}, [this](const QJsonObject& r) {
         if (!r["ok"].toBool()) {
-            message_->setText(r["error"].toString() == "stopped" ? QString("Stopped.") : r["error"].toString());
+            message_->setText(r["error"].toString() == "stopped" ? QString("Stopped.") : sentence(r["error"].toString()));
             message_->show();
             return;
         }

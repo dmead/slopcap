@@ -138,7 +138,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
     QStringList tabs;
     int under = rail->entry("guiding")->y();
     for (const int id : {MainWindow::Collimate, MainWindow::Adc, MainWindow::Focus, MainWindow::Align, MainWindow::Capture,
-                         MainWindow::Binocular, MainWindow::Sequence}) {
+                         MainWindow::Binocular, MainWindow::Sequence, MainWindow::Mosaic}) {
         auto* b = p.modes->button(id);
         REQUIRE(b);
         CHECK(rail->isAncestorOf(b));
@@ -150,7 +150,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
         CHECK_FALSE(b->toolTip().isEmpty());
         tabs << b->text();
     }
-    CHECK(tabs == QStringList{"Collimate", "ADC", "Focus", "Align", "Capture", "Live stack", "Sequence"});
+    CHECK(tabs == QStringList{"Collimate", "ADC", "Focus", "Align", "Capture", "Live stack", "Sequence", "Mosaic"});
     CHECK_FALSE(header(w)->isAncestorOf(p.modes->button(MainWindow::Capture)));
     QStringList headings;
     int last = -1;
@@ -161,7 +161,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
         headings << l->accessibleName();
     }
     CHECK(headings == QStringList{"Plan", "Equipment", "Set up", "Image", "Review"});
-    CHECK(rail->findChildren<QLabel*>().at(4)->y() > p.modes->button(MainWindow::Sequence)->y());
+    CHECK(rail->findChildren<QLabel*>().at(4)->y() > p.modes->button(MainWindow::Mosaic)->y());
     CHECK(rail->findChildren<QLabel*>().at(4)->y() < rail->entry("session")->y());
     CHECK(rail->findChildren<QLabel*>().at(0)->y() < rail->entry("tonight")->y());
     CHECK(rail->findChildren<QLabel*>().at(1)->y() < rail->entry("cameras")->y());

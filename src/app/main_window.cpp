@@ -7,6 +7,7 @@
 #include "analysis/identify.hpp"
 #include "app/adc_panel.hpp"
 #include "app/align_panel.hpp"
+#include "app/mosaic_panel.hpp"
 #include "app/binocular_panel.hpp"
 #include "app/cameras_page.hpp"
 #include "app/collimation_panel.hpp"
@@ -250,8 +251,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     left_->addWidget(sideColumn(bino_->left(), 260, 300));        // Binocular
     sequence_ = new SequencePanel(*this, this);                   // (it asks the window's status: after the Capture column is there)
     align_ = new AlignPanel(*this, this);
+    mosaic_ = new MosaicPanel(*this, this);
     left_->addWidget(sideColumn(align_->left(), 280, 320));       // Align
     left_->addWidget(sideColumn(sequence_->left(), 300, 340));    // Sequence
+    left_->addWidget(sideColumn(mosaic_->left(), 280, 320));      // Mosaic
     centre_->addWidget(buildPreviewPage());
     centre_->addWidget(chartPanel_);
     {   // Binocular: the stacked picture where the live preview is, with the same margins
@@ -272,6 +275,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     right_->addWidget(sideColumn(bino_->right(), 280, 320));
     right_->addWidget(sideColumn(align_->right(), 280, 320));     // Align
     right_->addWidget(sideColumn(withFocuser(sequence_->right()), 280, 320));
+    right_->addWidget(sideColumn(mosaic_->right(), 280, 320));
     for (auto* s : {left_, right_}) s->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     h->addWidget(rail_);
     h->addWidget(rail_->panes(), 1);
@@ -563,6 +567,7 @@ void MainWindow::buildRail() {
     tab(Capture, "Capture", "The live picture, the camera's settings and recording");
     tab(Binocular, "Live stack", "A live stack of the camera's frames, and one picture from two cameras on two telescopes side by side");
     tab(Sequence, "Sequence", "A recording per filter, and the whole list round after round: timed colour sets, a time-lapse");
+    tab(Mosaic, "Mosaic", "The Moon or the Sun in tiles: the mount to each, a recording of each, for stitching together");
     sessionPage_ = new SessionPage;
     rail_->addGroup("Review");
     rail_->addPane("session", "Session", page(sessionPage_, false), false);   // (its list scrolls by itself)
@@ -1527,6 +1532,7 @@ void MainWindow::setMode(Mode m) {
     bino_->setActive(m == Binocular);
     sequence_->setActive(m == Sequence);
     align_->setActive(m == Align);
+    mosaic_->setActive(m == Mosaic);
     updateFocusMode();
     updateStats();
 }
@@ -1541,6 +1547,7 @@ void MainWindow::showTab(const QString& name) {
     else if (QStringList{"binocular", "livestack", "stack"}.contains(QString(name).remove(' ').remove('-').toLower())) setMode(Binocular);
     else if (name.compare("sequence", Qt::CaseInsensitive) == 0) setMode(Sequence);
     else if (name.compare("align", Qt::CaseInsensitive) == 0) setMode(Align);
+    else if (name.compare("mosaic", Qt::CaseInsensitive) == 0) setMode(Mosaic);
     else setMode(Capture);
 }
 
@@ -2400,7 +2407,14 @@ void MainWindow::setOutputDir(const QString& dir) {
 QString MainWindow::fileStem(const QDateTime& utc) const {
     QString stem = winjupos(utc);
     if (!filter_->currentText().trimmed().isEmpty()) stem += "-" + sanitize(filter_->currentText().trimmed());
-    return stem + "-" + sanitize(targetName().isEmpty() ? "capture" : targetName());
+    stem += "-" + sanitize(targetName().isEmpty() ? "capture" : targetName());
+    return recTag_.isEmpty() ? stem : stem + "-" + sanitize(recTag_);
+}
+
+void MainWindow::setRecordingTag(const QString& tag, const QList<QPair<QString, QString>>& notes) {
+    recTag_ = tag;
+    recNotes_ = notes;
+    updateStats();   // (the next file's name)
 }
 
 void MainWindow::startSession(bool record) {
@@ -2564,6 +2578,7 @@ void MainWindow::writeSidecar(const QString& serPath, const CaptureStats& s, con
     if (mount_->hasCoords())
         o << "Mount RA(JNow)=" << QString::number(mount_->ra(), 'f', 5) << " h\nMount Dec(JNow)=" << QString::number(mount_->dec(), 'f', 4) << " deg\n";
     if (automation_ && automation_->holding()) o << "Hold=" << automation_->holdState()["by"].toString() << "\n";
+    for (const auto& [key, value] : recNotes_) o << key << "=" << value << "\n";
     // the target at the middle of the recording: where it stood, how big, which longitude faced the camera, the scale
     std::optional<analysis::Site> site;
     if (settings_.latitude && settings_.longitude) site = analysis::Site{*settings_.latitude, *settings_.longitude};
@@ -2597,6 +2612,7 @@ void MainWindow::updateStats() {
                          : mode_ == Binocular ? "Live stack · two cameras, one picture"
                          : mode_ == Sequence  ? "Sequence · a recording per filter, round after round"
                          : mode_ == Align     ? "Drift alignment · the polar axis from the target's drift"
+                         : mode_ == Mosaic    ? "Mosaic · the disc in tiles, for stitching"
                                               : "");
     if (mode_ == Adc) updateAdcContext();
     updateRemoteUi();

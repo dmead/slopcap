@@ -7,6 +7,7 @@
 #include "app/sky.hpp"
 #include "analysis/align.hpp"
 #include "analysis/ephemeris.hpp"
+#include "analysis/mosaic.hpp"
 #include "analysis/sidecar.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/focuser.hpp"
@@ -957,6 +958,169 @@ void Automation::gate(const QJsonObject& request, const Done& given) {
     check();
 }
 
+// ================================================================ a mosaic
+
+struct Automation::Mosaic {
+    QString body;
+    analysis::MosaicPlan plan;
+    quint64 frames = 0;
+    double seconds = 0, settle = 3;
+    int at = 0;
+    QJsonArray results;
+    Done done;
+};
+
+QJsonObject Automation::mosaicPlan(const QJsonObject& request) const {
+    QString body = request.contains("body") ? text(request["body"]) : text(request["arg"]);
+    if (body.isEmpty()) {
+        const QString target = w_.status()["target"].toString();
+        body = target.compare("Sun", Qt::CaseInsensitive) == 0 ? QString("Sun") : QString("Moon");
+    }
+    const auto b = analysis::bodyFromName(body.toStdString());
+    if (!b || (*b != analysis::Body::Moon && *b != analysis::Body::Sun)) return refused("a mosaic is of the Moon or the Sun");
+    const QJsonObject cam = w_.status()["camera"].toObject();
+    if (cam.isEmpty()) return refused("no camera");
+    const Settings& site = w_.settings();
+    const auto scale = analysis::imageScale(site.focalLengthMm > 0 ? std::optional<double>(site.focalLengthMm) : std::nullopt,
+                                            cam["pixelUm"].toDouble(), std::max(1, cam["bin"].toInt()));
+    if (!scale) return refused("the field isn't known: give the focal length in Options (and a camera that says its pixel size)");
+    const QString roi = cam["roi"].toString().section('+', 0, 0);
+    double width = roi.section('x', 0, 0).toDouble() * *scale, height = roi.section('x', 1, 1).toDouble() * *scale;
+    const QString turned = text(request["turned"]).toLower();
+    if (turned == "yes" || turned == "1" || turned == "true") std::swap(width, height);
+    std::optional<analysis::Site> where;
+    if (site.latitude && site.longitude) where = analysis::Site{*site.latitude, *site.longitude};
+    const double diameter = analysis::bodyState(*b, jdNow(), where).diameterArcsec;
+    const auto plan = analysis::planMosaic(diameter, width, height, number(request, "overlap", 0.2), number(request, "margin", 0.03));
+    QJsonArray tiles;
+    for (const auto& t : plan.tiles) tiles.append(QJsonArray{round1(t.east), round1(t.north), t.row, t.column});
+    return {{"ok", true},
+            {"body", QString(analysis::bodyName(*b))},
+            {"diameter", round1(diameter)},
+            {"fieldWidth", round1(plan.fieldWidth)},
+            {"fieldHeight", round1(plan.fieldHeight)},
+            {"rows", plan.rows},
+            {"columns", plan.columns},
+            {"tiles", tiles}};
+}
+
+void Automation::mosaic(const QJsonObject& request, const Done& given) {
+    if (progress_.value("running").toString() == "mosaic") return given(refused("a mosaic is already running (stop it first)"));
+    const QJsonObject planned = mosaicPlan(request);
+    if (!planned["ok"].toBool()) return given(planned);
+    const QString body = planned["body"].toString();
+    if (body == "Sun" && text(request["sun"]).compare("yes", Qt::CaseInsensitive) != 0)
+        return given(refused("the Sun only with a solar filter over the whole aperture: sun=yes says that it is on"));
+    const double overlap = number(request, "overlap", 0.2), settle = number(request, "settle", 3);
+    if (overlap < 0.05 || overlap > 0.6) return given(refused("overlap is the share of the field neighbours share: 0.05 to 0.6"));
+    if (settle < 0 || settle > 60) return given(refused("settle is the seconds to wait after each slew: 0 to 60"));
+    const QJsonObject status = w_.status();
+    if (status["camera"].toObject()["remote"].toBool()) return given(refused("a mosaic runs on the SlopCap that has the camera"));
+    if (status["state"].toString() == "recording") return given(refused("not while recording"));
+    auto& mount = w_.mountDevice();
+    if (!mount.ready()) return given(refused("no mount"));
+    if (mount.parked() == true) return given(refused("the mount is parked: unpark it first"));
+    const Settings& site = w_.settings();
+    if (!site.latitude || !site.longitude) return given(refused("no site: give it in Options (the mount goes to where the body is from there)"));
+    auto mo = std::make_shared<Mosaic>();
+    mo->body = body;
+    mo->settle = settle;
+    mo->frames = static_cast<quint64>(std::max(0.0, number(request, "frames", 0)));
+    mo->seconds = std::max(0.0, number(request, "seconds", 0));
+    if (mo->frames == 0 && mo->seconds <= 0) {   // the Capture tab's limit, else 500 frames
+        mo->frames = static_cast<quint64>(status["limitFrames"].toInteger());
+        mo->seconds = status["limit"].toDouble();
+        if (mo->frames == 0 && mo->seconds <= 0) mo->frames = 500;
+    }
+    for (const auto& v : planned["tiles"].toArray()) {
+        const auto t = v.toArray();
+        mo->plan.tiles.push_back({t[2].toInt(), t[3].toInt(), t[0].toDouble(), t[1].toDouble()});
+    }
+    mo->plan.rows = planned["rows"].toInt(), mo->plan.columns = planned["columns"].toInt();
+    const int n = static_cast<int>(mo->plan.tiles.size());
+    if (n == 0) return given(refused("no tiles: the field or the disc is none"));
+    if (n > 400) return given(refused(QString("%1 tiles: a longer focal length than this wants a frame larger than it is").arg(n)));
+    const double fps = std::max(1.0, status["fps"].toDouble());
+    const double perTile = static_cast<double>(mo->frames) + std::ceil(mo->seconds * fps);
+    const double needGB = perTile * n * status["camera"].toObject()["frameBytes"].toDouble() / 1e9;
+    const double freeGB = status["freeGB"].toDouble(), reserve = std::max(0.0, number(request, "reserve", 10));
+    if (needGB + reserve > freeGB)
+        return given(refused(QString("not enough disk: %1 tiles need %2 GB, and %3 GB are free (%4 GB are left alone: reserve=)")
+                                 .arg(n)
+                                 .arg(round1(needGB))
+                                 .arg(round1(freeGB))
+                                 .arg(round1(reserve))));
+    qInfo().noquote() << QString("mosaic: %1 in %2 tiles (%3 rows, %4 columns), a field of %5\" x %6\"")
+                             .arg(body)
+                             .arg(n)
+                             .arg(mo->plan.rows)
+                             .arg(mo->plan.columns)
+                             .arg(planned["fieldWidth"].toDouble())
+                             .arg(planned["fieldHeight"].toDouble());
+    mo->done = [this, given](const QJsonObject& r) {
+        w_.setRecordingTag({});
+        setProgress({});
+        given(r);
+    };
+    mosaicStep(mo);
+}
+
+void Automation::mosaicStep(const std::shared_ptr<Mosaic>& mo) {
+    const int n = static_cast<int>(mo->plan.tiles.size());
+    if (mo->at >= n)
+        return mo->done({{"ok", true}, {"body", mo->body}, {"rows", mo->plan.rows}, {"columns", mo->plan.columns}, {"tiles", mo->results}});
+    const auto tile = mo->plan.tiles[static_cast<std::size_t>(mo->at)];
+    const QString which = QString("tile %1 of %2").arg(mo->at + 1).arg(n);
+    auto fail = [mo, which](const QString& step) {
+        return [mo, which, step](const QJsonObject& r) {
+            QJsonObject failed = r;
+            failed["at"] = which + ": " + step;
+            failed["tiles"] = mo->results;
+            mo->done(failed);
+        };
+    };
+    auto say = [this, mo, n](const QString& step) {
+        setProgress({{"running", "mosaic"}, {"body", mo->body}, {"tile", mo->at}, {"of", n}, {"step", step}});
+    };
+    // the body's centre now, and the tile's place from it
+    const Settings& site = w_.settings();
+    const auto p = sky::place(mo->body, jdNow(), site.latitude, site.longitude);
+    if (!p) return fail("goto")(refused("no place for " + mo->body));
+    double ra = p->ra + tile.east / 3600 / 15 / std::cos(p->dec * 3.14159265358979323846 / 180);
+    const double dec = std::clamp(p->dec + tile.north / 3600, -90.0, 90.0);
+    ra = std::fmod(ra + 24, 24);
+    say("goto");
+    goTo({{"ra", ra}, {"dec", dec}}, [this, mo, tile, ra, dec, which, fail, say](const QJsonObject& r) {
+        if (!r["ok"].toBool()) return fail("goto")(r);
+        // the body's own rate where the mount has it (a goto by place tracks at the sidereal rate)
+        track({{"arg", mo->body == "Moon" ? "lunar" : "solar"}}, [this, mo, tile, ra, dec, which, fail, say](const QJsonObject&) {
+            say("settle");
+            const Op op = Op::begin(this, [this, mo, tile, ra, dec, which, fail, say](const QJsonObject& settled) {
+                if (!settled["ok"].toBool()) return fail("settle")(settled);
+                say("record");
+                const int count = static_cast<int>(mo->plan.tiles.size());
+                w_.setRecordingTag(QString("tile%1").arg(mo->at + 1, count >= 100 ? 3 : 2, 10, QChar('0')),
+                                   {{"Mosaic", QString("%1, %2 tiles in %3 rows and %4 columns").arg(mo->body).arg(count).arg(mo->plan.rows).arg(mo->plan.columns)},
+                                    {"Tile", QString("%1 of %2 (row %3, column %4, from the north and the east)").arg(mo->at + 1).arg(count).arg(tile.row + 1).arg(tile.column + 1)},
+                                    {"TileOffset", QString("%1 arcsec east, %2 arcsec north of the centre").arg(round1(tile.east)).arg(round1(tile.north))}});
+                record(mo->frames, mo->seconds, [this, mo, tile, ra, dec, fail](const QJsonObject& rec) {
+                    if (!rec["ok"].toBool()) return fail("record")(rec);
+                    mo->results.append(QJsonObject{{"row", tile.row},
+                                                   {"column", tile.column},
+                                                   {"east", round1(tile.east)},
+                                                   {"north", round1(tile.north)},
+                                                   {"ra", std::round(ra * 1e5) / 1e5},
+                                                   {"dec", std::round(dec * 1e4) / 1e4},
+                                                   {"recording", rec["recording"]}});
+                    ++mo->at;
+                    mosaicStep(mo);
+                });
+            });
+            QTimer::singleShot(static_cast<int>(mo->settle * 1000), op.ctx, [op] { op.finish({{"ok", true}}); });
+        });
+    });
+}
+
 // ================================================================ drift alignment
 
 void Automation::drift(const QJsonObject& request, const Done& given) {
@@ -1324,6 +1488,14 @@ QString Automation::describe() const {
     if (what == "expose") return "Setting the exposure";
     if (what == "goto") return "Going to " + progress_.value("to").toString();
     if (what == "drift") return QString("Measuring the drift: %1 s left").arg(progress_.value("left").toInt());
+    if (what == "mosaic") {
+        const QString step = progress_.value("step").toString();
+        return QString("Mosaic of the %1 · tile %2 of %3 · %4")
+            .arg(progress_.value("body").toString())
+            .arg(progress_.value("tile").toInt() + 1)
+            .arg(progress_.value("of").toInt())
+            .arg(step == "goto" ? "going there" : step == "settle" ? "settling" : "recording");
+    }
     if (what == "gate")
         return QString("Waiting for steady air: %1, %2 % wanted")
             .arg(progress_.contains("now") ? QString("now %1 % of the best").arg(std::lround(progress_.value("now").toDouble() * 100)) : QString("still watching"))

@@ -9,6 +9,8 @@
 //   goto      the mount to a body by its name (or to a place), refused below the horizon; sync: "you point at this
 //             body now"; track: tracking on and off, the mount's rates, and a body's own motion against the stars
 //             followed with the mount's rate offsets, kept up to date while it goes on
+//   mosaic    the Moon or the Sun in tiles: the mount to each tile's place in turn, a moment to settle, a recording
+//             of each, named and noted as the tile it is (analysis/mosaic.hpp lays them out)
 //   drift     drift alignment: the target watched for a while as the mount tracks it, its drift in declination
 //             turned into how far the polar axis is off and which way to turn it (analysis/align.hpp)
 //   gate      a recording started when the air is steady: the live sharpness (app/seeing.hpp) up to a share of
@@ -83,6 +85,15 @@ public:
     /// scatter, samples, hourAngle, altitude, place, east / low / azimuthTurn (arcminutes), advice, and points: the
     /// target's [seconds, arcseconds north] for a graph.
     void drift(const QJsonObject& request, const Done& done);
+    /// request: arg or body ("Moon" or "Sun"; else the target, if it is one of them), overlap (0.2), frames or seconds
+    /// a tile (else the Capture tab's limit, else 500 frames), settle (seconds after each slew: 3), turned ("yes": the
+    /// camera's long side along declination), margin (0.03), sun=yes for the Sun, reserve (GB to leave free: 10). The
+    /// field is the frame as it is now. Answered with tiles: for each its row, column, east, north (arcseconds from the
+    /// disc's centre), ra, dec and recording; and rows, columns, body.
+    void mosaic(const QJsonObject& request, const Done& done);
+    /// The tiles a mosaic of `body` would have now, with these (as mosaic() takes them): fieldWidth, fieldHeight,
+    /// diameter (arcseconds), rows, columns, tiles [[east, north, row, column] ...]; or ok false and why not.
+    QJsonObject mosaicPlan(const QJsonObject& request) const;
     /// request: arg "on" or "off" (none: how it is doing), by ("auto": the frame where it can move and no recording
     /// runs, else the mount; "roi"; "mount"), tolerance (pixels off the middle that are let be; 0: 4 % of the frame's
     /// smaller side, 8 at least), period (seconds between looks: 2). Answered at once, or, where the mount's way
@@ -133,6 +144,8 @@ private:
     void holdByFrame(const QJsonObject& disc, double error);
     void holdByMount(double dx, double dy, double error, double tolerance);
     struct Sequence;      ///< one sequence, as it goes
+    struct Mosaic;        ///< one mosaic, as it goes
+    void mosaicStep(const std::shared_ptr<Mosaic>& mo);
     void exposeStep(const QString& control, double level, double tolerance, int iteration, const Done& done);
     void centreByRoi(double tolerance, const Done& done);
     void centreByMount(double tolerance, double seconds, const Done& done);

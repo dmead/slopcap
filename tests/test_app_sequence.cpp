@@ -105,7 +105,7 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
     checkBox(seq->left(), "Focus with a sweep")->setChecked(false);
     CHECK_FALSE(named<QSpinBox>(seq->left(), "Sweep range")->isEnabled());
     run->click();
-    CHECK(seq->message() == "no camera");
+    CHECK(seq->message() == "No camera");
     CHECK_FALSE(seq->running());
 
     // a camera (a recording replayed), and the plan as a script writes it: no filter asked for, twenty frames, the

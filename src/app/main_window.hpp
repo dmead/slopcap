@@ -10,6 +10,7 @@
 //              live stack of both, fused | the picture's controls
 //   Sequence   the plan: filters, amounts, rounds | live preview | how the run is going (app/sequence_panel.hpp)
 //   Align      drift alignment: what to do, Measure, what to turn | live preview | the drift, where the mount points
+//   Mosaic     the Moon or the Sun in tiles: the plan | live preview | the tiles over the disc, the run
 #pragma once
 
 #include "analysis/disc.hpp"
@@ -69,6 +70,7 @@ namespace slopcap::app {
 
 class AdcPanel;
 class AlignPanel;
+class MosaicPanel;
 class Automation;
 class BinocularPanel;
 class CamerasPage;
@@ -100,7 +102,7 @@ class TonightPage;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    enum Mode { Capture = 0, Focus = 1, Collimate = 2, Adc = 3, Binocular = 4, Align = 5, Sequence = 6 };
+    enum Mode { Capture = 0, Focus = 1, Collimate = 2, Adc = 3, Binocular = 4, Align = 5, Sequence = 6, Mosaic = 7 };
 
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
@@ -110,7 +112,7 @@ public:
     void toggleRecording();
     void stopCapture() { stopSession(); }
     void printSummary() const;                   ///< status to stdout (smoke tests)
-    void showTab(const QString& name);           ///< capture / focus / collimate / adc / align / livestack (or binocular) / sequence
+    void showTab(const QString& name);           ///< capture / focus / collimate / adc / align / livestack (or binocular) / sequence / mosaic
     /// Open one of the rail's panes: cameras, wheel, focuser, mount or options; empty: close the open one.
     /// mount:settings and mount:log open the Mount pane at that part.
     void showPane(const QString& name);
@@ -159,6 +161,10 @@ public:
     bool deviceReady(const QString& device) const;   ///< camera, wheel, focuser or mount
     /// No boxes that wait for an answer: what they would say goes to the footer and the log, and counts in failures().
     void setUnattended(bool on) { unattended_ = on; }
+    bool unattended() const { return unattended_; }
+    /// What the next recordings are part of (a mosaic's tile): `tag` goes into their file names after the target
+    /// ("...-Moon-tile03.ser"), `notes` into their .txt as KEY=VALUE lines. Empty: nothing.
+    void setRecordingTag(const QString& tag, const QList<QPair<QString, QString>>& notes = {});
     int failures() const { return failures_; }   ///< things asked for that could not be done (the program's exit code)
     void noteFailure(const QString& what);       ///< ... one more, logged
     /// Quit without leaving anything half done: the recording saved, a running sweep stopped and the focuser back where
@@ -294,6 +300,8 @@ private:
     int measureIds_ = 0;
     void takeMeasures(const LatestFrame::Frame& f);
     QString recordingPath_, outDir_;
+    QString recTag_;                         ///< setRecordingTag()
+    QList<QPair<QString, QString>> recNotes_;
     QDateTime recStartUtc_;
     std::map<std::string, double> recControls_;
     std::optional<QPoint> roiCentre_;
@@ -389,6 +397,7 @@ private:
     BinocularPanel* bino_ = nullptr;
     SequencePanel* sequence_ = nullptr;
     AlignPanel* align_ = nullptr;
+    MosaicPanel* mosaic_ = nullptr;
     TipsWindow* tips_ = nullptr;                ///< made when first shown
     LiveInset* liveInset_ = nullptr;            ///< Focus tab: the camera, while the chart has the middle
     FocusCurveInset* curveInset_ = nullptr;     ///< the other tabs: the sweep's curves over a corner of the preview

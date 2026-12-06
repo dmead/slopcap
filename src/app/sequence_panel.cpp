@@ -49,6 +49,12 @@ W* yielding(W* w) {
     return w;
 }
 
+/// The automation's answers are for scripts too, so they begin in lower case: as a sentence on the page, a capital.
+QString sentence(QString s) {
+    if (!s.isEmpty()) s[0] = s[0].toUpper();
+    return s;
+}
+
 QString thousands(qint64 v) { return QLocale(QLocale::English).toString(v); }
 
 QString lengthText(double seconds) {
@@ -419,7 +425,7 @@ void SequencePanel::run() {
         if (r["ok"].toBool()) return say(QString("Done: %1 recording%2.").arg(made).arg(made == 1 ? "" : "s"));
         const QString why = r["error"].toString(), at = r["at"].toString();
         say(why == "stopped" ? QString("Stopped%1, after %2 of %3 recordings.").arg(at.isEmpty() ? QString() : " at " + at).arg(made).arg(recordings)
-                             : QString("%1%2").arg(at.isEmpty() ? QString() : at + ": ", why),
+                             : sentence(QString("%1%2").arg(at.isEmpty() ? QString() : at + ": ", why)),
             why != "stopped");
     });
     follow();

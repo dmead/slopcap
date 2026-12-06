@@ -2,6 +2,8 @@
 // moves with a simulated mount (the camera turned on the telescope, as it always is). Measuring it, exposing to a
 // level, centring it by moving the frame and by the mount's guide pulses, a sequence through the filters, stopping.
 #include "analysis/align.hpp"
+#include "analysis/mosaic.hpp"
+#include "app/mosaic_panel.hpp"
 #include "app/automation.hpp"
 #include "app/align_panel.hpp"
 #include "app/control_port.hpp"
@@ -1003,6 +1005,122 @@ TEST_CASE("align: the polar axis from the target's drift, on the meridian and in
     button(p.align->left(), "Stop")->click();
     CHECK(waitFor([&] { return !p.align->measuring() && p.align->message() == "Stopped."; }, 5000));
     CHECK(button(p.align->left(), "Measure the drift"));
+    CHECK(Modals::get().takeUnexpected().isEmpty());
+    p.mount->close();
+    clearSettings();
+}
+
+TEST_CASE("mosaic: the Moon in tiles, the mount to each, a recording of each", "[app][automation][mosaic]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    // the site so that the Moon stands overhead as the test runs; a focal length that makes the fake camera's 640 x 480
+    // a field of 20' x 15' (1.875" a pixel)
+    const double jd = analysis::julianDate(std::chrono::system_clock::now());
+    const auto moon = analysis::bodyState(analysis::Body::Moon, jd);
+    double lon = moon.ra * 15 - analysis::localSiderealDeg(jd, 0);
+    while (lon > 180) lon -= 360;
+    while (lon < -180) lon += 360;
+    {
+        QSettings st;
+        st.setValue("site/latitude", std::clamp(moon.dec, -80.0, 80.0));
+        st.setValue("site/longitude", lon);
+        st.setValue("optics/focalLengthMm", 206.265 * 2.9 / 1.875);
+    }
+    TempDir dir;
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.setOutputDir(dir.file("out"));
+    w.resize(1600, 1000);
+    w.show();
+    auto& a = w.automation();
+    auto mosaic = [&](QJsonObject request, int ms = 120000) { return answer([&](const auto& done) { a.mosaic(request, done); }, ms); };
+
+    CHECK(mosaic({{"body", "Moon"}})["error"].toString() == "no camera");
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Target", "Moon").isEmpty());
+    CHECK(mosaic({{"body", "Jupiter"}})["error"].toString() == "a mosaic is of the Moon or the Sun");
+    CHECK(mosaic({{"body", "Moon"}})["error"].toString() == "no mount");
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sky.mount); });
+    REQUIRE(waitFor([&] { return p.mount->ready() && p.mount->hasCoords(); }, 5000));
+    CHECK(mosaic({{"body", "Sun"}})["error"].toString().startsWith("the Sun only with a solar filter"));
+    CHECK(mosaic({{"body", "Moon"}, {"overlap", 0.9}})["error"].toString().startsWith("overlap is"));
+
+    // the plan: the field from the frame and the focal length, the Moon's size tonight
+    const QJsonObject plan = a.mosaicPlan({{"body", "Moon"}, {"overlap", 0.2}});
+    REQUIRE(plan["ok"].toBool());
+    CHECK(plan["fieldWidth"].toDouble() == Approx(1200).margin(1));
+    CHECK(plan["fieldHeight"].toDouble() == Approx(900).margin(1));
+    CHECK(plan["diameter"].toDouble() == Approx(moon.diameterArcsec).epsilon(0.03));
+    const auto expected = analysis::planMosaic(plan["diameter"].toDouble(), 1200, 900, 0.2);
+    const int n = static_cast<int>(expected.tiles.size());
+    REQUIRE(plan["tiles"].toArray().size() == n);
+    REQUIRE(n >= 4);
+    CHECK(n <= 9);
+    // turned a quarter: the field's long side north-south
+    CHECK(a.mosaicPlan({{"body", "Moon"}, {"turned", "yes"}})["fieldWidth"].toDouble() == Approx(900).margin(1));
+
+    // ---- the tab shows it
+    p.modes->button(MainWindow::Mosaic)->click();
+    REQUIRE(p.mode == MainWindow::Mosaic);
+    CHECK(p.mosaic->left()->isVisible());
+    CHECK(p.mosaic->tiles() == n);
+    CHECK(p.mosaic->estimate().startsWith(QString("%1 tiles in %2 rows").arg(n).arg(expected.rows)));
+    CHECK(p.mosaic->estimate().contains("a field of 20.0′ × 15.0′"));
+
+    // ---- a run: each tile gone to, settled on and recorded, named and noted as the tile it is
+    QJsonObject r = mosaic({{"body", "Moon"}, {"frames", 8}, {"settle", 0.2}, {"overlap", 0.2}, {"reserve", 0}});
+    CAPTURE(r["error"].toString().toStdString(), r["at"].toString().toStdString());
+    REQUIRE(r["ok"].toBool());
+    CHECK(r["rows"].toInt() == expected.rows);
+    const QJsonArray tiles = r["tiles"].toArray();
+    REQUIRE(tiles.size() == n);
+    for (int i = 0; i < n; ++i) {
+        CAPTURE(i);
+        const QJsonObject t = tiles[i].toObject();
+        CHECK(t["row"].toInt() == expected.tiles[static_cast<std::size_t>(i)].row);
+        CHECK(t["column"].toInt() == expected.tiles[static_cast<std::size_t>(i)].column);
+        const QJsonObject rec = t["recording"].toObject();
+        CHECK(rec["frames"].toInt() == 8);
+        CHECK(rec["file"].toString().endsWith(QString("-Moon-tile%1.ser").arg(i + 1, 2, 10, QChar('0'))));
+        QFile notes(QString(rec["path"].toString()).replace(".ser", ".txt"));
+        REQUIRE(notes.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString text = QString::fromUtf8(notes.readAll());
+        CHECK(text.contains(QString("Tile=%1 of %2 (row ").arg(i + 1).arg(n)));
+        CHECK(text.contains("Mosaic=Moon, "));
+        CHECK(text.contains("TileOffset="));
+        // the tile's place: the Moon's centre then, moved by the tile's offset
+        const double cosDec = std::cos(t["dec"].toDouble() * 3.14159265358979323846 / 180);
+        CHECK(t["east"].toDouble() == Approx(expected.tiles[static_cast<std::size_t>(i)].east).margin(0.2));
+        (void)cosDec;
+    }
+    // the mount ended at the last tile, which is where the Moon was plus its offset
+    const QJsonObject last = tiles[n - 1].toObject();
+    CHECK(analysis::separationDeg(p.mount->ra(), p.mount->dec(), last["ra"].toDouble(), last["dec"].toDouble()) < 0.05);
+    const auto now = analysis::bodyState(analysis::Body::Moon, analysis::julianDate(std::chrono::system_clock::now()),
+                                         analysis::Site{std::clamp(moon.dec, -80.0, 80.0), lon});
+    const double off = std::hypot(last["east"].toDouble(), last["north"].toDouble()) / 3600;
+    CHECK(analysis::separationDeg(last["ra"].toDouble(), last["dec"].toDouble(), now.ra, now.dec) == Approx(off).margin(0.03));
+    CHECK(w.status()["camera"].toObject()["roi"].toString().startsWith("640x480"));
+    // the next recording is no tile's
+    REQUIRE(w.setNamed("RecordFrames", "5").isEmpty());
+    REQUIRE(waitFor([&] { return !p.recording; }, 10000));
+    pump(300);
+    QStringList names = QDir(dir.file("out")).entryList({"*.ser"});
+    CHECK(names.filter("tile").size() == n);
+    CHECK(names.size() == n + 1);
+
+    // ---- from the tab, stopped: answered as stopped, with the tiles it had
+    button(p.mosaic->left(), "Run the mosaic")->click();
+    REQUIRE(waitFor([&] { return p.mosaic->running(); }, 3000));
+    CHECK(a.describe().startsWith("Mosaic of the Moon · tile 1 of "));
+    REQUIRE(waitFor([&] { return p.mosaic->log().size() >= 1; }, 60000));
+    button(p.mosaic->left(), "Stop the mosaic")->click();
+    CHECK(waitFor([&] { return !p.mosaic->running() && p.mosaic->message().startsWith("Stopped at tile "); }, 10000));
+    CHECK(button(p.mosaic->left(), "Run the mosaic"));
     CHECK(Modals::get().takeUnexpected().isEmpty());
     p.mount->close();
     clearSettings();
