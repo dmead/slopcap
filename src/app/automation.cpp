@@ -2,6 +2,7 @@
 
 #include "app/focus_controller.hpp"
 #include "app/main_window.hpp"
+#include "app/seeing.hpp"
 #include "app/settings.hpp"
 #include "app/sky.hpp"
 #include "analysis/ephemeris.hpp"
@@ -879,6 +880,71 @@ void Automation::holdByMount(double dx, double dy, double error, double toleranc
     });
 }
 
+// ================================================================ waiting for steady air
+
+void Automation::gate(const QJsonObject& request, const Done& given) {
+    const double level = number(request, "level", 0.85), wait = number(request, "wait", 600);
+    if (level < 0.5 || level > 0.99) return given(refused("level is the share of the best sharpness to wait for: 0.5 to 0.99"));
+    if (wait <= 0) return given(refused("wait is the most seconds to wait: more than 0"));
+    quint64 frames = static_cast<quint64>(std::max(0.0, number(request, "frames", 0)));
+    double seconds = std::max(0.0, number(request, "seconds", 0));
+    const QJsonObject status = w_.status();
+    if (status["camera"].toObject().isEmpty()) return given(refused("no camera"));
+    if (status["camera"].toObject()["remote"].toBool()) return given(refused("the air is watched on the SlopCap that has the camera"));
+    if (status["state"].toString() == "recording") return given(refused("already recording"));
+    if (frames == 0 && seconds <= 0) {   // the Capture tab's limit
+        frames = static_cast<quint64>(status["limitFrames"].toInteger());
+        seconds = status["limit"].toDouble();
+    }
+    if (frames == 0 && seconds <= 0)
+        return given(refused("a recording the air starts has to end by itself: give frames= or seconds=, or set a Limit"));
+    // (what it says changes as it waits, so it is said here, and taken back here, not by shown())
+    const bool showing = progress_.isEmpty();
+    const QJsonObject what{{"running", "gate"}, {"level", level}};
+    if (showing) setProgress(what);
+    const Done done = [this, showing, given](const QJsonObject& r) {
+        if (showing && progress_.value("running").toString() == "gate") setProgress({});
+        given(r);
+    };
+    const Op op = Op::begin(this, done);
+    auto clock = std::make_shared<QElapsedTimer>();
+    clock->start();
+    auto* poll = new QTimer(op.ctx);
+    auto check = [this, op, level, wait, frames, seconds, clock, poll, what] {
+        const auto now = w_.seeing().now();
+        if (progress_.value("running").toString() == "gate") {   // (a sequence says what it is doing itself)
+            QJsonObject p = what;
+            if (now) p["now"] = std::round(*now * 100) / 100;
+            setProgress(p);
+        }
+        if (now && *now >= level) {
+            poll->stop();
+            const double at = *now;
+            qInfo().noquote() << QString("gate: the air is steady (%1 % of the best, wanted %2 %): recording").arg(std::lround(at * 100)).arg(std::lround(level * 100));
+            if (progress_.value("step").toString() == "steady") {   // a sequence's: it says what it does now
+                QJsonObject recording = progress_;
+                recording["step"] = "record";
+                setProgress(recording);
+            }
+            // the recording answers for the wait; the op is ended first, so that stop() during it is the recording's
+            Done then = [op, at](const QJsonObject& r) {
+                QJsonObject out = r;
+                out["seeing"] = std::round(at * 100) / 100;
+                op.finish(out);
+            };
+            return record(frames, seconds, then);
+        }
+        if (static_cast<double>(clock->elapsed()) >= wait * 1000)
+            op.fail(QString("the air did not get steady enough in %1 s (it is at %2 of the best; %3 % was wanted)")
+                        .arg(wait)
+                        .arg(now ? QString("%1 %").arg(std::lround(*now * 100)) : QString("? %"))
+                        .arg(std::lround(level * 100)));
+    };
+    connect(poll, &QTimer::timeout, op.ctx, check);
+    poll->start(250);
+    check();
+}
+
 // ================================================================ a sequence
 
 struct Automation::Sequence {
@@ -892,6 +958,8 @@ struct Automation::Sequence {
     bool sweepOn = true;
     int range = 150, step = 15, frames = 30;
     QString centre = "auto";
+    double steady = 0;    ///< each recording waits for the air to be this steady (0: it doesn't)
+    double steadyWait = 300;
     int rounds = 1;       ///< times through the filters
     double every = 0;     ///< seconds from one round's start to the next's (0: one after the other)
     bool again = false;   ///< each round finds the exposure and the focus anew (else the first round's are used again)
@@ -934,6 +1002,9 @@ void Automation::sequence(const QJsonObject& request, const Done& done) {
     const QString againSpec = request.contains("again") ? text(request["again"]).toLower() : QString("no");
     if (!QStringList{"yes", "no", "1", "0", "true", "false"}.contains(againSpec)) return done(refused("again is yes (each round finds the exposure and the focus anew) or no"));
     sq->again = againSpec == "yes" || againSpec == "1" || againSpec == "true";
+    sq->steady = number(request, "steady", 0);
+    if (sq->steady != 0 && (sq->steady < 0.5 || sq->steady > 0.99)) return done(refused("steady is the share of the best sharpness to wait for: 0.5 to 0.99 (0: don't wait)"));
+    sq->steadyWait = number(request, "steadyWait", 300);
     sq->level = number(request, "level", 0.8);
     if (sq->level != 0 && (sq->level <= 0.02 || sq->level >= 0.98)) return done(refused("level is between 0.02 and 0.98 of full scale (0: leave the exposure)"));
     const QString sweepSpec = request.contains("sweep") ? text(request["sweep"]) : QString("150/15/30");
@@ -1067,6 +1138,12 @@ void Automation::sequenceStep(const std::shared_ptr<Sequence>& sq) {
         if (known && sq->focus.contains(f.name)) return set("Focus", QString::number(sq->focus[f.name]), next);
         return sweep(sq->range, sq->step, sq->frames, next);
     }
+    if (sq->steady > 0) {
+        QJsonObject waiting = progress_;
+        waiting["step"] = "steady";   // (the gate makes it "record" when the air lets it)
+        setProgress(waiting);
+        return gate({{"level", sq->steady}, {"wait", sq->steadyWait}, {"frames", static_cast<double>(f.frames)}, {"seconds", f.seconds}}, next);
+    }
     record(f.frames, f.seconds, next);
 }
 
@@ -1111,6 +1188,10 @@ QString Automation::describe() const {
     const QString what = progress_.value("running").toString();
     if (what == "expose") return "Setting the exposure";
     if (what == "goto") return "Going to " + progress_.value("to").toString();
+    if (what == "gate")
+        return QString("Waiting for steady air: %1, %2 % wanted")
+            .arg(progress_.contains("now") ? QString("now %1 % of the best").arg(std::lround(progress_.value("now").toDouble() * 100)) : QString("still watching"))
+            .arg(std::lround(progress_.value("level").toDouble() * 100));
     if (what == "centre") return progress_.value("by").toString() == "mount" ? "Centring the target with the mount" : "Centring the frame on the target";
     if (what == "sequence") {
         const QString step = progress_.value("step").toString();
@@ -1122,6 +1203,7 @@ QString Automation::describe() const {
                               : step == "expose" ? "setting the exposure"
                               : step == "sweep"  ? "focusing"
                               : step == "record" ? "recording"
+                              : step == "steady" ? "waiting for steady air"
                                                  : step;
         const QString filter = progress_.value("filter").toString();
         return QString("Sequence · %1%2 (%3 of %4) · %5")

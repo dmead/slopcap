@@ -86,6 +86,7 @@ private:
     QSpinBox* frames_ = nullptr;
     QComboBox* centre_ = nullptr;
     QCheckBox* again_ = nullptr;
+    QCheckBox* steady_ = nullptr;
     QLabel* estimate_ = nullptr;
     QPushButton* run_ = nullptr;
     QLabel* message_ = nullptr;

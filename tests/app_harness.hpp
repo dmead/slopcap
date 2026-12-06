@@ -227,6 +227,8 @@ struct MainWindowProbe {
     QButtonGroup*& bits{w.bits_};
     QCheckBox*& highSpeed{w.highSpeed_};
     QCheckBox*& profiles{w.profiles_};
+    Seeing*& seeing{w.seeing_};
+    QPushButton*& gate{w.gate_};
     QComboBox*& readout{w.readout_};
     std::map<std::string, QDoubleSpinBox*>& controlBoxes{w.controlBoxes_};
     QComboBox*& limit{w.limit_};

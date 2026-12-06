@@ -19,6 +19,7 @@
 #include "app/mount_pane.hpp"
 #include "app/mount_section.hpp"
 #include "app/raw_histogram.hpp"
+#include "app/seeing.hpp"
 #include "app/sequence_panel.hpp"
 #include "app/session_page.hpp"
 #include "app/temperature_graph.hpp"
@@ -203,6 +204,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     mount_ = new devices::Mount(focus_->indi(), this);   // same INDI server as the focuser
     wheel_ = new devices::FilterWheel(this);
     automation_ = new Automation(*this, this);   // (asked nothing until the window is built)
+    seeing_ = new Seeing(this);
+    seeingClock_.start();
     logDevices();
     preview_ = new preview::PreviewWidget;
     collim_ = new CollimationPanel(preview_, this);
@@ -275,6 +278,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     v->addWidget(footer_);
     setCentralWidget(root);
     connect(automation_, &Automation::changed, this, &MainWindow::showAutomation);
+    connect(automation_, &Automation::changed, this, &MainWindow::showGate);
     connect(automation_, &Automation::holdChanged, this, &MainWindow::showHold);
     connect(automation_, &Automation::followChanged, this, [this] { mountSection_->setFollowing(automation_->following()); });
 
@@ -1198,6 +1202,56 @@ QWidget* MainWindow::buildCaptureRight() {
                                      : "Centre: " + r["error"].toString());
         });
     });
+    // how steady the air is: the live sharpness over the last minutes, and a recording started when it is sharp
+    v->addWidget(theme::section("Seeing"));
+    seeingGraph_ = new SeeingGraph(*seeing_);
+    seeingGraph_->setToolTip("The target's sharpness over the last three minutes, as a share of the best in that time: with the focus left "
+                             "alone, what moves it is the air");
+    v->addWidget(seeingGraph_);
+    tSeeing_ = theme::label("", "muted");
+    tSeeing_->setWordWrap(true);
+    tSeeing_->setAccessibleName("Seeing now");
+    v->addWidget(tSeeing_);
+    auto* gateRow = new QHBoxLayout;
+    gateRow->setSpacing(6);
+    gate_ = theme::button("Record when steady");
+    gate_->setToolTip("Start a recording as soon as the sharpness is up to this share of the last minutes' best (for the Capture "
+                      "tab's limit); pressed again while it waits, it stops waiting");
+    gateLevel_ = new QSpinBox;
+    gateLevel_->setRange(50, 99);
+    gateLevel_->setValue(QSettings().value("seeing/level", 85).toInt());
+    gateLevel_->setSuffix(" %");
+    gateLevel_->setProperty("role", "mono");
+    gateLevel_->setAccessibleName("Steady level");
+    gateLevel_->setKeyboardTracking(false);
+    gateRow->addWidget(gate_, 1);
+    gateRow->addWidget(gateLevel_);
+    v->addLayout(gateRow);
+    connect(gateLevel_, &QSpinBox::valueChanged, this, [this](int level) {
+        QSettings().setValue("seeing/level", level);
+        if (automation_->progress().value("running").toString() != "gate") seeingGraph_->setLevel(level / 100.0);
+    });
+    seeingGraph_->setLevel(gateLevel_->value() / 100.0);
+    connect(gate_, &QPushButton::clicked, this, [this] {
+        if (automation_->progress().value("running").toString() == "gate") return automation_->stop();
+        automation_->gate({{"level", gateLevel_->value() / 100.0}}, [this](const QJsonObject& r) {
+            if (r["ok"].toBool()) return;   // (the recording's own "Saved ..." line says it)
+            message(r["error"].toString() == "stopped" ? QString("Stopped waiting for steady air") : "Record when steady: " + r["error"].toString());
+        });
+    });
+    connect(seeing_, &Seeing::changed, this, [this] {
+        if (!tSeeing_->isVisible()) return;
+        const auto now = seeing_->now();
+        tSeeing_->setText(now ? QString("Now %1 % of the best in the last minutes").arg(std::lround(*now * 100))
+                              : cam_ ? QString("Watching the target's sharpness: a few seconds more") : QString("No camera"));
+    });
+    // a new frame or another focus is another sharpness: the air is watched afresh
+    connect(&focus_->focuser(), &devices::Focuser::arrived, seeing_, &Seeing::clear);
+    connect(focus_, &FocusController::liveUpdated, this, [this] {
+        const auto& last = focus_->live().last;
+        if (last.channels > 0) seeing_->add(last.ch[last.channels == 3 ? 1 : 0].sharpness, seeingClock_.elapsed());
+    });
+
     auto* focuser = new FocuserSection(*focus_);
     connect(focuser, &FocuserSection::openFocusMode, this, [this] { setMode(Focus); });
     // its sweep is the Focus tab's (one set of settings): the presets kept in step both ways, Run runs that panel's
@@ -1577,6 +1631,8 @@ void MainWindow::disconnectCamera() {
 }
 
 void MainWindow::populateCameraUi() {
+    if (seeing_) seeing_->clear();   // (another camera or another frame: another sharpness)
+    if (gate_) showGate();
     const bool have = static_cast<bool>(cam_);
     noCamera_->setVisible(!have);
     cameraBox_->setVisible(have);
@@ -1823,6 +1879,12 @@ QWidget* MainWindow::buildAutomationBar() {
     connect(stop, &QPushButton::clicked, this, [this] { automation_->stop(); });
     autoBar_->setVisible(false);
     return autoBar_;
+}
+
+void MainWindow::showGate() {
+    const bool waiting = automation_->progress().value("running").toString() == "gate";
+    gate_->setText(waiting ? "Stop waiting" : "Record when steady");
+    gate_->setEnabled(waiting || (cam_ && !recording_ && !automation_->busy()));
 }
 
 void MainWindow::showAutomation() {
@@ -2430,7 +2492,8 @@ void MainWindow::writeSidecar(const QString& serPath, const CaptureStats& s, con
 
 void MainWindow::updateStats() {
     if (!fState_) return;
-    followProfile();   // (the target or the filter may be another: by the user, the wheel or a script)
+    followProfile();
+    if (gate_) showGate();   // (the target or the filter may be another: by the user, the wheel or a script)
     // next file name, as it will be at the start (renamed to mid-capture when it ends)
     if (nextFile_ && !recording_) {
         // ~ for home, and a break opportunity after each separator so a long path wraps inside the column

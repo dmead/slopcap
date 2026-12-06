@@ -127,6 +127,10 @@ SequencePanel::SequencePanel(MainWindow& window, QObject* parent) : QObject(pare
     again_ = new QCheckBox("Find exposure and focus again every round");
     again_->setToolTip("Otherwise the first round's are put back for each filter, which takes a moment where finding them takes a minute");
     l->addWidget(again_);
+    steady_ = new QCheckBox("Wait for steady air before each recording");
+    steady_->setToolTip("Each recording starts once the target's sharpness is up to the share of the last minutes' best set beside "
+                        "\"Record when steady\" on the Capture tab (it waits five minutes at most)");
+    l->addWidget(steady_);
 
     l->addStretch(1);
     estimate_ = theme::label("", "muted");
@@ -176,7 +180,7 @@ SequencePanel::SequencePanel(MainWindow& window, QObject* parent) : QObject(pare
         if (!spec.isEmpty()) setFilters(spec.join(','));
     });
     for (auto* b : {rounds_, every_, level_, range_, step_, frames_}) connect(b, &QSpinBox::valueChanged, this, &SequencePanel::changed);
-    for (auto* c : {expose_, focus_, again_}) connect(c, &QCheckBox::toggled, this, &SequencePanel::changed);
+    for (auto* c : {expose_, focus_, again_, steady_}) connect(c, &QCheckBox::toggled, this, &SequencePanel::changed);
     connect(centre_, &QComboBox::currentIndexChanged, this, &SequencePanel::changed);
     connect(run_, &QPushButton::clicked, this, &SequencePanel::run);
     connect(&w_.automation(), &Automation::changed, this, &SequencePanel::follow);
@@ -334,7 +338,8 @@ QJsonObject SequencePanel::request() const {
             {"centre", centre_->currentData().toString()},
             {"rounds", rounds_->value()},
             {"every", every_->value()},
-            {"again", again_->isChecked() ? "yes" : "no"}};
+            {"again", again_->isChecked() ? "yes" : "no"},
+            {"steady", steady_->isChecked() ? QSettings().value("seeing/level", 85).toInt() / 100.0 : 0.0}};
 }
 
 void SequencePanel::changed() {
@@ -434,6 +439,7 @@ void SequencePanel::load() {
     frames_->setValue(st.value("frames", 30).toInt());
     if (const int at = centre_->findData(st.value("centre", "auto")); at >= 0) centre_->setCurrentIndex(at);
     again_->setChecked(st.value("again", false).toBool());
+    steady_->setChecked(st.value("steady", false).toBool());
     loading_ = false;
 }
 
@@ -457,6 +463,7 @@ void SequencePanel::save() const {
     st.setValue("frames", frames_->value());
     st.setValue("centre", centre_->currentData().toString());
     st.setValue("again", again_->isChecked());
+    st.setValue("steady", steady_->isChecked());
 }
 
 }  // namespace slopcap::app

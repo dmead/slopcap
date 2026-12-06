@@ -9,6 +9,8 @@
 //   goto      the mount to a body by its name (or to a place), refused below the horizon; sync: "you point at this
 //             body now"; track: tracking on and off, the mount's rates, and a body's own motion against the stars
 //             followed with the mount's rate offsets, kept up to date while it goes on
+//   gate      a recording started when the air is steady: the live sharpness (app/seeing.hpp) up to a share of
+//             the best of the last minutes
 //   hold      the target kept in the middle from then on: looked at every couple of seconds and brought back when it
 //             has drifted off, by the frame moved on the sensor (between recordings) or by the mount's guide pulses
 //             (during them too). Not one of the things that end: it goes on beside the others until it is turned
@@ -64,8 +66,14 @@ public:
     /// Filter box is left alone), level (0.8; 0: leave the exposure), sweep ("150/15/30"; "off"), centre ("roi",
     /// "mount", "off"), reserve (GB of disk to leave free: 10), rounds (times through the filters: 1), every
     /// (seconds from one round's start to the next's; 0: one after the other), again ("yes": each round finds the
-    /// exposure and the focus anew; else the first round's are put back for each filter, which takes a moment).
+    /// exposure and the focus anew; else the first round's are put back for each filter, which takes a moment),
+    /// steady (0: record at once; else each recording waits for the air as gate() does, at that level, up to
+    /// steadyWait seconds: 300).
     void sequence(const QJsonObject& request, const Done& done);
+    /// request: level (0.85: the share of the last minutes' best sharpness to wait for), wait (seconds to wait at
+    /// most: 600), frames or seconds (else the Capture tab's limit; with none of the three, refused: a recording the
+    /// air starts has to end by itself). Answered when the recording is saved, with "seeing", the share it began at.
+    void gate(const QJsonObject& request, const Done& done);
     /// request: arg "on" or "off" (none: how it is doing), by ("auto": the frame where it can move and no recording
     /// runs, else the mount; "roi"; "mount"), tolerance (pixels off the middle that are let be; 0: 4 % of the frame's
     /// smaller side, 8 at least), period (seconds between looks: 2). Answered at once, or, where the mount's way

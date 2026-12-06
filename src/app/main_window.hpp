@@ -87,6 +87,8 @@ class MountSection;
 class OptionsPane;
 class RawHistogramSection;
 class SequencePanel;
+class Seeing;
+class SeeingGraph;
 class SessionPage;
 class SweepPanel;
 class TonightPage;
@@ -139,6 +141,7 @@ public:
     /// buttons and the control port both ask this one, and the strip under the header says what it is doing.
     Automation& automation() { return *automation_; }
     const Settings& settings() const { return settings_; }   ///< (the site, for what is above the horizon)
+    const Seeing& seeing() const { return *seeing_; }        ///< how steady the air is, from the live sharpness
     /// A frame's levels and the target's disc (analysis/disc.hpp), and the part of the sensor the frame was.
     struct Measured {
         analysis::FrameMeasure m;
@@ -221,6 +224,7 @@ private:
     QWidget* buildAutomationBar();
     void showAutomation();           ///< the strip: what runs by itself, or nothing
     void showHold();                 ///< the Target panel's Hold button and its line
+    void showGate();                 ///< "Record when steady": waiting or not, and whether it can be pressed
     void showBodies();               ///< the mount panel's list: the bodies, and how high each stands now
     void goToBody(const QString& body);   ///< the mount to a body by its name, asking first where it is the Sun
     void updatePlanning();           ///< the site, the optics and the mount, to the pages that plan with them
@@ -400,6 +404,12 @@ private:
     QPushButton* centreTarget_ = nullptr;   ///< the target to the middle of the frame
     QPushButton* holdTarget_ = nullptr;     ///< ... and kept there from then on
     QLabel* tHold_ = nullptr;               ///< how the hold is doing
+    Seeing* seeing_ = nullptr;
+    QElapsedTimer seeingClock_;
+    SeeingGraph* seeingGraph_ = nullptr;
+    QLabel* tSeeing_ = nullptr;             ///< where the air stands now
+    QPushButton* gate_ = nullptr;           ///< record when it is steady
+    QSpinBox* gateLevel_ = nullptr;
     QPushButton* roiCentreBtn_ = nullptr;
     QPushButton* roiMax_ = nullptr;
     QWidget* bitsBox_ = nullptr;

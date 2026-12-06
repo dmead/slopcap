@@ -125,6 +125,10 @@ TEST_CASE("sequence: the tab: a plan from the wheel's filters, run round after r
     CHECK(seq->request()["sweep"].toString() == "off");
     CHECK(seq->request()["centre"].toString() == "off");
     CHECK(seq->request()["rounds"].toInt() == 1);
+    CHECK(seq->request()["steady"].toDouble() == 0);
+    checkBox(seq->left(), "Wait for steady air before each recording")->setChecked(true);
+    CHECK(seq->request()["steady"].toDouble() == 0.85);   // (the level set beside Record when steady)
+    checkBox(seq->left(), "Wait for steady air before each recording")->setChecked(false);
     seq->setActive(true);   // (counts again, the camera running)
     CHECK(seq->estimate().startsWith("1 recording · about 0.0 GB of "));
     CHECK(seq->estimate().endsWith(" of recording"));

@@ -57,6 +57,8 @@ const char* const kUsage =
     "  sync NAME                     the mount points at this body now (it was just centred)\n"
     "  track on|off|sidereal|lunar|solar|target [body=NAME]\n"
     "                                tracking; target: the body's own motion followed, where the mount can\n"
+    "  gate [level=0.85] [wait=600] [frames=N|seconds=S]   a recording started when the air is steady: the live\n"
+    "                                sharpness up to that share of the last minutes' best (else the Capture tab's limit)\n"
     "  hold on|off [by=auto|roi|mount] [tolerance=PX] [period=2]\n"
     "                                keep the target in the middle from now on: the frame follows it between\n"
     "                                recordings, the mount is nudged during them (hold alone: how it is doing)\n"
@@ -207,6 +209,7 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
     if (cmd == "expose") return auto_.expose(request, done);
     if (cmd == "centre" || cmd == "center") return auto_.centre(request, done);
     if (cmd == "hold") return auto_.hold(request, done);
+    if (cmd == "gate") return auto_.gate(request, done);
     if (cmd == "goto") return auto_.goTo(request, done);
     if (cmd == "sync") return auto_.sync(request, done);
     if (cmd == "track") return auto_.track(request, done);
