@@ -36,6 +36,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <thread>
 
 #ifdef _WIN32
@@ -79,6 +80,26 @@ void prepareCameraSdks() {
 }
 #endif
 
+void addAllOptions(QCommandLineParser& args) {
+    args.setApplicationDescription("Planetary capture");
+    args.addHelpOption();
+    args.addVersionOption();
+    slopcap::app::addOptions(args);
+}
+
+/// Options that only print something and quit (--help, --version, --list-*) open no window: with no display (over ssh
+/// on Linux) QApplication aborts before anything is printed. Decided from argv, before there is an application to ask.
+bool onlyPrints(int argc, char** argv) {
+    QStringList list;
+    for (int i = 0; i < argc; ++i) list << QString::fromLocal8Bit(argv[i]);
+    QCommandLineParser args;
+    addAllOptions(args);
+    if (!args.parse(list)) return false;   // (Qt's own -platform and the like: answered once QApplication has taken them)
+    for (const char* o : {"help", "help-all", "version", "list-mounts", "list-focusers", "list-wheels"})
+        if (args.isSet(o)) return true;
+    return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -88,15 +109,15 @@ int main(int argc, char** argv) {
     }
     QSurfaceFormat::setDefaultFormat(slopcap::preview::surfaceFormat());
 
-    QApplication app(argc, argv);
-    QApplication::setOrganizationName("SlopCap");
-    QApplication::setApplicationName("SlopCap");
-    QApplication::setApplicationVersion(SLOPCAP_GIT);
+    std::unique_ptr<QCoreApplication> appHolder;
+    if (onlyPrints(argc, argv)) appHolder = std::make_unique<QCoreApplication>(argc, argv);
+    else appHolder = std::make_unique<QApplication>(argc, argv);
+    QCoreApplication& app = *appHolder;
+    QCoreApplication::setOrganizationName("SlopCap");
+    QCoreApplication::setApplicationName("SlopCap");
+    QCoreApplication::setApplicationVersion(SLOPCAP_GIT);
     QCommandLineParser args;
-    args.setApplicationDescription("Planetary capture");
-    args.addHelpOption();
-    args.addVersionOption();
-    slopcap::app::addOptions(args);
+    addAllOptions(args);
     // Not process(): on Windows that answers --help, --version and a wrong option in a message box, which waits for
     // ever where nobody can press OK (over ssh, from a script). They are answered on the console instead.
     if (!args.parse(QCoreApplication::arguments())) {
@@ -152,7 +173,6 @@ int main(int argc, char** argv) {
         std::thread t;
         ~JoinOnExit() { t.join(); }
     } cameraPrep{std::thread([] { slopcap::prepareCameras(); })};
-    slopcap::app::theme::apply(app);
 
     if (args.isSet("list-mounts")) {
         std::fputs(slopcap::mounts::mountSpecHelp().c_str(), stdout);
@@ -173,6 +193,7 @@ int main(int argc, char** argv) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, args.value("settings"));
     }
+    slopcap::app::theme::apply(static_cast<QApplication&>(app));   // (everything that only prints has returned by now)
 
     slopcap::app::MainWindow w;
     // run by a script: nothing waits for a click, and what could not be done is in the exit code
@@ -237,6 +258,6 @@ int main(int argc, char** argv) {
             w.quitSafely();     // (a sweep still running: the focuser back first)
         });
     }
-    const int code = app.exec();
+    const int code = QApplication::exec();
     return code ? code : w.failures() ? 1 : 0;
 }

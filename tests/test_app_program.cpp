@@ -26,9 +26,10 @@ QString program() {
     return QCoreApplication::applicationDirPath() + "/" + QFileInfo(SLOPCAP_PROGRAM).fileName();
 }
 
-/// Run the program to its end (or kill it after `ms`).
-Run runProgram(const QStringList& args, int ms = 60000) {
+/// Run the program to its end (or kill it after `ms`), with this environment or the test's own.
+Run runProgram(const QStringList& args, int ms = 60000, const QProcessEnvironment& env = QProcessEnvironment::systemEnvironment()) {
     QProcess p;
+    p.setProcessEnvironment(env);
     p.start(program(), args);
     Run r;
     if (!p.waitForStarted(10000)) return r;
@@ -108,6 +109,22 @@ TEST_CASE("program: one copy shares, others watch (--listen, --connect HOST:PORT
     log += QString::fromUtf8(server.readAllStandardError());
     CHECK(log.contains("asked by a viewer"));
     CHECK(QDir(dir.file("rec")).entryList({"*.ser"}).size() == 1);
+}
+
+TEST_CASE("program: --version, --help and the lists need no display (over ssh)", "[app][program]") {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const char* v : {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"}) env.remove(v);
+    const auto version = runProgram({"--version"}, 30000, env);
+    CHECK(version.code == 0);
+    CHECK(version.out.startsWith("SlopCap "));
+    const auto help = runProgram({"--help"}, 30000, env);
+    CHECK(help.code == 0);
+    CHECK(help.out.contains("Planetary capture"));
+    const auto mounts = runProgram({"--list-mounts"}, 30000, env);
+    CHECK(mounts.code == 0);
+    CHECK(mounts.out.contains("lx200"));
+    const auto wheels = runProgram({"--list-wheels"}, 30000, env);
+    CHECK(wheels.code == 0);
 }
 
 TEST_CASE("program: a focus sweep at start, and --help", "[app][program]") {
