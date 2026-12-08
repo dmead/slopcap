@@ -24,7 +24,9 @@ Status: plan only (2026-10-15). Nothing built yet.
 
 ## 2. Non-goals (for now)
 
-- Deep-sky / long-exposure imaging, plate solving, guiding (PHD2, Ekos and NINA cover these).
+- Deep-sky / long-exposure imaging, plate solving, guiding (PHD2, Ekos and NINA cover these). (Since 2026-12-08 the
+  Framing page picks and frames deep-sky targets, a short list of what fits the camera tonight, and Guiding links to
+  PHD2; the long exposures themselves stay with NINA.)
 - macOS as the main capture machine. It builds since 2026-10-20 (`macos-*` presets, `tools/macos-app.sh` → SlopCap.app,
   Apple silicon), with the ZWO / QHY SDKs from indi-3rdparty and INDI built from source (`tools/macos-sdks.sh`,
   `tools/macos-indi.sh`), but it isn't tested with hardware. Raspberry Pi (aarch64) after the two desktop platforms.

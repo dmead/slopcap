@@ -1,5 +1,6 @@
 #include "app/framing_page.hpp"
 
+#include "analysis/deepsky.hpp"
 #include "analysis/ephemeris.hpp"
 #include "analysis/events.hpp"
 #include "analysis/stars.hpp"
@@ -7,6 +8,7 @@
 #include "app/sky.hpp"
 #include "app/theme.hpp"
 
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -15,6 +17,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
 #include <QNetworkAccessManager>
@@ -22,9 +25,12 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardPaths>
+#include <QTableWidget>
+#include <QTimeZone>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -44,6 +50,18 @@ namespace {
 
 const QStringList kTargets{"Moon", "Sun", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"};
 constexpr int kPicture = 800;   // the side of the pictures drawn for the Moon and the Sun
+const QColor kDeepSky(0xc8, 0xa8, 0xff);   // the outlines of galaxies, nebulae and clusters
+
+/// A Julian date as this computer's clock shows it: "21:40".
+QString timeText(double jdUtc) {
+    return QDateTime::fromMSecsSinceEpoch(std::llround((jdUtc - 2440587.5) * 86400000.0), QTimeZone::UTC).toLocalTime().toString("HH:mm");
+}
+
+/// "a galaxy", "an open cluster".
+QString withArticle(const char* kind) {
+    const QString k(kind);
+    return (QString("aeiou").contains(k.left(1)) ? "an " : "a ") + k;
+}
 
 QString arcmin(double arcsec) {
     return std::abs(arcsec) >= 60 ? QString("%1′").arg(arcsec / 60, 0, 'f', std::abs(arcsec) >= 3600 ? 0 : 1) : QString("%1″").arg(arcsec, 0, 'f', 0);
@@ -107,11 +125,16 @@ FramingPage::FramingPage(QWidget* parent) : QWidget(parent) {
     auto* column = new QWidget;
     column->setObjectName("ground");
     column->setAttribute(Qt::WA_StyledBackground);
-    column->setFixedWidth(330);
+    auto* scroll = new QScrollArea;   // (a short window: the column scrolls)
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setFixedWidth(330);
     auto* v = new QVBoxLayout(column);
     v->setContentsMargins(16, 16, 16, 16);
     v->setSpacing(10);
-    h->addWidget(column);
+    scroll->setWidget(column);
+    h->addWidget(scroll);
 
     auto* none = new QFrame;
     none->setProperty("role", "note");
@@ -145,6 +168,31 @@ FramingPage::FramingPage(QWidget* parent) : QWidget(parent) {
     again_ = theme::button("Load again");
     again_->setToolTip("Fetch the picture again (the Sun's is today's: it changes)");
     v->addWidget(again_);
+
+    v->addWidget(theme::section("Deep sky that fits"));
+    v->addWidget(theme::segmented({"All", "Galaxies", "Nebulae", "Clusters"}, kinds_, true));
+    if (auto* b = kinds_->button(std::clamp(st.value("deepSky", 0).toInt(), 0, 3))) b->setChecked(true);
+    list_ = new QTableWidget(0, 3);
+    list_->setHorizontalHeaderLabels({"Object", "Fills", "Up"});
+    list_->verticalHeader()->hide();
+    list_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    list_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    list_->horizontalHeader()->setHighlightSections(false);
+    list_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    list_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    list_->setSelectionMode(QAbstractItemView::SingleSelection);
+    list_->setShowGrid(false);
+    list_->setWordWrap(false);
+    list_->setTextElideMode(Qt::ElideRight);
+    list_->setMinimumHeight(214);   // (six lines)
+    list_->setAccessibleName("Deep sky list");
+    list_->setToolTip("What fits the frame and is up in the dark, longest up and best filling first: pick one to frame it");
+    v->addWidget(list_, 1);
+    listNote_ = theme::label("", "dim");
+    listNote_->setWordWrap(true);
+    listNote_->setAccessibleName("Deep sky note");
+    v->addWidget(listNote_);
 
     v->addWidget(theme::section("The camera's frame"));
     field_ = theme::label("", "mono");
@@ -192,7 +240,6 @@ FramingPage::FramingPage(QWidget* parent) : QWidget(parent) {
     goTo_ = theme::button("Go to the frame", "accent");
     goTo_->setToolTip("The mount to the frame's centre: the target's place now, plus the frame's offset from it");
     v->addWidget(goTo_);
-    v->addStretch(1);
     credit_ = theme::label("", "dim");
     credit_->setWordWrap(true);
     credit_->setAccessibleName("Framing credit");
@@ -249,6 +296,12 @@ FramingPage::FramingPage(QWidget* parent) : QWidget(parent) {
                            p->second, a->body ? a->name : QString());
     });
     connect(view_, &FramingView::frameMoved, this, &FramingPage::showPlace);
+    connect(kinds_, &QButtonGroup::idClicked, this, [this](int id) {
+        QSettings().setValue("framing/deepSky", id);
+        showShortList();
+    });
+    connect(list_, &QTableWidget::cellClicked, this, [this](int row, int) { pickDeepSky(row); });
+    connect(list_, &QTableWidget::cellActivated, this, [this](int row, int) { pickDeepSky(row); });
 }
 
 FramingPage::~FramingPage() = default;
@@ -266,14 +319,32 @@ void FramingPage::setNow(std::optional<double> jdUtc) {
 void FramingPage::setSkyPick(const QString& name, double raHours, double decDegrees) {
     if (name.isEmpty()) return;
     pickName_ = name, pickRa_ = raHours, pickDec_ = decDegrees;
+    setTargets();
+}
+
+void FramingPage::setTargets() {
     const QSignalBlocker block(target_);
     const QString current = target_->currentText();
     while (target_->count() > kTargets.size()) target_->removeItem(target_->count() - 1);
-    if (!kTargets.contains(name)) {
+    if (!pickName_.isEmpty() && !kTargets.contains(pickName_)) {
         target_->insertSeparator(target_->count());
-        target_->addItem(name);
+        target_->addItem(pickName_);
+    }
+    if (deepPick_) {
+        const QString title = QString::fromStdString(deepPick_->title());
+        if (title != pickName_) {
+            target_->insertSeparator(target_->count());
+            target_->addItem(title);
+        }
     }
     target_->setCurrentText(current);
+}
+
+void FramingPage::pickDeepSky(int row) {
+    if (row < 0 || row >= static_cast<int>(listed_.size())) return;
+    deepPick_ = listed_[static_cast<std::size_t>(row)].object;
+    setTargets();
+    target_->setCurrentIndex(target_->findText(QString::fromStdString(deepPick_->title())));
 }
 
 double FramingPage::now() const {
@@ -283,11 +354,19 @@ double FramingPage::now() const {
 QString FramingPage::target() const { return target_->currentText(); }
 
 bool FramingPage::chooseTarget(const QString& name) {
-    const int i = target_->findText(name, Qt::MatchFixedString);
-    if (i < 0) return false;
+    int i = target_->findText(name, Qt::MatchFixedString);
+    if (i < 0) {
+        const auto* o = analysis::findDeepSky(name.toStdString());
+        if (!o) return false;
+        deepPick_ = o;
+        setTargets();
+        i = target_->findText(QString::fromStdString(o->title()));
+    }
     target_->setCurrentIndex(i);
     return true;
 }
+
+QString FramingPage::shortListNote() const { return listNote_->text(); }
 
 QString FramingPage::source() const { return source_->text(); }
 QString FramingPage::frameText() const { return field_->text(); }
@@ -309,6 +388,14 @@ std::optional<FramingPage::Anchor> FramingPage::anchor() const {
         const auto st = analysis::bodyState(*b, jd, site);
         a.body = true;
         a.raDate = st.ra, a.decDate = st.dec, a.raJ2000 = st.raJ2000, a.decJ2000 = st.decJ2000, a.diameter = st.diameterArcsec;
+        return a;
+    }
+    if (deepPick_ && a.name == QString::fromStdString(deepPick_->title())) {
+        a.deep = deepPick_;
+        a.raJ2000 = deepPick_->ra, a.decJ2000 = deepPick_->dec;
+        a.raDate = a.raJ2000, a.decDate = a.decJ2000;
+        analysis::j2000ToDate(a.raDate, a.decDate, jd);
+        a.diameter = deepPick_->major * 60;
         return a;
     }
     if (a.name == pickName_ && !pickName_.isEmpty()) {
@@ -355,6 +442,7 @@ void FramingPage::hideEvent(QHideEvent* e) {
 
 void FramingPage::refresh() {
     loadPicture(false);
+    showShortList();
 }
 
 QUrl FramingPage::skyUrl(const Anchor& a, double fovDeg) const {
@@ -433,7 +521,8 @@ void FramingPage::loadPicture(bool again) {
         // the sky around it: wide enough to find it by, and the frame several times over
         const auto field = ctx_.field ? ctx_.field(whole_->isChecked()) : std::nullopt;
         const double frame = field ? std::max(field->first, field->second) : 0;
-        const double fov = std::clamp(std::max(frame * 5 / 3600, 0.4), 0.4, 3.0);
+        const double fov = a->deep ? std::clamp(std::max(frame * 2.2, a->diameter * 1.5) / 3600, 0.3, 5.0)
+                                   : std::clamp(std::max(frame * 5 / 3600, 0.4), 0.4, 3.0);
         const QString key = QString("%1 %2 %3").arg(a->raJ2000 * 15, 0, 'f', 2).arg(a->decJ2000, 0, 'f', 2).arg(fov, 0, 'f', 2);
         view_->fit(fov * 3600);
         if (key != skyKey_ || skyPicture_.isNull() || again) {
@@ -553,6 +642,22 @@ void FramingPage::draw() {
         } else {
             view_->setPicture({}, {}, 1, {});
         }
+        int outlines = 0;
+        for (const auto& o : analysis::deepSkyObjects()) {
+            const auto off = at(o.ra, o.dec);
+            const double reach = half + o.major * 30;
+            if (!off || std::abs(off->east) > reach || std::abs(off->north) > reach) continue;
+            FramingView::Marker m;
+            m.name = QString::fromStdString(o.label());
+            m.at = *off;
+            m.colour = kDeepSky;
+            m.outline = true;
+            m.radiusArcsec = o.major * 30;
+            m.minorArcsec = (o.angle == analysis::kNoAngle ? o.major : o.minor) * 30;
+            m.angleDeg = o.angle == analysis::kNoAngle ? 0 : o.angle;
+            markers.push_back(m);
+            ++outlines;
+        }
         for (const auto& s : analysis::stars()) {
             const bool named = !s.name().empty();
             if (picture && !named) continue;   // (the survey has the stars: only the names)
@@ -577,7 +682,15 @@ void FramingPage::draw() {
                                    "are now (the survey's plates are decades old).")
                                .arg(fov, 0, 'f', 1)
                          : QString("The sky here from the star catalogue%1.").arg(why.isEmpty() ? QString(" (no survey picture yet)") : why);
+        if (const auto* o = a->deep) {
+            QString what = QString("%1: %2 in %3, %4 × %5").arg(a->name, withArticle(analysis::kindName(o->kind)), QString::fromLatin1(o->constellation), arcmin(o->major * 60), arcmin(o->minor * 60));
+            if (o->angle != analysis::kNoAngle) what += QString(" at %1°").arg(o->angle, 0, 'f', 0);
+            if (o->magnitude != analysis::kNoMagnitude) what += QString(", magnitude %1").arg(o->magnitude, 0, 'f', 1);
+            source = what + ". " + (picture ? QString("The DSS2 survey in colour, %1° across, from the CDS's hips2fits service; the outlines are the catalogue's.").arg(fov, 0, 'f', 1)
+                                            : QString("The sky here from the star catalogue%1.").arg(why.isEmpty() ? QString(" (no survey picture yet)") : why));
+        }
         credit = picture ? QString("Sky: DSS2 colour via hips2fits, a service provided by CDS, Strasbourg.") : QString();
+        if (outlines > 0) credit += QString(credit.isEmpty() ? "" : " ") + "Outlines: OpenNGC (Mattia Verga, CC BY-SA 4.0).";
         if (!picture && markers.empty()) view_->setPicture({}, {}, 1, "Nothing bright here");
     }
     view_->setMarkers(markers);
@@ -622,6 +735,91 @@ void FramingPage::drawFrame() {
     goTo_->setToolTip(ready ? QString("The mount to the frame's centre: the target's place now, plus the frame's offset from it")
                             : QString("Connect the mount first (Mount, in the rail)"));
     showPlace();
+    showShortList();
+}
+
+void FramingPage::showShortList() {
+    const auto site = ctx_.site ? ctx_.site() : std::nullopt;
+    const auto field = ctx_.field ? ctx_.field(whole_->isChecked()) : std::nullopt;
+    const int kind = std::max(0, kinds_->checkedId());
+    const double jd = now();
+    // the target's row lit, if it is on the list
+    auto markTarget = [this] {
+        const QSignalBlocker block(list_);
+        int row = -1;
+        if (deepPick_ && target() == QString::fromStdString(deepPick_->title()))
+            for (std::size_t i = 0; i < listed_.size(); ++i)
+                if (listed_[i].object == deepPick_) row = static_cast<int>(i);
+        if (row < 0)
+            list_->clearSelection();
+        else if (!list_->selectionModel()->isRowSelected(row, {}))
+            list_->selectRow(row);
+    };
+    // again when the site, the frame, the kinds asked for or the ten minutes change
+    const QString key = QString("%1|%2|%3|%4|%5")
+                            .arg(site ? QString("%1,%2").arg(site->first, 0, 'f', 4).arg(site->second, 0, 'f', 4) : QString("-"))
+                            .arg(field ? QString("%1x%2").arg(field->first, 0, 'f', 0).arg(field->second, 0, 'f', 0) : QString("-"))
+                            .arg(angle_->value(), 0, 'f', 1)
+                            .arg(kind)
+                            .arg(static_cast<qint64>(std::floor(jd * 144)));
+    if (key == listKey_) return markTarget();
+    listKey_ = key;
+    listed_.clear();
+    QString note;
+    if (!site) {
+        note = "Set the site (Options) to see what is up tonight.";
+    } else if (!field) {
+        note = "Needs the camera's frame: the focal length in Options, and the camera connected.";
+    } else {
+        analysis::ShortListOptions opt;
+        if (kind > 0) opt.group = static_cast<analysis::DeepSkyGroup>(kind - 1);
+        const auto l = analysis::deepSkyShortList(jd, analysis::Site{site->first, site->second}, {field->first, field->second, angle_->value()}, opt);
+        if (!l.dark) {
+            note = "It doesn't get dark enough here tonight for the deep sky.";
+        } else {
+            listed_ = l.entries;
+            const QString dark = QString("%1–%2%3").arg(timeText(l.from), timeText(l.to), l.nautical ? QString(", as dark as it gets here: nautical twilight") : QString());
+            const QString moon = QString("The Moon is %1 % lit.").arg(std::lround(l.moonIlluminated * 100));
+            note = l.candidates == 0
+                       ? QString("Nothing in the catalogue fits the frame and stands 30° up for an hour of tonight's dark (%1). %2").arg(dark, moon)
+                       : QString("%1 fit the frame and are 30° up for an hour of the dark (%2)%3. ↻: fits with the camera turned. %4")
+                             .arg(l.candidates)
+                             .arg(dark)
+                             .arg(l.candidates > listed_.size() ? QString(": the best %1 here").arg(listed_.size()) : QString())
+                             .arg(moon);
+        }
+    }
+    listNote_->setText(note);
+    const QSignalBlocker block(list_);
+    list_->clearContents();
+    list_->setRowCount(static_cast<int>(listed_.size()));
+    for (int row = 0; row < list_->rowCount(); ++row) {
+        const auto& e = listed_[static_cast<std::size_t>(row)];
+        const auto* o = e.object;
+        QStringList tip{QString::fromStdString(o->title())};
+        if (*o->name && o->label() != o->designation) tip.back() += QString(" · %1").arg(o->designation);
+        QString what = QString("%1 in %2, %3 × %4").arg(withArticle(analysis::kindName(o->kind)), QString::fromLatin1(o->constellation), arcmin(o->major * 60), arcmin(o->minor * 60));
+        if (o->angle != analysis::kNoAngle) what += QString(" at %1°").arg(o->angle, 0, 'f', 0);
+        if (o->magnitude != analysis::kNoMagnitude) what += QString(", magnitude %1").arg(o->magnitude, 0, 'f', 1);
+        tip << what.left(1).toUpper() + what.mid(1);
+        tip << (e.turnTo ? QString("Fills %1 % of the frame with the camera turned to %2° (as it is now, it doesn't fit)").arg(std::lround(e.fill * 100)).arg(*e.turnTo, 0, 'f', 1)
+                         : QString("Fills %1 % of the frame").arg(std::lround(e.fill * 100)));
+        tip << QString("30° up from %1 to %2 (%3 h of the dark), highest %4° at %5")
+                   .arg(timeText(e.from), timeText(e.to))
+                   .arg(e.hours, 0, 'f', 1)
+                   .arg(e.highestDeg, 0, 'f', 0)
+                   .arg(timeText(e.highestJd));
+        tip << QString("The Moon %1° away then").arg(e.moonDeg, 0, 'f', 0);
+        const QString tooltip = tip.join("\n");
+        const QStringList cells{QString::fromStdString(o->title()), QString::number(std::lround(e.fill * 100)) + " %" + (e.turnTo ? " ↻" : ""),
+                                QString("%1 h").arg(e.hours, 0, 'f', 1)};
+        for (int c = 0; c < 3; ++c) {
+            auto* item = new QTableWidgetItem(cells[c]);
+            item->setToolTip(tooltip);
+            list_->setItem(row, c, item);
+        }
+    }
+    markTarget();
 }
 
 void FramingPage::showPlace() {

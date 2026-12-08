@@ -1,0 +1,17 @@
+The Framing page's deep-sky catalogue (the galaxies, nebulae and clusters of its short list, with their places, sizes,
+angles and magnitudes) is made from OpenNGC:
+
+    OpenNGC, a license friendly NGC/IC objects database
+    Credits: Mattia Verga
+    https://github.com/mattiaverga/OpenNGC
+    (database_files/NGC.csv and addendum.csv at commit be3cd6c5498806a2fbb2f7e0452ef802dbb02be0, 2026-10-18)
+
+OpenNGC's data is licensed under the Creative Commons Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made: 287 objects were selected (the Messier and Caldwell objects and those with a common name, with a size),
+and their designation, name, type, place, axes, angle, magnitude and constellation were written into a table compiled
+into the program (src/analysis/deepsky_data.inc, made by tools/deepsky/make_deepsky.py). The table, as part of SlopCap,
+is shared under the GNU General Public License version 3, which Creative Commons lists as a license compatible with
+CC BY-SA 4.0 (https://creativecommons.org/share-your-work/licensing-considerations/compatible-licenses/).
+OpenNGC provides its data as is, without warranties.

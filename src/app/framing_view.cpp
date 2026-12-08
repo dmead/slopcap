@@ -104,10 +104,24 @@ void FramingView::paintEvent(QPaintEvent*) {
     // what is in the picture
     for (const auto& m : markers_) {
         const QPointF at = screenOf(m.at);
-        const double r = std::max(2.5, m.radiusArcsec * scale_);
-        p.setPen(QPen(m.colour, 1.2));
-        p.setBrush(m.radiusArcsec > 0 ? QBrush(QColor(m.colour.red(), m.colour.green(), m.colour.blue(), 60)) : QBrush(m.colour));
-        p.drawEllipse(at, r, r);
+        double r = std::max(2.5, m.radiusArcsec * scale_);
+        if (m.outline) {   // an ellipse traced on the sky, so that it lies as the sky does in the view
+            const double pa = m.angleDeg * 3.14159265358979323846 / 180;
+            const double ue = std::sin(pa), un = std::cos(pa), ve = std::cos(pa), vn = -std::sin(pa);   // long axis, short axis
+            QPolygonF poly;
+            for (int i = 0; i < 72; ++i) {
+                const double t = i * 3.14159265358979323846 / 36, a = m.radiusArcsec * std::cos(t), b = m.minorArcsec * std::sin(t);
+                poly << screenOf({m.at.east + a * ue + b * ve, m.at.north + a * un + b * vn});
+            }
+            p.setPen(QPen(m.colour, 1.2));
+            p.setBrush(Qt::NoBrush);
+            p.drawPolygon(poly);
+            r = std::max(2.5, poly.boundingRect().right() - at.x());
+        } else {
+            p.setPen(QPen(m.colour, 1.2));
+            p.setBrush(m.radiusArcsec > 0 ? QBrush(QColor(m.colour.red(), m.colour.green(), m.colour.blue(), 60)) : QBrush(m.colour));
+            p.drawEllipse(at, r, r);
+        }
         if (!m.name.isEmpty()) {   // (with a dark edge: names sit on bright nebulae and on the Sun)
             const QPointF t = at + QPointF(r + 4, 4);
             p.setPen(QColor(0, 0, 0, 200));

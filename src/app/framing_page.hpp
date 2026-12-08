@@ -4,9 +4,14 @@
 //              Kit), drawn as it is tonight: turned to its pole's angle, with its libration, lit to its phase
 //   the Sun    today's picture of it from the Solar Dynamics Observatory (HMI's continuum, with its sunspots), turned
 //              to the solar pole's angle and scaled to its size
-//   a planet, or the star the Sky page has picked
+//   a planet, the star the Sky page has picked, or a deep-sky object
 //              a picture of the sky there from a survey (DSS2 in colour, cut out by the CDS's hips2fits service),
-//              with the planets drawn on it where they are now, Jupiter's moons included
+//              with the planets drawn on it where they are now, Jupiter's moons included, and the outlines of the
+//              galaxies, nebulae and clusters the catalogue has there (analysis/deepsky.hpp)
+// The deep-sky short list beside it is what suits the frame tonight: the catalogue's objects that fit it (or would,
+// with the camera turned) without being a speck in it, and stand 30 degrees up for an hour or more of the dark; the
+// best twenty, longest up and best filling first, narrowed to galaxies, nebulae or clusters if asked. Picking one makes
+// it the target.
 // Without the internet (or with "Images from the internet" off) it draws what it has: the Moon and the Sun as discs,
 // the sky from the star catalogue. Pictures fetched are kept (the Sun's for an hour), and the page says where each
 // came from. Nothing about the user goes with a request: the maps are fixed addresses, a survey cut-out is asked for
@@ -17,6 +22,7 @@
 // place at that moment plus the frame's offset, so a frame on a crater stays on it as the Moon moves.
 #pragma once
 
+#include "analysis/deepsky.hpp"
 #include "analysis/framing.hpp"
 
 #include <QDateTime>
@@ -30,13 +36,16 @@
 #include <functional>
 #include <optional>
 #include <utility>
+#include <vector>
 
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QNetworkAccessManager;
 class QPushButton;
+class QTableWidget;
 class QTimer;
 
 namespace slopcap::app {
@@ -72,8 +81,10 @@ public:
     void setSkyPick(const QString& name, double raHours, double decDegrees);
     void refresh();                                 ///< look at the window again, and draw
 
-    QString target() const;                         ///< "Moon", "Sun", a planet, or the Sky page's pick's name
-    bool chooseTarget(const QString& name);         ///< as picked in the box; false: not one of its lines
+    QString target() const;                         ///< "Moon", "Sun", a planet, the Sky page's pick's name, or a deep-sky object's title
+    /// As picked in the box, or a deep-sky object by any of its names ("M31", "NGC 7000": analysis::findDeepSky());
+    /// false: neither.
+    bool chooseTarget(const QString& name);
     QString source() const;                         ///< what the picture is and where it came from, as shown
     QString frameText() const;                      ///< the frame's size and angle, as shown
     QString placeText() const;                      ///< where the frame is, as shown
@@ -83,6 +94,9 @@ public:
     std::optional<std::pair<double, double>> framePlace() const;
     FramingView* view() const { return view_; }
     QList<QUrl> fetched() const { return requested_; }   ///< (tests) the addresses asked for, in order
+    /// The deep-sky short list as shown, the best first, and what is said under it.
+    const std::vector<analysis::ShortListEntry>& shortList() const { return listed_; }
+    QString shortListNote() const;
 
 signals:
     /// Go to pressed: the frame's centre now, of date, what it is on, and (a body) the rate to track at.
@@ -98,7 +112,8 @@ private:
         QString name;
         bool body = false;
         double raDate = 0, decDate = 0, raJ2000 = 0, decJ2000 = 0;
-        double diameter = 0;   ///< arcseconds (a body)
+        double diameter = 0;   ///< arcseconds (a body; a deep-sky object's length)
+        const analysis::DeepSkyObject* deep = nullptr;
     };
     double now() const;
     std::optional<Anchor> anchor() const;
@@ -108,6 +123,9 @@ private:
     void drawFrame();                   ///< the frame, the mount, the tiles, the readouts
     void showPlace();
     QUrl skyUrl(const Anchor& a, double fovDeg) const;
+    void setTargets();                  ///< the box's lines: the bodies, then the Sky page's pick and the deep-sky one
+    void pickDeepSky(int row);          ///< the short list's row as the target
+    void showShortList();               ///< worked out again when what it depends on has changed
 
     Context ctx_;
     Fetch fetch_;
@@ -147,6 +165,12 @@ private:
     std::optional<std::array<double, 3>> sunDisc_;   ///< the Sun's picture's disc: its middle and radius
     QString pictureKey_, pictureSource_, pictureCredit_;   ///< what the Moon's or the Sun's picture was drawn for
     bool adopted_ = false;   ///< the window's target has been taken
+    const analysis::DeepSkyObject* deepPick_ = nullptr;   ///< the deep-sky object in the box
+    QButtonGroup* kinds_ = nullptr;
+    QTableWidget* list_ = nullptr;
+    QLabel* listNote_ = nullptr;
+    QString listKey_;                   ///< what the list was worked out for
+    std::vector<analysis::ShortListEntry> listed_;
 };
 
 }  // namespace slopcap::app

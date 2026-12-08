@@ -388,6 +388,25 @@ They are compiled in (`src/analysis/stars_data.inc`, 320 KB in the program), so 
   `./slopcap-tests "[stars]"` runs them alone; `tests/test_app_sky.cpp` (`./slopcap-app-tests "[sky]"`) drives the
   page.
 
+## The deep-sky catalogue
+
+`src/analysis/deepsky.*` has the 287 galaxies, nebulae and clusters of the Framing page's short list (the Messier and
+Caldwell objects and the named ones), with their places, outlines (axes and angle), magnitudes and constellations, and
+works out the list: what fits a frame (`frameFill`, `bestFrameAngle`) and is up in the dark (`deepSkyShortList`).
+
+- **The data** is a selection from [OpenNGC](https://github.com/mattiaverga/OpenNGC) (Mattia Verga, CC BY-SA 4.0,
+  which may go into a GPL-3 program). `third_party/deepsky/README.md` has the files' addresses, hashes and license and
+  what is taken; the credit goes into every package as `licenses/openngc.txt`.
+- **`tools/deepsky/make_deepsky.py --fetch DIR`** downloads the two files, checks their hashes and writes
+  `src/analysis/deepsky_data.inc` again, byte for byte the same.
+- **The list:** the dark is astronomical twilight's (nautical's where it never gets darker), from the moment asked about;
+  an object is up at 30° or more, sampled every ten minutes; it fits at 20 % to 90 % of the frame, at the camera's angle
+  or turned (long axis along the frame's long side, else across a corner); the best are the longest up, counted to
+  five hours, weighed by how near they fill 60 % of the frame.
+- **Tests:** `tests/test_deepsky.cpp` (`./slopcap-tests "[deepsky]"`): the table, names, fills and angles worked by
+  hand, and the list's every entry checked again against the sky; `tests/test_app_framing.cpp` drives the list on the
+  page.
+
 ## Where things are
 
 | Path | What |
@@ -407,6 +426,7 @@ They are compiled in (`src/analysis/stars_data.inc`, 320 KB in the program), so 
 | `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, the ephemeris (`ephemeris.*`, `sidecar.*`: [above](#the-ephemeris)), target identification |
 | `third_party/astronomy/` | Astronomy Engine's C source, as released (its README names the release and the files' hashes) |
 | `src/analysis/stars.*`, `third_party/stars/`, `tools/stars/` | the star catalogue ([above](#the-star-catalogue)): the tables, where their data comes from and under which licenses, and the script that makes them |
+| `src/analysis/deepsky.*`, `third_party/deepsky/`, `tools/deepsky/` | the deep-sky catalogue and the Framing page's short list ([above](#the-deep-sky-catalogue)) |
 | `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking), and the link to PHD2 (`phd2.*`: its event stream and JSON-RPC server, for the rail's Guiding page, `src/app/guiding_pane.*`) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
 | `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log, the Sky page (`sky_view.*` the chart, `sky_page.*` the page round it) |

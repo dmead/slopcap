@@ -25,6 +25,11 @@ public:
         analysis::SkyOffset at;
         double radiusArcsec = 0;      ///< a disc this size (a planet), or a dot (0)
         QColor colour;
+        /// An outline instead (a deep-sky object's): an ellipse with radiusArcsec and minorArcsec for its half axes,
+        /// the long one at angleDeg from north through east.
+        bool outline = false;
+        double minorArcsec = 0;
+        double angleDeg = 0;
     };
 
     explicit FramingView(QWidget* parent = nullptr);

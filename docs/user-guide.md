@@ -147,6 +147,22 @@ the Sun.
 - **A planet**, or a star picked on the Sky page, is shown on a picture of the sky from the DSS2 survey (cut out by the
   CDS's hips2fits service), with the planets drawn where they are now and Jupiter's four moons beside it. The survey's
   plates are decades old, so the planets on them are not the planets you see: SlopCap draws them.
+- **A galaxy, a nebula or a cluster** picked from **Deep sky that fits** (below) is shown the same way, on a cut-out
+  big enough for it and the frame, with its outline from the catalogue.
+
+**Deep sky that fits** is a short list of the galaxies, nebulae and clusters that suit your frame tonight: those that
+fit in it with room around them, without being a speck in it (from a fifth of the frame to nine tenths), and that are
+30° up for at least an hour of the dark. The catalogue is built into SlopCap: the Messier and Caldwell objects and
+the others people know by name, 287 in all, from OpenNGC. The list holds the best twenty, the ones up longest (up to
+five hours: more is more than a night's work on one target) and filling about 60 % of the frame first. **Fills** says
+how much of the frame the object's outline takes with the camera at its **Angle**; **↻** marks one that fits only with
+the camera turned, and its tooltip says to what angle (its long side along the frame's). **Up** is how long it is 30°
+up between the end of evening twilight and the start of morning twilight (or what is left of that, later in the
+night). Point at a line for the rest: its size and brightness, when it is up and highest, and how far the Moon is from
+it. **Galaxies**, **Nebulae** and **Clusters** narrow the list (planetary nebulae and supernova remnants are among the
+nebulae). Click a line to frame it. The list needs the site and the frame; it is worked out again when either changes,
+and every ten minutes. The sizes are the catalogue's outlines (a galaxy's to a faint isophote, a nebula's as someone
+measured it on a plate): long exposures show more than that, so leave room around the faint ones.
 
 The pictures come from the internet the first time and are kept on this computer (the Moon's map for good, the sky
 cut-outs for good, the Sun's for an hour). Nothing about you goes with a request: the maps are fixed addresses, and a

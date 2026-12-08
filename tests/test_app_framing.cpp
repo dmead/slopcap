@@ -1,6 +1,7 @@
 // The Framing page (app/framing_page.hpp) with pictures made here instead of fetched: the Moon drawn from a map
 // whose colours say each point's longitude and latitude, the Sun from a picture with a spot where it should be, the
 // sky from a cut-out (and what was asked for it), the frame dragged and sent to, the cache, and doing without.
+#include "analysis/deepsky.hpp"
 #include "analysis/ephemeris.hpp"
 #include "analysis/framing.hpp"
 #include "analysis/stars.hpp"
@@ -19,12 +20,14 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QTableWidget>
 #include <QTest>
 #include <QUrlQuery>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -97,10 +100,13 @@ struct Page {
     bool mountReady = false;
     std::optional<std::pair<double, double>> pointing;
     std::optional<double> angle;
+    bool hasSite = true, hasField = true;
     explicit Page(double jd) {
         FramingPage::Context c;
-        c.site = [] { return std::make_optional(std::make_pair(51.4779, -0.0015)); };
-        c.field = [](bool whole) { return std::make_optional(whole ? std::make_pair(2400.0, 1800.0) : std::make_pair(1200.0, 900.0)); };
+        c.site = [this] { return hasSite ? std::make_optional(std::make_pair(51.4779, -0.0015)) : std::nullopt; };
+        c.field = [this](bool whole) {
+            return hasField ? std::make_optional(whole ? std::make_pair(2400.0, 1800.0) : std::make_pair(1200.0, 900.0)) : std::nullopt;
+        };
         c.cameraAngle = [this] { return angle; };
         c.mountReady = [this] { return mountReady; };
         c.mountPointing = [this] { return pointing; };
@@ -311,6 +317,87 @@ TEST_CASE("framing: the Sun today, turned to its pole; the sky around a planet; 
     t.fake.fail = "Host not found";
     REQUIRE(page.chooseTarget("Mars"));
     CHECK(waitFor([&] { return page.source().contains("Host not found"); }, 3000));
+    clearSettings();
+}
+
+TEST_CASE("framing: the deep sky that fits tonight, one picked from the list and framed", "[app][framing]") {
+    clearSettings();
+    const double jd = 2461383.25;   // 2026-12-08 18:00 UTC: the frame 20' x 15', the site Greenwich
+    Page t(jd);
+    auto& page = t.page;
+    page.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&page));
+    REQUIRE(waitFor([&] { return page.shortList().size() == 20; }, 5000));
+
+    // the list is the analysis's, the best first, and the table shows it
+    const auto expected = analysis::deepSkyShortList(jd, analysis::Site{51.4779, -0.0015}, {1200, 900, 0});
+    REQUIRE(expected.entries.size() == 20);
+    for (std::size_t i = 0; i < 20; ++i) CHECK(page.shortList()[i].object == expected.entries[i].object);
+    auto* list = named<QTableWidget>(&page, "Deep sky list");
+    REQUIRE(list->rowCount() == 20);
+    const auto& first = page.shortList()[0];
+    CHECK(list->item(0, 0)->text().toStdString() == first.object->title());
+    CHECK(list->item(0, 1)->text().startsWith(QString::number(std::lround(first.fill * 100)) + " %"));
+    CHECK(list->item(0, 0)->toolTip().contains("Fills "));
+    CHECK(page.shortListNote().startsWith(QString("%1 fit the frame").arg(expected.candidates)));
+    CHECK(page.shortListNote().contains("the best 20 here"));
+
+    // picked: the target, the sky there asked for by its place and size, its outline on it
+    const QRect cell = list->visualItemRect(list->item(2, 0));
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, cell.center());
+    const auto* o = page.shortList()[2].object;
+    const QString title = QString::fromStdString(o->title());
+    CHECK(page.target() == title);
+    REQUIRE(waitFor([&] { return page.source().startsWith(title + ": "); }, 5000));
+    CHECK(page.source().contains("The DSS2 survey in colour"));
+    const QUrlQuery q(t.fake.asked.back());
+    CHECK(q.queryItemValue("ra").toDouble() == Approx(o->ra * 15).margin(1e-4));
+    CHECK(q.queryItemValue("dec").toDouble() == Approx(o->dec).margin(1e-4));
+    CHECK(q.queryItemValue("fov").toDouble() == Approx(std::clamp(std::max(1200 * 2.2, o->major * 60 * 1.5) / 3600, 0.3, 5.0)).margin(1e-3));
+    bool outline = false;
+    for (const auto& m : page.view()->markers())
+        if (m.outline && m.name.toStdString() == o->label()) outline = std::hypot(m.at.east, m.at.north) < 1 && m.radiusArcsec == Approx(o->major * 30);
+    CHECK(outline);
+    CHECK(named<QLabel>(&page, "Framing credit")->text().contains("OpenNGC"));
+    CHECK(list->selectionModel()->isRowSelected(2, {}));
+
+    // Go to: its place of date now, with no body's rate
+    t.mountReady = true;
+    page.setNow(jd);
+    auto* go = button(&page, "Go to the frame");
+    REQUIRE(waitFor([&] { return go->isEnabled(); }, 3000));
+    QSignalSpy asked(&page, &FramingPage::goToRequested);
+    go->click();
+    REQUIRE(asked.size() == 1);
+    double ra = o->ra, dec = o->dec;
+    analysis::j2000ToDate(ra, dec, jd);
+    CHECK(asked[0][0].toString() == title);
+    CHECK(asked[0][1].toDouble() == Approx(ra).margin(1e-6));
+    CHECK(asked[0][2].toDouble() == Approx(dec).margin(1e-6));
+    CHECK(asked[0][3].toString().isEmpty());
+
+    // by name, from anywhere: "M31" is in the box at once
+    REQUIRE(page.chooseTarget("M31"));
+    CHECK(page.target() == "M 31 Andromeda Galaxy");
+    CHECK_FALSE(page.chooseTarget("Nothing at all"));
+
+    // galaxies only (kept for next time)
+    button(&page, "Galaxies")->click();
+    REQUIRE_FALSE(page.shortList().empty());
+    for (const auto& e : page.shortList()) CHECK(analysis::groupOf(e.object->kind) == analysis::DeepSkyGroup::Galaxies);
+    CHECK_FALSE(list->selectionModel()->hasSelection());   // (M 31, the target, isn't on it: too big)
+    CHECK(QSettings().value("framing/deepSky").toInt() == 1);
+    button(&page, "All")->click();
+
+    // without a frame, or a site: what it needs
+    t.hasField = false;
+    page.setNow(jd + 0.001);
+    CHECK(page.shortList().empty());
+    CHECK(page.shortListNote().startsWith("Needs the camera's frame"));
+    t.hasSite = false;
+    page.setNow(jd + 0.002);
+    CHECK(page.shortListNote().startsWith("Set the site"));
+    CHECK(list->rowCount() == 0);
     clearSettings();
 }
 
