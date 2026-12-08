@@ -246,24 +246,6 @@ Json handshakeDiagnosis(ptp::Transport& t, std::ostream& log) {
     return d;
 }
 
-/// The picture the camera holds with GetPartialObject, a megabyte a transaction: where one large GetObject breaks.
-sony::ShotObject fetchInPieces(ptp::Transport& t, Json& r) {
-    constexpr uint32_t kPiece = 1 << 20;
-    const auto t0 = Clock::now();
-    sony::ShotObject o;
-    o.info = ptp::parseObjectInfo(ptp::receive(t, ptp::kGetObjectInfo, {sony::kShotObject}, "picture information"));
-    int pieces = 0;
-    for (; pieces < 1024; ++pieces) {
-        const uint32_t at = static_cast<uint32_t>(o.data.size());
-        const auto d = ptp::receive(t, ptp::kGetPartialObject, {sony::kShotObject, at, kPiece}, std::format("the piece at byte {}", at));
-        o.data.insert(o.data.end(), d.begin(), d.end());
-        if (d.size() < kPiece || (o.info.compressedSize && o.data.size() >= o.info.compressedSize)) break;
-    }
-    r["pieces"] = pieces + 1;
-    o.downloadMs = msSince(t0);
-    return o;
-}
-
 }  // namespace
 
 Json run(ptp::Transport& raw, const Options& o, std::ostream& log, std::vector<File>& files) {
@@ -599,7 +581,8 @@ Json run(ptp::Transport& raw, const Options& o, std::ostream& log, std::vector<F
             step(std::format("picture {}: in pieces (GetPartialObject)", n), [&](Json& r) {
                 held(r);
                 sony::Shot shot;
-                shot.objects.push_back(fetchInPieces(t, r));
+                shot.objects.push_back(s->fetchInPieces());   // (a megabyte a transaction, as SlopCap does it)
+                r["pieces"] = shot.objects.back().pieces;
                 record(n, shot, "downloaded in pieces");
             });
         }

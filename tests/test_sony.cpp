@@ -1,6 +1,6 @@
 // Sony cameras in PC Remote mode: the JPEG decoder, PTP over USB and over WPD's MTP-extension commands, Sony's
-// extension, the camera backend and the probe, against the fake camera in tests/fakes/fake_sony.* (no real Sony has
-// run any of this yet).
+// extension, the camera backend and the probe, against the fake camera in tests/fakes/fake_sony.*, which can behave as
+// the one real camera the probe has met did (an a6000; SlopCap itself hasn't run a real Sony yet).
 #include "camera/jpeg_luma.hpp"
 #include "camera/open_camera.hpp"
 #include "camera/ptp_usb.hpp"
@@ -794,6 +794,112 @@ TEST_CASE("sony camera: failures while shooting", "[sony][camera]") {
     std::this_thread::sleep_for(600ms);
     CHECK(c.control("ISO") == 800);
     f.cam.setUnplugged(false);
+}
+
+TEST_CASE("sony camera: a camera like the real a6000", "[sony][camera]") {
+    // What the probe found on one (2026-11-13 and -14): shutter speed and ISO flagged fixed even on M, yet moved by
+    // notches; a notch up that went nowhere at 1/4000 s, its shortest; ISO's notches the other way round from the
+    // shutter speed's; no list of shutter speeds; Quality RAW+JPEG; and over WinUSB a picture's download that broke
+    // off 6 ms in, the camera sending on regardless (its cancel and reset ignored).
+    auto a6000 = [](fake::SonyCam& c) {
+        c.flaggedFixed = true;
+        c.listValues = false;
+        c.stepSign = -1;     // the shutter speed: a notch up is a shorter exposure
+        c.isoStepSign = 1;   // ISO: a notch up is a higher ISO (auto to 100 on the real one)
+        c.shutter = sony::shutterValue(1, 4000);
+        c.iso = sony::kIsoAuto;
+        c.quality = fake::SonyCam::Quality::RawPlusJpeg;
+        c.liveViewSilent = true;
+    };
+    std::vector<std::byte> buf;
+    FrameInfo fi;
+
+    SECTION("Exposure and ISO a notch at a time, JPEG Fine while it is open") {
+        Fixture f;
+        a6000(f.cam);
+        {
+            SonyCamera c;
+            CHECK(f.cam.quality == fake::SonyCam::Quality::Jpeg);
+            const auto ctl = c.controls();
+            CHECK(ctl[0].writable);
+            CHECK(ctl[1].writable);
+            CHECK_FALSE(c.control("ISO"));       // auto
+            c.setControl("Exposure", 1e6 / 125);  // from 1/4000, where the first notch goes nowhere
+            CHECK(f.cam.shutter == sony::shutterValue(1, 125));
+            c.setControl("ISO", 400);
+            CHECK(f.cam.iso == 400);
+            c.setControl("Exposure", 1e6);
+            CHECK(f.cam.shutter == sony::shutterValue(10, 10));
+            c.setControl("Exposure", 1e6 / 4000);   // and back to the end it started from
+            CHECK(f.cam.shutter == sony::shutterValue(1, 4000));
+            CHECK(f.cam.directSets == 0);   // never set directly what the camera calls fixed
+            CHECK(f.cam.stepsTaken > 0);
+        }
+        CHECK(f.cam.quality == fake::SonyCam::Quality::RawPlusJpeg);   // put back
+        // the mode dial off M: still neither
+        f.cam.manual = false;
+        SonyCamera c;
+        CHECK_FALSE(c.controls()[0].writable);
+        CHECK_FALSE(c.controls()[1].writable);
+        CHECK_THAT(errorOf([&] { c.setControl("ISO", 800); }), ContainsSubstring("mode dial to M"));
+    }
+
+    SECTION("a download broken off over USB: recovered and fetched again, then in pieces") {
+        Fixture f(fake::SonySource::Via::Usb);
+        a6000(f.cam);
+        fake::UsbPipe* pipe = nullptr;
+        f.source.onUsbPipe = [&](fake::UsbPipe& p) {
+            pipe = &p;
+            p.honorCancel = false;
+            p.ignoreReset = true;
+        };
+        SonyCamera c;   // (its first picture comes whole)
+        REQUIRE(pipe);
+        buf.resize(c.frameBytes());
+        // one frame; with a long interval no other shot follows it (whose picture, abandoned when the stream stops,
+        // would be the first download of the next round)
+        auto oneFrame = [&](double interval) {
+            c.setControl("Interval", interval);
+            c.startStream();
+            const auto r = c.readFrame(buf, fi, 20s);
+            c.stopStream();
+            return r;
+        };
+        // broken once, the picture still in the camera: fetched again
+        pipe->breakDownloads = 1;
+        f.cam.keepObjects = 1;
+        CHECK(oneFrame(600) == ReadResult::Ok);
+        CHECK(pipe->breakDownloads == 0);
+        CHECK(pipe->resets == 1);
+        CHECK(std::ranges::count(f.cam.ops(), ptp::kGetPartialObject) == 0);
+        // broken twice: in pieces
+        pipe->breakDownloads = 2;
+        f.cam.keepObjects = 2;
+        CHECK(oneFrame(600) == ReadResult::Ok);
+        CHECK(pipe->resets == 3);
+        CHECK(std::ranges::count(f.cam.ops(), ptp::kGetPartialObject) > 0);
+        // broken, and the camera no longer holds the picture: that one lost, the next shot carries on
+        pipe->breakDownloads = 1;
+        const int before = f.cam.shots.load();
+        CHECK(oneFrame(0) == ReadResult::Ok);
+        CHECK(pipe->resets == 4);
+        CHECK(f.cam.shots.load() - before >= 2);
+    }
+
+    SECTION("a link that sticks: a new session and the next shot; three in a row end the stream") {
+        Fixture f;
+        a6000(f.cam);
+        SonyCamera c;
+        buf.resize(c.frameBytes());
+        f.cam.linkFailTimes[sony::kSetControlDeviceB] = 1;   // (the half press)
+        c.startStream();
+        CHECK(c.readFrame(buf, fi, 10s) == ReadResult::Ok);
+        c.stopStream();
+        f.cam.linkFailTimes[sony::kSetControlDeviceB] = 3;
+        c.startStream();
+        CHECK_THAT(errorOf([&] { c.readFrame(buf, fi, 10s); }), ContainsSubstring("the link broke"));
+        c.stopStream();
+    }
 }
 
 // ---------------------------------------------------------------- the probe

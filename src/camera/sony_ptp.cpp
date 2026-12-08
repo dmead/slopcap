@@ -323,16 +323,21 @@ Session::SetMethod Session::setValue(uint16_t code, int64_t target, const std::f
     refresh();
     const Prop* p = prop(code);
     if (!p) throw CameraError(std::format("the camera has no {}", name));
-    if (!p->settable()) {
+    if (!p->changeable()) {
         const bool exposure = code == kShutterSpeed || code == kIso;
         throw CameraError(std::format("{} can't be set from the computer now{}", name, exposure ? " (turn the mode dial to M)" : ""));
     }
     if (p->current == target) return SetMethod::None;
     auto current = [&] { return prop(code) ? prop(code)->current : target; };
-    // directly
-    if (setA(code, target) == ptp::kOk && waitFor([&] { return refresh(), current() == target; }, std::chrono::milliseconds(1500)))
+    // directly, where the camera says it may be set
+    if (p->settable() && setA(code, target) == ptp::kOk &&
+        waitFor([&] { return refresh(), current() == target; }, std::chrono::milliseconds(1500)))
         return SetMethod::Direct;
-    // else a notch at a time
+    // else a notch at a time (an a6000 took about 0.7 s to show one)
+    auto notch = [&](int64_t step, int64_t was) {   // true when the value moved
+        return setB(code, ptp::kUint8, step) == ptp::kOk &&
+               waitFor([&] { return refresh(), current() != was; }, std::chrono::milliseconds(1500));
+    };
     const int64_t start = current();
     const double goal = order(target);
     for (int i = 0; i < 100; ++i) {
@@ -340,9 +345,14 @@ Session::SetMethod Session::setValue(uint16_t code, int64_t target, const std::f
         if (was == target) return SetMethod::Steps;
         int& sign = stepSign_[code];
         const bool up = goal > order(was);
-        const int64_t step = sign == 0 || (sign > 0) == up ? kStepUp : kStepDown;
-        if (setB(code, ptp::kUint8, step) != ptp::kOk) break;
-        if (!waitFor([&] { return refresh(), current() != was; }, std::chrono::milliseconds(1500))) break;   // an end of the range
+        int64_t step = sign == 0 || (sign > 0) == up ? kStepUp : kStepDown;
+        if (!notch(step, was)) {
+            // an end of the range that way. With the direction not known yet it may be the wrong end (an a6000 at
+            // 1/4000 s, its shortest): the other way once.
+            if (sign != 0) break;
+            step = step == kStepUp ? kStepDown : kStepUp;
+            if (!notch(step, was)) break;
+        }
         const int64_t now = current();
         if (sign == 0) sign = (step == kStepUp) == (order(now) > order(was)) ? 1 : -1;
         const double before = order(was) - goal, after = order(now) - goal;
@@ -355,7 +365,8 @@ Session::SetMethod Session::setValue(uint16_t code, int64_t target, const std::f
         }
     }
     if (current() != start) return SetMethod::Steps;   // as far as the camera goes
-    throw CameraError(std::format("{}: the camera didn't take {}", name, formatValue(code, target)));
+    const bool exposure = code == kShutterSpeed || code == kIso;
+    throw CameraError(std::format("{}: the camera didn't take {}{}", name, formatValue(code, target), exposure ? " (is the mode dial on M?)" : ""));
 }
 
 int Session::objectsInMemory() const {
@@ -369,6 +380,60 @@ ShotObject Session::fetch() {
     o.info = ptp::parseObjectInfo(ptp::receive(t_, ptp::kGetObjectInfo, {kShotObject}, "picture information"));
     o.data = ptp::receive(t_, ptp::kGetObject, {kShotObject}, "picture download");
     o.downloadMs = msSince(t0);
+    return o;
+}
+
+ShotObject Session::fetchInPieces(uint32_t piece) {
+    const auto t0 = Clock::now();
+    ShotObject o;
+    o.info = ptp::parseObjectInfo(ptp::receive(t_, ptp::kGetObjectInfo, {kShotObject}, "picture information"));
+    for (int i = 0; i < 4096; ++i) {
+        const auto at = static_cast<uint32_t>(o.data.size());
+        const auto d = ptp::receive(t_, ptp::kGetPartialObject, {kShotObject, at, piece}, std::format("picture download, the piece at byte {}", at));
+        o.data.insert(o.data.end(), d.begin(), d.end());
+        o.pieces = i + 1;
+        if (d.size() < piece || (o.info.compressedSize && o.data.size() >= o.info.compressedSize)) break;
+    }
+    o.downloadMs = msSince(t0);
+    return o;
+}
+
+bool Session::reconnect(std::string* how) {
+    if (!t_.recover(how)) return false;
+    try {
+        connect();
+        settle(std::chrono::seconds(3));
+        return true;
+    } catch (const std::exception& e) {
+        if (how) *how += std::format("; Sony's handshake: {}", e.what());
+        return false;
+    }
+}
+
+ShotObject Session::fetchRecovering() {
+    int recoveries = 0;
+    // the link back after a broken download: the picture may still be in the camera
+    auto again = [&] {
+        if (!reconnect()) return false;
+        ++recoveries;
+        refresh();
+        if (objectsInMemory() == 0) throw CameraError("a picture's download broke off, and the camera no longer holds it");
+        return true;
+    };
+    try {
+        return fetch();
+    } catch (const ptp::LinkError&) {
+        if (!again()) throw;
+    }
+    try {   // whole again
+        auto o = fetch();
+        o.recoveries = recoveries;
+        return o;
+    } catch (const ptp::LinkError&) {
+        if (!again()) throw;
+    }
+    auto o = fetchInPieces();   // then in pieces
+    o.recoveries = recoveries;
     return o;
 }
 
@@ -417,7 +482,7 @@ std::optional<Shot> Session::shoot(std::chrono::milliseconds timeout, const std:
     owed_.reset();
     for (int i = 0; i < 4 && objectsInMemory() > 0; ++i) {
         const double ready = msSince(s.triggered);
-        s.objects.push_back(fetch());
+        s.objects.push_back(recoverDownloads_ ? fetchRecovering() : fetch());
         s.objects.back().readyMs = ready;
         refresh();
         // RAW+JPEG with the raw file first: the JPEG may still be on its way

@@ -39,6 +39,7 @@ public:
     bool listValues = true;             ///< shutter speed and ISO come with their lists of values
     enum class Direct { Works, Refused, Ignored } direct = Direct::Works;   ///< SetControlDeviceA on shutter / ISO
     int stepSign = 1;                   ///< +1: kStepUp moves to the next value in the list (longer exposure / higher ISO)
+    int isoStepSign = 0;                ///< ISO's, where it differs from the shutter speed's (0: stepSign)
     bool manual = true;                 ///< mode dial on M: shutter speed and ISO settable
     int shotMs = 20;                    ///< shutter to picture ready
     bool noPicture = false;             ///< the shutter fires but no picture ever comes
@@ -112,6 +113,7 @@ public:
     std::vector<SonyCam*> cams;
     Via via = Via::Direct;
     std::string problem;   ///< reported for every camera
+    std::function<void(UsbPipe&)> onUsbPipe;   ///< Via::Usb: called with each camera's pipe as it is opened (to make it fail)
     std::vector<Entry> list() override;
     std::unique_ptr<ptp::Transport> open(const std::string& id) override;
 };

@@ -121,7 +121,7 @@ std::vector<uint8_t> SonyCam::props() {
     const bool zero = readsSinceHandshake_++ < zeroReads;   // (a camera still catching up after the handshake)
     std::vector<sony::Prop> p = {
         {sony::kCompression, ptp::kUint8, static_cast<uint8_t>(qualitySettable ? 1 : 0), 1, 3, q, F::Enum, 0, 0, 0, {2, 3, 0x10, 0x13}},
-        {sony::kExposureProgram, ptp::kUint16, 0, 1, 2, program, F::Enum, 0, 0, 0, {1, 2, 3, 4}},
+        {sony::kExposureProgram, ptp::kUint16, 0, 2, 2, program, F::Enum, 0, 0, 0, {1, 2, 3, 4}},   // (shown only: the dial)
         {sony::kFocusMode, ptp::kUint16, 1, 1, 2, 1, F::Enum, 0, 0, 0, {1, 2, 0x8004}},
         {sony::kShutterSpeed, ptp::kUint32, set, on, shutter, zero ? 0 : shutter, listValues ? F::Enum : F::None, 0, 0, 0,
          listValues ? shutterList : std::vector<int64_t>{}},
@@ -232,7 +232,8 @@ ptp::Response SonyCam::handle(uint16_t op, std::span<const uint32_t> params, ptp
             } else if (p0 == sony::kShutterSpeed || p0 == sony::kIso) {
                 const int64_t v = r.u8();
                 if (!manual) return {ptp::kAccessDenied, {}};
-                const int64_t dir = v == sony::kStepUp ? stepSign : -stepSign;
+                const int sign = p0 == sony::kIso && isoStepSign ? isoStepSign : stepSign;
+                const int64_t dir = v == sony::kStepUp ? sign : -sign;
                 if (p0 == sony::kShutterSpeed) step(shutter, shutterList, dir);
                 else step(iso, isoList, dir);
                 ++stepsTaken;
@@ -295,7 +296,11 @@ std::unique_ptr<ptp::Transport> SonySource::open(const std::string& id) {
     auto& cam = *cams.at(std::stoul(id.substr(5)));
     switch (via) {
         case Via::Wpd: return std::make_unique<ptp::wpd::WpdTransport>(std::make_unique<WpdDevice>(cam));
-        case Via::Usb: return std::make_unique<ptp::UsbTransport>(std::make_unique<UsbPipe>(cam));
+        case Via::Usb: {
+            auto pipe = std::make_unique<UsbPipe>(cam);
+            if (onUsbPipe) onUsbPipe(*pipe);
+            return std::make_unique<ptp::UsbTransport>(std::move(pipe));
+        }
         default: return directTransport(cam);
     }
 }

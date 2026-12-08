@@ -44,7 +44,10 @@ struct Prop {
     Form form = Form::None;
     int64_t min = 0, max = 0, step = 0;
     std::vector<int64_t> values;   ///< Enum: what the camera offers
-    bool settable() const { return getSet == 1 && enabled == 1; }
+    bool settable() const { return getSet == 1 && enabled == 1; }   ///< directly (SetControlDeviceA)
+    /// Settable, or at least enabled now: the a6000 flags its shutter speed and ISO fixed (getSet 0) even on M, yet
+    /// takes them a notch at a time (SetControlDeviceB). Only enabled 1 counts: 2 (shown only) is the mode dial saying no.
+    bool changeable() const { return enabled == 1; }
 };
 
 struct ExtInfo {
@@ -81,6 +84,8 @@ struct ShotObject {
     std::vector<uint8_t> data;
     double readyMs = 0;      ///< from the trigger to the camera saying it holds this object
     double downloadMs = 0;   ///< GetObjectInfo and GetObject
+    int pieces = 0;          ///< fetched with GetPartialObject in this many pieces (0: with GetObject)
+    int recoveries = 0;      ///< its download broke this many times, the link recovered each time
 };
 
 struct Shot {
@@ -113,9 +118,11 @@ public:
     uint16_t setB(uint16_t code, uint16_t type, int64_t value);
 
     enum class SetMethod { None, Direct, Steps };
-    /// A property to `target`: directly, else (older bodies take some only so) one notch at a time, ordered by
-    /// `order` (e.g. the exposure time), stopping on the target or, if the camera skips it, on the nearer of the two
-    /// values either side. Throws CameraError if the camera has the property but won't change it.
+    /// A property to `target`: directly where the camera says it may be set, else (older bodies take some only so, the
+    /// a6000 its shutter speed and ISO) one notch at a time, ordered by `order` (e.g. the exposure time), stopping on
+    /// the target or, if the camera skips it, on the nearer of the two values either side. While the direction of a
+    /// notch isn't known yet, a first notch that goes nowhere (the end of the range: 1/4000 s) is tried the other way.
+    /// Throws CameraError if the property isn't enabled now (the mode dial) or the camera won't change it.
     SetMethod setValue(uint16_t code, int64_t target, const std::function<double(int64_t)>& order);
     /// How many objects the camera holds (ObjectInMemory, from the last refresh()).
     int objectsInMemory() const;
@@ -129,9 +136,21 @@ public:
     std::vector<uint8_t> liveView(uint16_t* response = nullptr);
     /// Fetches the object the camera holds first (its info and its data).
     ShotObject fetch();
+    /// The same with GetPartialObject, `piece` bytes a transaction: where one large GetObject breaks.
+    ShotObject fetchInPieces(uint32_t piece = 1u << 20);
+
+    /// After the link broke (a transaction stuck, a download broken off): the transport's recovery (a new PTP
+    /// session), then Sony's handshake again and the values settled. False where the transport can't recover or the
+    /// camera doesn't come back; `how`, if given, gets what was done.
+    bool reconnect(std::string* how = nullptr);
+    /// shoot()'s downloads: one that breaks is recovered from (reconnect()) and fetched again, then in pieces, as long
+    /// as the camera still holds the picture (the a6000 broke off a download 6 ms in, over WinUSB). Off by default:
+    /// the probe takes those steps itself, to report each.
+    void setRecoverDownloads(bool on) { recoverDownloads_ = on; }
 
 private:
     bool waitFor(const std::function<bool()>& done, std::chrono::milliseconds timeout, const std::function<bool()>& stop = {});
+    ShotObject fetchRecovering();
     ptp::Transport& t_;
     int pollMs_;
     ExtInfo ext_;
@@ -140,6 +159,7 @@ private:
     std::size_t stoppedAt_ = 0;
     std::map<uint16_t, int> stepSign_;   ///< per property: +1 if kStepUp raises order(), -1 if it lowers it
     std::optional<std::chrono::steady_clock::time_point> owed_;   ///< a picture still to come, until then
+    bool recoverDownloads_ = false;
 };
 
 }  // namespace slopcap::sony

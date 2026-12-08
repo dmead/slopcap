@@ -1,10 +1,11 @@
 // Sony Alpha and NEX cameras on USB in PC Remote mode (src/camera/sony_ptp.hpp), for focusing: every frame is a test
 // shot, taken, downloaded and decoded to its luminance, full resolution, 8-bit mono (the ROI is a crop of it). Shots
 // follow one another while streaming, "Interval" seconds apart if set. Controls: "Exposure" (microseconds, set to the
-// nearest shutter speed the camera has) and "ISO", both only with the mode dial on M, and "Interval". Opening the
-// camera takes one picture: its size is the frame size. A camera set to RAW alone is set to JPEG Fine while it is
-// open, and back to RAW after. Windows reaches the camera through its own driver (WPD) or WinUSB, Linux and macOS
-// through libusb.
+// nearest shutter speed the camera has) and "ISO", both only with the mode dial on M (directly, or a notch at a time
+// where the camera says they're fixed, as the a6000 does), and "Interval". Opening the camera takes one picture: its
+// size is the frame size. A camera set to RAW or RAW+JPEG is set to JPEG Fine while it is open, and back after. A
+// download that breaks off is recovered from and fetched again, then in pieces; a link that sticks gets a new session.
+// Windows reaches the camera through its own driver (WPD) or WinUSB, Linux and macOS through libusb.
 #pragma once
 
 #include "camera/camera.hpp"

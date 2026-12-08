@@ -217,17 +217,19 @@ a camera, in real time. Everything below works on a replay, which is a good way 
 ### A Sony camera, for focusing
 
 A Sony mirrorless camera on USB (an a6000, for instance) can be used to **focus**, not to record: SlopCap takes test
-pictures with it and scores each one at full resolution. It's listed as `sony:0 ILCE-6000`. **No real Sony has run this
-yet**: it was written from public descriptions of Sony's protocol and tested against a simulated camera. If you have
-one, run the probe first (below) and send its report.
+pictures with it and scores each one at full resolution. It's listed as `sony:0 ILCE-6000`. **SlopCap itself hasn't run
+a real Sony yet.** It was written from public descriptions of Sony's protocol and tested against a simulated camera,
+which now behaves as the one real camera the probe (below) has met: an a6000, twice. That a6000 connected, gave all its
+settings and took a picture, and its ISO moved from the computer; the picture's download broke off, which the probe and
+SlopCap now recover from, untried on the camera. If you have one, run the probe first and send its report.
 
 On the camera, before connecting:
 
 - **MENU → Setup → USB Connection → PC Remote** (the camera then belongs to the computer while it's connected).
 - **Mode dial on M**, so SlopCap can set the shutter speed and ISO. In other modes the camera sets them, and SlopCap
   takes pictures as they come.
-- **Quality: Fine**, or RAW & JPEG. SlopCap reads the JPEG: a camera set to RAW alone is switched to Fine while
-  SlopCap has it, and back to RAW afterwards.
+- **Quality:** any. SlopCap reads the JPEG: a camera set to RAW or RAW & JPEG is switched to Fine while SlopCap has it
+  (a raw file with every picture would double the wait), and back afterwards.
 - On a telescope, with no electronic lens: **MENU → Custom Settings → Release w/o Lens → Enable**, or the shutter won't
   fire. With a lens, set it to manual focus (MF) so each picture is taken at once.
 - A full battery, or the camera's mains adapter: test pictures use it up faster than you'd think.
@@ -246,7 +248,12 @@ What to expect:
   of it. Opening the camera takes one picture, to learn its size. Pictures follow one another while the camera is
   connected: **Interval** in the Cameras page's Settings puts that many seconds between them. The shutter is mechanical and wears,
   so disconnect the camera when you're done focusing.
-- **Controls:** **Exposure** goes to the nearest shutter speed the camera has, **ISO** to the nearest ISO.
+- **Controls:** **Exposure** goes to the nearest shutter speed the camera has, **ISO** to the nearest ISO. Some
+  cameras (the a6000 among them) take these only a notch at a time, as if you turned the dial: about two thirds of a
+  second a notch, so going from 1/4000 to 1 second takes several seconds. The pictures wait meanwhile.
+- **If the camera stops answering for a moment** (the a6000 did, in the middle of a download), SlopCap starts a new
+  session with it and carries on: the picture is fetched again, or in pieces, if the camera still holds it. After
+  three failures in a row the pictures stop, and SlopCap says why.
 - **Focusing by hand:** turn the focuser and watch the sharpness bar: each picture is scored on its own.
 - **A sweep** with an electronic focuser takes one picture at each position (**Frames / step** is 1 while a Sony is
   connected), and doesn't count a picture that was taken while the focuser was still moving or settling.
@@ -257,7 +264,7 @@ What to expect:
 newer and WSL, `slopcap-sonyprobe-linux-x64.zip`, each with its README) asks the camera what it can do: Sony's
 operations and settings, whether it has live view over USB, whether the shutter speed and ISO can be set from the
 computer, and how long a picture takes to reach it. It takes one picture and moves the shutter speed and ISO one notch
-and back. It writes a report (`sonyprobe-<camera>-<time>.txt` and `.json`, no serial number in them) and the picture
+and back (the other way too, when one way goes nowhere). It writes a report (`sonyprobe-<camera>-<time>.txt` and `.json`, no serial number in them) and the picture
 beside itself; with no camera found, still the report, with what Windows made of each Sony USB device (its driver,
 class and any Device Manager problem) and what to do about it.
 

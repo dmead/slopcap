@@ -273,10 +273,18 @@ rest regardless, through the reset. On WinUSB every transfer is overlapped, with
 aborted by `ptp_winusb_win.cpp` itself (no pipe timeout policy, no blocking calls from two threads), bulk-in transfers
 are 64 KB at most, the interrupt pipe keeps one read out from call to call, and errors carry Windows' number. `sony_ptp.*` is Sony's extension (the SDIO handshake, all properties in one
 dataset, values set directly or a notch at a time, the shutter buttons, a picture fetched from handle 0xFFFFC001 once
-ObjectInMemory says so; the a6000's values read 0 for a moment after the handshake, so `settle()` waits for them), and
-`sony_camera.*` the `ICamera` that turns pictures into frames, through the baseline JPEG decoder in `jpeg_luma.*`
-(luminance only). The codes follow public descriptions of the protocol (libgphoto2's among them, LGPL: none of its code
-is used). Nothing of it has run against a real Sony yet: `slopcap-sonyprobe` is the first step, and
+ObjectInMemory says so; the a6000's values read 0 for a moment after the handshake, so `settle()` waits for them). The
+a6000 flags its shutter speed and ISO fixed (getSet 0) even on M yet moves them a notch at a time, so `Prop::changeable()`
+(enabled 1) decides what may be changed and `settable()` (getSet 1 too) only whether SetControlDeviceA is tried first;
+while a notch's direction isn't known, one that goes nowhere (the end of the range: it sat at 1/4000) is tried the other
+way. `Session::reconnect()` is the transport's recovery and the handshake again; with `setRecoverDownloads(true)` a
+download that breaks is fetched again, then in pieces (`fetchInPieces()`, GetPartialObject), while the camera holds the
+picture. `sony_camera.*` is the `ICamera` that turns pictures into frames, through the baseline JPEG decoder in
+`jpeg_luma.*` (luminance only); it turns those recoveries on, gives any other stuck link a new session (three failures
+in a row end the stream), and sets RAW or RAW+JPEG to Fine while it has the camera. The codes follow public
+descriptions of the protocol (libgphoto2's among them, LGPL: none of its code is used). SlopCap itself hasn't run a real
+Sony yet, and the probe has met one camera (an a6000, twice, on WinUSB, with 0.1.1 and 0.1.2; nothing since 0.1.3's
+WinUSB rewrite): `slopcap-sonyprobe` is the first step, and
 `tools/package.sh sonyprobe` packs it on its own (`build/package/tools/slopcap-sonyprobe-windows-x64.zip`, which
 `tools/ci-local.sh`'s windows-exe job makes and lists as `tool:`, never as a release zip), and `tools/package.sh
 sonyprobe-linux` builds it for Ubuntu 22.04 and newer (WSL's included) in `docker/Dockerfile.probe-linux` (glibc 2.35,

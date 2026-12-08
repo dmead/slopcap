@@ -74,10 +74,20 @@ SonyCamera::SonyCamera(std::string_view which) {
         throw CameraError(std::format("{} doesn't offer remote control over USB: set the camera's USB Connection to PC Remote", info_.model));
     s_->connect();
     s_->settle(std::chrono::seconds(3));   // (the values read 0 until the camera has caught up)
-    // RAW alone gives nothing to score: JPEG Fine while we have the camera (put back when we let go of it)
-    if (const auto* q = s_->prop(sony::kCompression); q && q->current == sony::kQualityRaw && q->settable()) {
-        s_->setValue(sony::kCompression, sony::kQualityFine, [](int64_t v) { return static_cast<double>(v); });
-        restoreQuality_ = sony::kQualityRaw;
+    s_->setRecoverDownloads(true);
+    // RAW alone gives nothing to score, and RAW+JPEG sends a raw file of tens of megabytes with every picture: JPEG
+    // Fine while we have the camera (put back when we let go of it)
+    // (where the camera says it may be set: what a notch does to Quality is anyone's guess)
+    if (const auto* q = s_->prop(sony::kCompression);
+        q && (q->current == sony::kQualityRaw || q->current == sony::kQualityRawJpeg) && q->settable()) {
+        const int64_t was = q->current;
+        try {
+            s_->setValue(sony::kCompression, sony::kQualityFine, [](int64_t v) { return static_cast<double>(v); });
+        } catch (const ptp::LinkError&) {
+            throw;
+        } catch (const CameraError&) {   // (RAW+JPEG still works, more slowly; RAW alone is said below)
+        }
+        if (const auto* now = s_->prop(sony::kCompression); now && now->current != was) restoreQuality_ = was;
     }
 
     if (const auto* p = s_->prop(sony::kShutterSpeed); p && p->form == sony::Prop::Form::Enum)
@@ -120,8 +130,9 @@ SonyCamera::~SonyCamera() {
 
 void SonyCamera::readCache() const {
     Cache c;
-    if (const auto* p = s_->prop(sony::kShutterSpeed)) c.shutter = p->current, c.shutterSettable = p->settable();
-    if (const auto* p = s_->prop(sony::kIso)) c.iso = p->current, c.isoSettable = p->settable();
+    // (an a6000 flags both fixed even on M, and takes them a notch at a time all the same)
+    if (const auto* p = s_->prop(sony::kShutterSpeed)) c.shutter = p->current, c.shutterSettable = p->changeable();
+    if (const auto* p = s_->prop(sony::kIso)) c.iso = p->current, c.isoSettable = p->changeable();
     if (const auto* p = s_->prop(sony::kExposureProgram)) c.program = p->current;
     c.at = Clock::now();
     std::lock_guard l(state_);
@@ -282,9 +293,19 @@ void SonyCamera::worker() {
             std::lock_guard io(io_);
             shot = s_->shoot(timeout, [this] { return stop_.load(); });
             if (shot) readCache();
-        } catch (const ptp::LinkError& e) {   // the link itself: the camera is gone
-            fail(e.what());
-            return;
+        } catch (const ptp::LinkError& e) {
+            // The link itself: a transaction that stuck (an a6000 did), else the camera is gone. A new session and
+            // Sony's handshake, then the next shot; the stream ends when that fails, or three times in a row.
+            bool back = false;
+            {
+                std::lock_guard io(io_);
+                try {
+                    back = s_->reconnect();
+                } catch (const std::exception&) {
+                }
+            }
+            if (!back || ++failures >= 3) return fail(e.what());
+            continue;
         } catch (const std::exception& e) {
             if (++failures >= 3) return fail(e.what());
             continue;
