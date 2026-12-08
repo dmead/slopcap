@@ -25,12 +25,14 @@ const std::vector<TipsWindow::Tip>& TipsWindow::tips() {
           "<b>Re-centre the star</b> with the mount, then look again.", "Repeat until the offset is under 2 %, then finish at smaller defocus."}},
         {"adc", "ADC · atmospheric dispersion",
          "Low in the sky the air lifts a planet's blue image above its red one: colour fringes top and bottom. An ADC's "
-         "two prisms push them back together. The arrow is red minus blue; the goal is no arrow.",
+         "two prisms push them back together. Two arrows start at the green image, one to the red and one to the blue; "
+         "the goal is both gone.",
          {"Centre the planet and set both ADC levers to <b>zero</b>.",
           "Press <b>Remember uncorrected</b>: the dashed line on the plot is the direction to correct along.",
           "Rotate the ADC in its holder so the levers are <b>level with the horizon</b> (or spread them a little and turn "
-          "the ADC until the arrow only shrinks).",
-          "Spread the levers evenly until the arrow is gone. Too far reverses it. Check again as the planet climbs or sinks."}},
+          "the ADC until the arrows only shrink).",
+          "Spread the levers evenly until the arrows are gone. Too far swaps red and blue over. Check again as the planet "
+          "climbs or sinks."}},
         {"binocular", "Live stack · one camera, or two on a binocular",
          "Two cameras on two telescopes side by side, one picture. Each camera's frames are lined up and added as they "
          "arrive; the colour camera gives the colours, a mono camera behind a red or infrared filter adds the fine detail "
