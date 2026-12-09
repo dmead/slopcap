@@ -835,7 +835,11 @@ void BinocularPanel::fusionLoop() {
             std::unique_lock lock(shared_->mutex);
             // A picture a second: the stacks change by a few frames in that time, and a picture every time one could be
             // made kept a core and more busy and took time from the stacking. A setting changed is shown at once.
-            shared_->wake.wait_until(lock, next, [&] { return shared_->stop || shared_->dirty; });
+            // Not showing: no deadline, until setActive wakes it. With the one passed it went round again at once,
+            // a few hundred thousand times a second, and SlopCap used half a core or more doing nothing.
+            const auto woken = [&] { return shared_->stop || shared_->dirty; };
+            if (shared_->active) shared_->wake.wait_until(lock, next, woken);
+            else shared_->wake.wait(lock, woken);
             if (shared_->stop) return;
             shared_->dirty = false;
             if (!shared_->active) continue;

@@ -4,10 +4,12 @@
 #include "app/binocular_panel.hpp"
 #include "app_harness.hpp"
 #include "io/ser.hpp"
+#include "util/cpu_time.hpp"
 
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEventLoop>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -15,6 +17,7 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QTest>
+#include <QTimer>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -65,6 +68,31 @@ QString stateOf(BinocularPanel& panel) {
 }
 
 }  // namespace
+
+// The fusion thread, with Binocular mode not showing, went round its loop a few hundred thousand times a second:
+// SlopCap used half a core and more with nothing to do, and recording 0.5-1.1 cores where 0.1.3 used under 0.1.
+TEST_CASE("The window with nothing to do costs next to no CPU", "[app][binocular]") {
+    clearSettings();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&w));
+    CHECK_FALSE(p.bino->active());
+    pump(500);   // started up
+    for (const bool binocular : {false, true}) {
+        if (binocular) {
+            p.modes->button(MainWindow::Binocular)->click();   // showing, with no camera: a picture a second at most
+            pump(500);
+        }
+        const auto cpu0 = processCpuTime();
+        QEventLoop idle;   // (not pump(): it keeps this thread busy)
+        QTimer::singleShot(1000, &idle, &QEventLoop::quit);
+        idle.exec();
+        const double ms = std::chrono::duration<double>(processCpuTime() - cpu0).count() * 1e3;
+        INFO((binocular ? "Binocular mode" : "Capture") << ": " << ms << " ms CPU in 1 s");
+        CHECK(ms < 250);
+    }
+}
 
 TEST_CASE("Binocular mode: two cameras, one picture", "[app][binocular]") {
     auto& m = Modals::get();
