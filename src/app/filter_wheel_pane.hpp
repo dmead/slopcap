@@ -15,6 +15,7 @@
 class QComboBox;
 class QGridLayout;
 class QLabel;
+class QCheckBox;
 class QLineEdit;
 class QPushButton;
 
@@ -28,6 +29,8 @@ class FilterWheelPane : public QWidget {
     Q_OBJECT
 public:
     explicit FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent = nullptr);
+    QCheckBox* oneWayBox() const { return oneWay_; }
+    QPushButton* calibrateButton() const { return calibrate_; }
     QPushButton* slotButton(int slot) const { return slot >= 0 && slot < static_cast<int>(slots_.size()) ? slots_[slot] : nullptr; }
     QLineEdit* nameEdit(int slot) const { return slot >= 0 && slot < static_cast<int>(names_.size()) ? names_[slot] : nullptr; }
     void refreshList();                    ///< look for wheels again: what the box lists
@@ -51,6 +54,9 @@ private:
     QWidget* online_ = nullptr;
     QWidget* namesBox_ = nullptr;   ///< the slots' names, beside the wheel
     QLabel* state_ = nullptr;
+    QWidget* tuning_ = nullptr;     ///< the one-way setting and Calibrate, for a wheel that has them
+    QCheckBox* oneWay_ = nullptr;
+    QPushButton* calibrate_ = nullptr;
     QGridLayout* grid_ = nullptr;
     QGridLayout* nameGrid_ = nullptr;
     std::vector<QPushButton*> slots_;

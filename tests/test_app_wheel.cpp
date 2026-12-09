@@ -9,6 +9,7 @@
 #include "fakes/fake_efw.hpp"
 #endif
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -128,6 +129,33 @@ TEST_CASE("wheel: the simulated wheel from the slot buttons and the Filter box",
     p.wheel->goTo(0);
     CHECK_FALSE(p.wheel->moving());
 
+    // turning one way only, and a calibration run, from the page (the simulated wheel has both, as an EFW does)
+    REQUIRE(p.wheelPane->oneWayBox());
+    CHECK(p.wheelPane->oneWayBox()->isVisible());
+    CHECK_FALSE(p.wheelPane->oneWayBox()->isChecked());
+    p.wheelPane->oneWayBox()->click();
+    REQUIRE(p.wheel->unidirectional().has_value());
+    CHECK(*p.wheel->unidirectional());
+    p.wheelPane->slotButton(3)->click();   // B, from L
+    REQUIRE(waitFor([&] { return arrived.count() == 3; }, 5000));
+    REQUIRE(p.wheelPane->calibrateButton());
+    CHECK(p.wheelPane->calibrateButton()->isVisible());
+    QSignalSpy calibrated(p.wheel, &devices::FilterWheel::calibrated);
+    p.wheelPane->calibrateButton()->click();
+    CHECK(p.wheel->calibrating());
+    CHECK_FALSE(p.wheelPane->calibrateButton()->isEnabled());
+    CHECK(labelWith(p.wheelPane, "Simulated wheel (5 slots) · calibrating: finding its slots…"));
+    REQUIRE(waitFor([&] { return calibrated.count() == 1; }, 5000));
+    CHECK(calibrated.at(0).at(0).toBool());
+    // back on B afterwards
+    REQUIRE(waitFor([&] { return p.wheel->position() == 3 && !p.wheel->moving(); }, 5000));
+    CHECK(p.filter->currentText() == "B");
+    CHECK(p.wheelPane->calibrateButton()->isEnabled());
+    p.wheelPane->oneWayBox()->click();
+    CHECK_FALSE(*p.wheel->unidirectional());
+    p.wheelPane->slotButton(0)->click();
+    REQUIRE(waitFor([&] { return p.wheel->position() == 0 && !p.wheel->moving(); }, 5000));
+
     // Disconnect: the usual list again, and no connecting at the next start
     QSettings().setValue("wheel/autoConnect", true);
     QPushButton* off = nullptr;
@@ -241,6 +269,45 @@ TEST_CASE("wheel: ZWO EFW through its SDK", "[app][wheel][efw]") {
     CHECK(wheel.target() == 2);
     CHECK_FALSE(wheel.moving());
 
+    // the one-way setting and a calibration run, as N.I.N.A.'s native driver offers them
+    REQUIRE(wheel.unidirectional().has_value());
+    CHECK_FALSE(*wheel.unidirectional());
+    wheel.setUnidirectional(true);
+    CHECK(e.unidirectional);
+    CHECK(e.directionSets == 1);
+    CHECK(*wheel.unidirectional());
+    wheel.setUnidirectional(true);   // no change: nothing sent
+    CHECK(e.directionSets == 1);
+    // from slot 3 ("green"): the wheel finds its slots (the SDK answering "moving" meanwhile, which isn't an error), ends
+    // on the first, and goes back to green
+    QSignalSpy calibrated(&wheel, &devices::FilterWheel::calibrated);
+    REQUIRE(wheel.canCalibrate());
+    const int movesBefore = e.moves;
+    wheel.calibrate();
+    CHECK(e.calibrations == 1);
+    CHECK(wheel.calibrating());
+    CHECK(wheel.position() == -1);
+    wheel.goTo(4);   // nothing while it calibrates
+    wheel.calibrate();
+    CHECK(e.calibrations == 1);
+    CHECK(e.moves == movesBefore);
+    REQUIRE(waitFor([&] { return calibrated.count() == 1; }, 5000));
+    CHECK(calibrated.at(0).at(0).toBool());
+    CHECK(wheel.ready());
+    CHECK(failed.count() == 0);
+    REQUIRE(waitFor([&] { return wheel.position() == 2 && !wheel.moving(); }, 5000));
+    CHECK(e.moves == movesBefore + 1);
+    CHECK_FALSE(wheel.calibrating());
+    // the wheel forgets the setting once closed (as a real EFW does): kept for this wheel, and set again on opening
+    wheel.close();
+    REQUIRE(wheel.open("efw"));
+    REQUIRE(wheel.unidirectional().has_value());
+    CHECK(*wheel.unidirectional());
+    CHECK(e.unidirectional);
+    CHECK(e.directionSets == 2);
+    CHECK(QSettings().value("wheel/a0a1a2a3a4a5a6a7/oneWay").toBool());
+    REQUIRE(waitFor([&] { return wheel.position() == 2; }, 3000));
+
     // asked while turning (another program's move): said, not crashed
     e.target = 4;
     wheel.goTo(6);
@@ -252,7 +319,7 @@ TEST_CASE("wheel: ZWO EFW through its SDK", "[app][wheel][efw]") {
     e.errorState = true;
     REQUIRE(waitFor([&] { return !wheel.ready(); }, 3000));
     CHECK(failed.last().at(0).toString().contains("error state"));
-    CHECK(e.closes == 1);
+    CHECK(e.closes == 2);   // (once to be opened again above, once now)
 
     // unplugged before opening
     e.reset();

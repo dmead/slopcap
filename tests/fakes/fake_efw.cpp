@@ -28,6 +28,7 @@ EFW_ERROR_CODE EFWOpen(int id) {
     if (id != 3) return EFW_ERROR_INVALID_ID;
     if (efw().removed) return EFW_ERROR_REMOVED;
     efw().open = true;
+    efw().unidirectional = false;   // (a real EFW forgets its one-way setting once closed)
     ++efw().opens;
     return EFW_SUCCESS;
 }
@@ -56,6 +57,10 @@ EFW_ERROR_CODE EFWGetPosition(int id, int* position) {
     if (efw().removed) return EFW_ERROR_REMOVED;
     if (efw().errorState) return EFW_ERROR_ERROR_STATE;
     auto& e = efw();
+    if (e.calibrating > 0) {
+        if (--e.calibrating == 0) e.at = e.target = 0;
+        return EFW_ERROR_MOVING;
+    }
     if (e.at != e.target) {
         e.at = (e.at + 1) % e.slotCount;   // one slot per look, one way round
         *position = -1;
@@ -72,6 +77,30 @@ EFW_ERROR_CODE EFWSetPosition(int id, int position) {
     if (efw().at != efw().target) return EFW_ERROR_MOVING;
     efw().target = position;
     ++efw().moves;
+    return EFW_SUCCESS;
+}
+
+EFW_ERROR_CODE EFWCalibrate(int id) {
+    if (id != 3) return EFW_ERROR_INVALID_ID;
+    if (!efw().open) return EFW_ERROR_CLOSED;
+    if (efw().at != efw().target || efw().calibrating > 0) return EFW_ERROR_MOVING;
+    ++efw().calibrations;
+    efw().calibrating = efw().slotCount + 2;   // a turn and a bit
+    return EFW_SUCCESS;
+}
+
+EFW_ERROR_CODE EFWSetDirection(int id, bool unidirectional) {
+    if (id != 3) return EFW_ERROR_INVALID_ID;
+    if (!efw().open) return EFW_ERROR_CLOSED;
+    efw().unidirectional = unidirectional;
+    ++efw().directionSets;
+    return EFW_SUCCESS;
+}
+
+EFW_ERROR_CODE EFWGetDirection(int id, bool* unidirectional) {
+    if (id != 3) return EFW_ERROR_INVALID_ID;
+    if (!efw().open) return EFW_ERROR_CLOSED;
+    *unidirectional = efw().unidirectional;
     return EFW_SUCCESS;
 }
 

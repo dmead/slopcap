@@ -5,6 +5,7 @@
 #include "devices/filter_wheel.hpp"
 #include "devices/wheel.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -104,7 +105,33 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     grid_ = new QGridLayout;
     grid_->setSpacing(6);
     ov->addLayout(grid_);
+    // what a ZWO EFW also has, as N.I.N.A.'s native driver offers it: the one-way setting, and a calibration run
+    tuning_ = new QWidget;
+    auto* tv = new QVBoxLayout(tuning_);
+    tv->setContentsMargins(0, 8, 0, 0);
+    tv->setSpacing(8);
+    oneWay_ = new QCheckBox("Turn one way only (unidirectional)");
+    oneWay_->setToolTip("Every move turns the wheel the same way round, so each filter lines up the same whichever slot it "
+                        "came from (no slack between them; flats match the lights). Moves can take longer. Kept for this wheel and set each time it connects.");
+    tv->addWidget(oneWay_);
+    calibrate_ = theme::button("Calibrate");
+    calibrate_->setToolTip("The wheel turns to find its slots again, then goes back to the filter it was on: when it skips "
+                           "or misses slots, or a filter sits off-centre");
+    tv->addWidget(calibrate_, 0, Qt::AlignLeft);
+    auto* tuneNote = theme::label("If filters skip or sit off-centre: tick one way only, then Calibrate (and take flats after).", "dim");
+    tuneNote->setWordWrap(true);
+    tv->addWidget(tuneNote);
+    ov->addWidget(tuning_);
     v->addWidget(online_);
+    connect(oneWay_, &QCheckBox::toggled, this, [this](bool on) {
+        wheel_.setUnidirectional(on);
+        emit message(on ? "Filter wheel: turns one way only" : "Filter wheel: turns either way (the shorter)");
+    });
+    connect(calibrate_, &QPushButton::clicked, this, [this] {
+        wheel_.calibrate();
+        emit message("Filter wheel: calibrating");
+        refresh();
+    });
     v->addStretch(1);
 
     namesBox_ = new QWidget;
@@ -130,6 +157,11 @@ FilterWheelPane::FilterWheelPane(devices::FilterWheel& wheel, QWidget* parent) :
     connect(&wheel_, &devices::FilterWheel::namesChanged, this, &FilterWheelPane::rename);
     connect(&wheel_, &devices::FilterWheel::positionChanged, this, &FilterWheelPane::refresh);
     connect(&wheel_, &devices::FilterWheel::arrived, this, [this](int slot) { emit message("Filter " + wheel_.name(slot)); });
+    connect(&wheel_, &devices::FilterWheel::settingsChanged, this, &FilterWheelPane::refresh);
+    connect(&wheel_, &devices::FilterWheel::calibrated, this, [this](bool ok) {
+        if (ok) emit message("Filter wheel: calibrated");
+        refresh();
+    });
     connect(&wheel_, &devices::FilterWheel::failed, this, [this](const QString& why) {
         why_ = QTime::currentTime().toString("HH:mm") + "  " + why;
         emit message("Filter wheel: " + why);
@@ -232,7 +264,19 @@ void FilterWheelPane::refresh() {
         slots_[static_cast<std::size_t>(i)]->setChecked(i == (at >= 0 ? at : to));
         slots_[static_cast<std::size_t>(i)]->setEnabled(at >= 0);
     }
-    if (at < 0 && to >= 0) state_->setText(wheel_.model() + " · turning to " + wheel_.name(to) + "…");
+    const auto oneWay = wheel_.unidirectional();
+    tuning_->setVisible(oneWay.has_value() || wheel_.canCalibrate());
+    oneWay_->setVisible(oneWay.has_value());
+    if (oneWay && oneWay_->isChecked() != *oneWay) {
+        const QSignalBlocker block(oneWay_);
+        oneWay_->setChecked(*oneWay);
+    }
+    oneWay_->setEnabled(at >= 0);
+    calibrate_->setVisible(wheel_.canCalibrate());
+    calibrate_->setEnabled(at >= 0 && !wheel_.calibrating());
+    calibrate_->setText(wheel_.calibrating() ? "Calibrating…" : "Calibrate");
+    if (wheel_.calibrating()) state_->setText(wheel_.model() + " · calibrating: finding its slots…");
+    else if (at < 0 && to >= 0) state_->setText(wheel_.model() + " · turning to " + wheel_.name(to) + "…");
     else if (at < 0) state_->setText(wheel_.model() + " · turning…");
     else state_->setText(wheel_.model() + " · " + wheel_.name(at) + " in place");
 }

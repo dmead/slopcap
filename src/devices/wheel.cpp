@@ -2,6 +2,7 @@
 
 #include "camera/open_camera.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <format>
 
@@ -30,14 +31,27 @@ public:
     void setPosition(int slot) override {
         if (slot < 0 || slot >= slots_) throw WheelError(std::format("no slot {} (the wheel has {})", slot + 1, slots_));
         if (position() < 0) throw WheelError("the wheel is still turning");
-        const int steps = (slot - at_ + slots_) % slots_;
+        // one way round: forward only; both ways: the shorter
+        int steps = (slot - at_ + slots_) % slots_;
+        if (!oneWay_) steps = std::min(steps, slots_ - steps);
         target_ = slot;
         arrive_ = Clock::now() + std::chrono::milliseconds(300 * steps);
+    }
+    std::optional<bool> unidirectional() override { return oneWay_; }
+    void setUnidirectional(bool on) override { oneWay_ = on; }
+    bool canCalibrate() const override { return true; }
+    void calibrate() override {
+        // a full turn to find the slots again, ending on the first, as an EFW's does
+        if (position() < 0) throw WheelError("the wheel is still turning");
+        target_ = 0;
+        at_ = -1;
+        arrive_ = Clock::now() + std::chrono::milliseconds(300 * slots_);
     }
 
 private:
     using Clock = std::chrono::steady_clock;
     int slots_, at_ = 0, target_ = 0;
+    bool oneWay_ = false;
     Clock::time_point arrive_{};
 };
 
@@ -104,13 +118,23 @@ public:
     int slotCount() const override { return slots_; }
     int position() override {
         int p = -1;
-        check(EFWGetPosition(id_, &p), "position");
+        const EFW_ERROR_CODE e = EFWGetPosition(id_, &p);
+        if (e == EFW_ERROR_MOVING) return -1;   // (turning, or calibrating: not an error)
+        check(e, "position");
         return p;
     }
     void setPosition(int slot) override {
         if (slot < 0 || slot >= slots_) throw WheelError(std::format("no slot {} (the wheel has {})", slot + 1, slots_));
         check(EFWSetPosition(id_, slot), "move");
     }
+    std::optional<bool> unidirectional() override {
+        bool one = false;
+        if (EFWGetDirection(id_, &one) != EFW_SUCCESS) return std::nullopt;
+        return one;
+    }
+    void setUnidirectional(bool on) override { check(EFWSetDirection(id_, on), "one-way setting"); }
+    bool canCalibrate() const override { return true; }
+    void calibrate() override { check(EFWCalibrate(id_), "calibration"); }
 
 private:
     int id_ = -1, slots_ = 0;

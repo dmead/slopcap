@@ -42,6 +42,8 @@ const char* const kUsage =
     "  status                        the camera, the recording and the devices\n"
     "  set NAME=VALUE ...            camera controls (Gain=60 Exposure=8000) and anything below, in order\n"
     "  filter NAME|SLOT              turn the filter wheel; answers when it is there\n"
+    "  wheel [calibrate] [oneway=on|off]   the filter wheel's slot and settings; turning one way only; a calibration\n"
+    "                                run (a ZWO EFW's), answered when the wheel is back on the slot it was on\n"
     "  focus POSITION | +N | -N      move the focuser; answers when it has arrived\n"
     "  sweep [range=N] [step=N] [frames=N]   a focus sweep around here; answers with where it ended\n"
     "  roi WxH | WxH+X+Y | full      the part of the sensor read out\n"
@@ -205,6 +207,47 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
         }
         if (arg == "stop") return auto_.recordStop(done);
         return done(refused("record wants start, stop, frames=N or seconds=S"));
+    }
+    if (cmd == "wheel") {
+        devices::FilterWheel* wh = &w_.filterWheel();
+        if (!wh || !wh->ready()) return done(refused("no filter wheel"));
+        auto state = [wh] {
+            QJsonObject r{{"ok", true}, {"slot", wh->position() + 1}, {"calibrating", wh->calibrating()}, {"canCalibrate", wh->canCalibrate()}};
+            if (wh->position() >= 0) r["filter"] = wh->name(wh->position());
+            if (const auto u = wh->unidirectional()) r["oneWay"] = *u;
+            return r;
+        };
+        if (request.contains("oneway")) {
+            const QString v = text(request["oneway"]).toLower();
+            if (!wh->unidirectional()) return done(refused("this wheel has no one-way setting"));
+            if (v != "on" && v != "off") return done(refused("oneway wants on or off"));
+            wh->setUnidirectional(v == "on");
+            if (arg.isEmpty()) return done(state());
+        }
+        if (arg.isEmpty() || arg == "status") return done(state());
+        if (arg != "calibrate") return done(refused("wheel wants calibrate or oneway=on|off"));
+        if (!wh->canCalibrate()) return done(refused("this wheel can't calibrate"));
+        if (wh->moving() || wh->calibrating()) return done(refused("the wheel is turning"));
+        // answered once it has calibrated and is back on its slot
+        auto calibrated = std::make_shared<QMetaObject::Connection>(), back = std::make_shared<QMetaObject::Connection>(),
+             lost = std::make_shared<QMetaObject::Connection>();
+        auto finish = [=](const QJsonObject& r) {
+            disconnect(*calibrated), disconnect(*back), disconnect(*lost);
+            done(r);
+        };
+        *calibrated = connect(wh, &devices::FilterWheel::calibrated, this, [=, this](bool ok) {
+            disconnect(*calibrated);
+            if (!ok) return finish(refused("the calibration failed"));
+            if (!wh->moving()) return finish(state());
+            *back = connect(wh, &devices::FilterWheel::arrived, this, [=](int) { finish(state()); });
+            *lost = connect(wh, &devices::FilterWheel::failed, this, [=](const QString& why) { finish(refused("calibrated, but " + why)); });
+        });
+        *lost = connect(wh, &devices::FilterWheel::readyChanged, this, [=](bool ready) {
+            if (!ready) finish(refused("the wheel went away"));
+        });
+        wh->calibrate();
+        if (!wh->calibrating()) finish(refused("the calibration didn't start"));
+        return;
     }
     if (cmd == "sweep") return auto_.sweep(static_cast<int>(number("range", 0)), static_cast<int>(number("step", 0)), static_cast<int>(number("frames", 0)), done);
     if (cmd == "wait") return auto_.waitFor(arg.split(',', Qt::SkipEmptyParts), number("seconds", 20), done);

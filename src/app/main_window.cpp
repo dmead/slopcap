@@ -3078,6 +3078,8 @@ QJsonObject MainWindow::status() const {
         wheel["slot"] = wheel_->position() + 1;   // 0 while it turns
         wheel["moving"] = wheel_->moving();
         wheel["names"] = QJsonArray::fromStringList(wheel_->names());
+        if (const auto u = wheel_->unidirectional()) wheel["oneWay"] = *u;
+        wheel["calibrating"] = wheel_->calibrating();
     }
     o["wheel"] = wheel;
     const auto& f = focus_->focuser();

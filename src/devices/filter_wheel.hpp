@@ -11,6 +11,7 @@
 #include <QTimer>
 
 #include <memory>
+#include <optional>
 
 namespace slopcap::devices {
 
@@ -37,12 +38,23 @@ public:
 
     void goTo(int slot);
 
+    /// The wheel's one-way setting (devices/wheel.hpp), as read when it was opened and set since; none for a wheel
+    /// without one.
+    std::optional<bool> unidirectional() const { return unidirectional_; }
+    void setUnidirectional(bool on);
+    bool canCalibrate() const { return wheel_ && wheel_->canCalibrate(); }
+    bool calibrating() const { return calibrating_; }
+    /// A calibration run; once it is over the wheel goes back to the slot it was on (calibrated() says when).
+    void calibrate();
+
 signals:
     void readyChanged(bool ready);
     void positionChanged(int slot);        ///< -1 when it starts turning
     void arrived(int slot);                ///< a goTo finished
     void namesChanged();
     void failed(const QString& why);
+    void calibrated(bool ok);              ///< a calibration run ended (ok: it found its slots)
+    void settingsChanged();                ///< the one-way setting, or calibrating began or ended
 
 private:
     void poll();
@@ -54,6 +66,9 @@ private:
     int position_ = -1, target_ = -1;
     QTimer poll_;
     QElapsedTimer moveClock_;
+    std::optional<bool> unidirectional_;
+    bool calibrating_ = false;
+    int returnTo_ = -1;                    ///< the slot to go back to after calibrating
 };
 
 }  // namespace slopcap::devices

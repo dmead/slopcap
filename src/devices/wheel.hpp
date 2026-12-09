@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -25,6 +26,17 @@ public:
     /// The slot in the light path, 0-based; -1 while the wheel turns. Throws WheelError (removed, error state).
     virtual int position() = 0;
     virtual void setPosition(int slot) = 0;    ///< starts the move and returns; throws WheelError
+
+    // What a ZWO EFW also has (N.I.N.A.'s native driver offers both): none, for a wheel without them.
+    /// Turning one way round only: every move in the same direction, so the slots line up the same way whichever slot
+    /// the wheel came from (no slack between them), at the cost of longer moves. An EFW forgets it once closed: the
+    /// app keeps it (devices/filter_wheel.hpp) and sets it again each time.
+    virtual std::optional<bool> unidirectional() { return std::nullopt; }
+    virtual void setUnidirectional(bool) { throw WheelError("this wheel has no one-way setting"); }
+    /// A calibration run: the wheel turns to find its slots again (after it has lost count, or skips or misses
+    /// slots). Starts it and returns; position() is -1 until it has finished.
+    virtual bool canCalibrate() const { return false; }
+    virtual void calibrate() { throw WheelError("this wheel can't calibrate"); }
 };
 
 std::unique_ptr<IFilterWheel> openWheel(std::string_view spec);   ///< throws WheelError

@@ -283,6 +283,29 @@ TEST_CASE("control: the port: requests answered when the thing is done, in order
     CHECK(r["slot"].toInt() == 4);
     r = c.ask({{"cmd", "filter"}});
     CHECK(r["error"].toString() == "filter wants a value");
+    // the wheel's settings: turning one way only, and a calibration run answered once it is back on B
+    r = c.ask({{"cmd", "wheel"}});
+    CHECK(r["ok"].toBool());
+    CHECK(r["slot"].toInt() == 4);
+    CHECK(r["oneWay"].toBool() == false);
+    CHECK(r["canCalibrate"].toBool());
+    r = c.ask({{"cmd", "wheel"}, {"oneway", "on"}});
+    CHECK(r["oneWay"].toBool());
+    CHECK(*p.wheel->unidirectional());
+    CHECK(w.status()["wheel"].toObject()["oneWay"].toBool());
+    r = c.ask({{"cmd", "wheel"}, {"oneway", "sideways"}});
+    CHECK(r["error"].toString() == "oneway wants on or off");
+    r = c.ask({{"cmd", "wheel"}, {"arg", "calibrate"}}, 20000);
+    CHECK(r["ok"].toBool());
+    CHECK(r["slot"].toInt() == 4);
+    CHECK(r["filter"].toString() == "B");
+    CHECK_FALSE(r["calibrating"].toBool());
+    CHECK(p.wheel->position() == 3);
+    CHECK_FALSE(p.wheel->moving());
+    r = c.ask({{"cmd", "wheel"}, {"oneway", "off"}});
+    CHECK_FALSE(r["oneWay"].toBool());
+    r = c.ask({{"cmd", "wheel"}, {"arg", "spin"}});
+    CHECK(r["error"].toString() == "wheel wants calibrate or oneway=on|off");
 
     auto& f = p.focus->focuser();
     const int at = f.position();

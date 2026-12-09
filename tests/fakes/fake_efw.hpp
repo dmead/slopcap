@@ -15,6 +15,10 @@ struct Efw {
     int busyProperty = 2;        ///< EFWGetProperty answers "moving" this many times first (counting slots)
     bool open = false, removed = false, errorState = false;
     int opens = 0, closes = 0, moves = 0;
+    bool unidirectional = false; ///< EFWSetDirection / EFWGetDirection
+    int calibrating = 0;         ///< EFWGetPosition answers "moving" (an error code, as an EFW does) this many more times,
+                                 ///< then the wheel is on the first slot
+    int calibrations = 0, directionSets = 0;
     void reset() { *this = Efw{}; }
 };
 Efw& efw();

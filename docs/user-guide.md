@@ -593,6 +593,13 @@ it looks again) and **Connect**. With nothing picked, Connect opens the first wh
 slot, which turns the wheel there, and the slots' names, typed in place and kept for that wheel. The **Filter** box
 then lists those names and turns the wheel too.
 
+Under the slots are the two things N.I.N.A.'s own ZWO driver offers. **Turn one way only (unidirectional)** makes
+every move go the same way round, so a filter lines up the same whichever slot the wheel came from (no slack between
+them, and flats that match the lights), at the cost of longer moves. The wheel forgets it when it is let go of, so
+SlopCap keeps it for that wheel and sets it each time it connects. **Calibrate** has the wheel turn to find its slots
+again, then go back to the filter it was on: for a wheel that skips or misses slots, or leaves a filter off-centre
+(on a 7-slot EFW it takes about half a minute). The usual cure is both: tick one way only, then Calibrate.
+
 ## 8. Record
 
 Press **Record** (Ctrl+R, Cmd+R on a Mac). Press again to stop, or set a **Limit** and SlopCap stops by itself: after
