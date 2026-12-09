@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SlopCap VERSION 0.1.3 LANGUAGES C CXX)   # C: third_party/astronomy only
+project(SlopCap VERSION 0.2.0 LANGUAGES C CXX)   # C: third_party/astronomy only
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
