@@ -19,7 +19,7 @@ section 9).
   - **Set up:** the **Collimate**, **ADC**, **Focus** and **Align** (polar alignment) tabs.
   - **Image:** the **Capture**, **Live stack**, **Sequence** and **Mosaic** tabs.
   - **Review:** **Session**, what has been recorded.
-  - **Options** at the foot: the optics and the site.
+  - **Options** at the foot: the optics, the site, and the catalogues to download (the Sky page's stars).
 
   A tab is one of the screens with the live view in the middle and a column either side. Everything else is a page:
   click its entry and it takes the whole window to the right of the rail; click the entry again, or a tab, and the
@@ -85,9 +85,15 @@ again every minute while it is open.
 ### The sky (Sky in the rail)
 
 **Sky** in the rail opens a chart of the whole sky over your site: what is up, where the mount points, and a quick
-way to send it somewhere. It is drawn by SlopCap itself from what it carries, so it works at the telescope with no
-network. It needs the **Site** from Options (latitude and longitude; south and west are negative); without one the
-page says so, and **Set the site** takes you there.
+way to send it somewhere. It is drawn by SlopCap itself, so it works at the telescope with no network. It needs the
+**Site** from Options (latitude and longitude; south and west are negative); without one the page says so, and **Set
+the site** takes you there.
+
+**The stars are a download of their own.** They are other people's data, so SlopCap doesn't carry them: in **Options
+→ Catalogues**, **Download** fetches the star catalogue (about 6 MB) from its publishers once, checks it, and keeps it
+on this computer; from then on the chart has every star to magnitude 6.5, their names and the constellations, with or
+without a network. Until then the chart has the Sun, the Moon and the planets, and says "No stars: Options →
+Catalogues" at its top. **Delete** there takes the stars away again.
 
 ![The Sky page before dawn: Jupiter picked, Mars and the Moon beside it](images/sky-page.png)
 
@@ -130,8 +136,10 @@ and Procyon half of one, Rigil Kentaurus over one and a half). A go-to lands tha
 anyway; for a Sync that has to be exact, use a planet or a star that isn't one of these. Altitudes are without
 refraction, which lifts things at the horizon by half a degree.
 
-The stars are from d3-celestial's data (from the Hipparcos catalogue, 8,876 of them to magnitude 6.5), their names
-the International Astronomical Union's; `licenses/` in each download has the details.
+The star catalogue's stars, designations and constellations are d3-celestial's (Olaf Frohn, BSD license; its stars
+are from XHIP, a compilation built on ESA's Hipparcos mission), 8,876 of them to magnitude 6.5, and their names the
+International Astronomical Union's (Creative Commons Attribution). Whether their terms suit your use is for you to
+judge before you download them.
 
 ### Framing (Framing in the rail)
 
@@ -167,7 +175,8 @@ measured it on a plate): long exposures show more than that, so leave room aroun
 The pictures come from the internet the first time and are kept on this computer (the Moon's map for good, the sky
 cut-outs for good, the Sun's for an hour). Nothing about you goes with a request: the maps are fixed addresses, and a
 sky cut-out is asked for by its place in the sky. Untick **Images from the internet** and the page draws what it has
-itself: the Moon and the Sun as discs, lit to their phase, and the sky from the star catalogue.
+itself: the Moon and the Sun as discs, lit to their phase, and the sky from the star catalogue (once it is downloaded:
+Options → Catalogues).
 
 **The frame** is the frame you are recording (or the **Whole sensor**), from the camera's pixel size and the focal
 length in Options. Its **Angle** is where the top of the picture points on the sky (0 north, 90 east): type it, or

@@ -3,6 +3,7 @@
 #include "app/cameras_page.hpp"
 #include "app/device_box.hpp"
 #include "app/focus_controller.hpp"
+#include "app/star_catalogue.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
 
@@ -511,6 +512,8 @@ OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
     note(v, "Focal ratio, with the focuser's step size (Focuser): the critical focus zone on the focus sweep. Focal length "
             "(effective, with any Barlow): the image scale, so the automatic target can check the target's size, and how long a "
             "recording may be before the planet's turning smears it.");
+    v->addSpacing(12);
+    v->addWidget(new CataloguesBox);   // (the optional downloads: the stars of the Sky page)
 
     v->addStretch(1);
 

@@ -377,24 +377,29 @@ and how accurate it is.
 
 `src/analysis/stars.*` has the stars the Sky page draws: all 8,876 to magnitude 6.5 with their places, magnitudes and
 colours, the IAU's names for 339 of them, Bayer and Flamsteed designations, and the constellations' names and lines.
-They are compiled in (`src/analysis/stars_data.inc`, 320 KB in the program), so the chart needs no network.
+**They are not part of SlopCap**: the data is other people's, so each user downloads it, as N.I.N.A. does with its
+optional databases (Options → Catalogues). Until then `stars()` is empty and the Sky page has the Sun, the Moon and
+the planets.
 
-- **The data** is other people's: the stars, designations and constellations from
-  [d3-celestial](https://github.com/ofrohn/d3-celestial) (Olaf Frohn, BSD 3-Clause; its stars are from the XHIP
-  compilation of Hipparcos), the names from the IAU Working Group on Star Names' catalogue (Creative Commons
-  Attribution). `third_party/stars/README.md` has each file's address, hash and license, what is taken from it, and
-  why the stars are not the Yale Bright Star Catalogue's (its terms don't fit the GPL). d3-celestial's license goes
-  into every package as `licenses/d3-celestial.txt`.
-- **`tools/stars/make_stars.py --fetch DIR`** downloads the files, checks their hashes and writes the table again,
-  byte for byte the same.
+- **The data:** the stars, designations and constellations from [d3-celestial](https://github.com/ofrohn/d3-celestial)
+  (Olaf Frohn, BSD 3-Clause; its stars are from the XHIP compilation of Hipparcos), the names from the IAU Working
+  Group on Star Names' catalogue (Creative Commons Attribution). `third_party/stars/README.md` has each file's
+  address, hash and license, and what is taken from it.
+- **`app/star_catalogue.*`** downloads the five files from their publishers, refuses one whose SHA-256 isn't the
+  one recorded there, keeps them in the application's data folder (`catalogues/stars`; `$SLOPCAP_CATALOGUES`
+  instead), and builds the tables from them (`buildStars()`, what `tools/stars/make_stars.py` did before 0.2.0) when
+  they arrive and, on a thread of its own, at each start. `analysis::installStars()` puts a catalogue in use; what
+  was had from the one before stays valid, and `starsGeneration()` tells a page to look again.
 - **Places** are J2000 at epoch 2000 with no proper motions: the header says what that comes to (a minute of arc for
   Arcturus by now, a few seconds for most). `SkyFrame` in `ephemeris.hpp` takes all of them to the date and over a
   site's horizon with one matrix a star (precession, nutation, annual aberration, the Earth's turn).
-- **Tests:** `tests/test_stars.cpp` holds five stars to SIMBAD's places and magnitudes, 28 altitudes and azimuths to
-  the U.S. Naval Observatory's celestial navigation data (0.2″ for stars that stand still; the others differ by
-  their proper motion), `SkyFrame` to the ephemeris of single bodies, and the lines to the stars they join.
-  `./slopcap-tests "[stars]"` runs them alone; `tests/test_app_sky.cpp` (`./slopcap-app-tests "[sky]"`) drives the
-  page.
+- **Tests** bring their own sky (`tests/star_fixture.*`: fifteen known stars at SIMBAD's places and some 8,700
+  made-up faint ones). `tests/test_stars.cpp` holds the tables' workings and `SkyFrame` to the ephemeris of single
+  bodies; `tests/test_app_star_catalogue.cpp` the building from small made-up files, the download and the Options
+  section, and, with `SLOPCAP_STAR_FILES` naming a folder that holds the five real files, the real catalogue: its
+  counts, five stars to SIMBAD's places and magnitudes, eleven altitudes and azimuths to the U.S. Naval
+  Observatory's celestial navigation data (0.5″ for stars that stand still; the others differ by their proper
+  motion), and its lines. `tests/test_app_sky.cpp` (`./slopcap-app-tests "[sky]"`) drives the page.
 
 ## The deep-sky catalogue
 

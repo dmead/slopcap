@@ -4,6 +4,7 @@
 #include "app/theme.hpp"
 #include "app_harness.hpp"
 #include "camera/open_camera.hpp"
+#include "star_fixture.hpp"
 #include "preview/preview_widget.hpp"
 
 #include <QApplication>
@@ -50,5 +51,8 @@ int main(int argc, char** argv) {
     slopcap::app::sessionlog::start();
     slopcap::app::theme::apply(app);
     slopcap::test::Modals::get();
+    // the star catalogue is an optional download: the tests' own sky, and nothing of the user's
+    qputenv("SLOPCAP_CATALOGUES", (home.q() + "/catalogues").toUtf8());
+    slopcap::test::installTestStars();
     return Catch::Session().run(argc, argv);
 }

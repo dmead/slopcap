@@ -14,6 +14,7 @@
 #include "app/focus_controller.hpp"
 #include "app/main_window.hpp"
 #include "app/session_log.hpp"
+#include "app/star_catalogue.hpp"
 #include "app/theme.hpp"
 #include "camera/open_camera.hpp"
 #include "devices/filter_wheel.hpp"
@@ -194,6 +195,7 @@ int main(int argc, char** argv) {
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, args.value("settings"));
     }
     slopcap::app::theme::apply(static_cast<QApplication&>(app));   // (everything that only prints has returned by now)
+    slopcap::app::StarCatalogueFiles::stars().loadInBackground();   // the stars, if they were downloaded (Options → Catalogues)
 
     slopcap::app::MainWindow w;
     // run by a script: nothing waits for a click, and what could not be done is in the exit code

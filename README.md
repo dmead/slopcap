@@ -135,6 +135,7 @@ still to come: [PLAN.md](PLAN.md).
 ## License
 
 SlopCap is free software under the [GNU General Public License, version 3](LICENSE). Copyright (C) 2026 Daniel Mead.
-The camera SDKs, Qt, Astronomy Engine, the star catalogue's data (d3-celestial's stars and constellations, the IAU's
-star names) and the IBM Plex fonts that come with it are other people's work under their own licenses; each download
-has them in `licenses/` ([what's there](tools/package/licenses/README.md)).
+The camera SDKs, Qt, Astronomy Engine, OpenNGC's deep-sky objects and the IBM Plex fonts that come with it are other
+people's work under their own licenses; each download has them in `licenses/` ([what's there](tools/package/licenses/README.md)).
+The Sky page's stars are not in SlopCap: they are an optional download from their publishers (Options → Catalogues),
+under the publishers' terms ([which](third_party/stars/README.md)).

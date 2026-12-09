@@ -1,6 +1,7 @@
 #include "app/sky_view.hpp"
 
 #include "analysis/stars.hpp"
+#include "app/star_catalogue.hpp"
 #include "app/theme.hpp"
 
 #include <QLineF>
@@ -31,14 +32,16 @@ const QColor kNight{0x07, 0x0a, 0x11}, kDay{0x1b, 0x33, 0x55};   ///< the sky's 
 const QColor kFigure{0x35, 0x46, 0x66};                          ///< the constellations' lines
 const QColor kMoonDark{0x3b, 0x40, 0x4a}, kMoonLit{0xea, 0xe7, 0xda};
 
-/// Every star's catalogue place as a J2000 direction, worked out once.
+/// Every star's catalogue place as a J2000 direction, worked out once for each catalogue (Options → Catalogues).
 const std::vector<Direction>& starDirections() {
-    static const std::vector<Direction> all = [] {
-        std::vector<Direction> out;
-        out.reserve(analysis::stars().size());
-        for (const auto& s : analysis::stars()) out.push_back(analysis::directionOf(s.ra, s.dec));
-        return out;
-    }();
+    static std::vector<Direction> all;
+    static int made = -1;
+    if (made != analysis::starsGeneration()) {
+        made = analysis::starsGeneration();
+        all.clear();
+        all.reserve(analysis::stars().size());
+        for (const auto& s : analysis::stars()) all.push_back(analysis::directionOf(s.ra, s.dec));
+    }
     return all;
 }
 
@@ -144,6 +147,7 @@ struct SkyView::Sky {
         Direction up;
     };
     analysis::SkyFrame frame;
+    int catalogue = -1;                      ///< the star catalogue's generation these were placed from
     std::vector<Direction> stars;            ///< over the horizon, in the catalogue's order
     std::vector<Placed> bodies;              ///< in kAllBodies' order
     std::vector<Direction> ecliptic;         ///< every two degrees along it
@@ -161,14 +165,20 @@ SkyView::SkyView(QWidget* parent) : QWidget(parent), tick_(this) {
     setAccessibleName("Sky chart");
     tick_.setInterval(2000);
     connect(&tick_, &QTimer::timeout, this, [this] { moment(clock_()); });
+    // the stars downloaded, or removed: drawn again from the new catalogue (sky() notices it)
+    connect(&StarCatalogueFiles::stars(), &StarCatalogueFiles::changed, this, [this] {
+        if (pointer_) hover_ = textAt(*pointer_);
+        update();
+    });
 }
 
 // ---------------------------------------------------------------- the moment and the site
 
 const SkyView::Sky& SkyView::sky() const {
-    if (sky_) return *sky_;
+    if (sky_ && sky_->catalogue == analysis::starsGeneration()) return *sky_;
     auto s = std::make_shared<Sky>();
     s->frame = analysis::skyFrame(jd_, *site_);
+    s->catalogue = analysis::starsGeneration();
     const auto& places = starDirections();
     s->stars.reserve(places.size());
     for (const auto& d : places) s->stars.push_back(s->frame.starOverHorizon(d));   // one matrix each
@@ -609,6 +619,10 @@ void SkyView::paintEvent(QPaintEvent*) {
     p.setFont(mono);
     p.setPen(theme::kText);
     p.drawText(QRectF(10, height() - 24, width() - 20, 18), Qt::AlignLeft | Qt::AlignVCenter, hover_);
+    if (analysis::stars().empty()) {   // (the stars are an optional download)
+        p.setPen(theme::kDim);
+        p.drawText(QRectF(10, 6, width() - 20, 18), Qt::AlignLeft | Qt::AlignVCenter, "No stars: Options → Catalogues");
+    }
     if (zoom_ > 1) {
         p.setPen(theme::kDim);
         p.drawText(QRectF(10, 6, width() - 20, 18), Qt::AlignRight | Qt::AlignVCenter, QString("×%1 · double click: the whole sky").arg(zoom_, 0, 'f', 1));
