@@ -51,7 +51,9 @@ public:
     SerialPort(const std::string& path, int baud) : api_(*g_serial), name_(path + " at " + std::to_string(baud) + " baud") {
         h_ = api_.open(("\\\\.\\" + path).c_str());
         if (h_ == INVALID_HANDLE_VALUE) {
-            if (GetLastError() == ERROR_FILE_NOT_FOUND) throw MountError("there is no port " + path + " on this computer now (unplugged?)");
+            // (a COM port that isn't there is "file not found"; a name that is no COM port, "path not found")
+            if (const DWORD e = GetLastError(); e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)
+                throw MountError("there is no port " + path + " on this computer now (unplugged?)");
             throw MountError("can't open " + path + ": " + lastError());
         }
         DCB dcb{};

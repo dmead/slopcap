@@ -71,6 +71,12 @@ struct Shown {
         return middle() + r * QPointF(-std::sin(a), -std::cos(a));
     }
     void click(const QPointF& pos) { QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, pos.toPoint()); }
+    /// The pointer moved to a place, as the window system tells the chart. (QTest::mouseMove moves the real pointer
+    /// on Windows, whose move arrives later, or not at all with another window over the chart.)
+    void hover(const QPointF& pos) {
+        QMouseEvent e(QEvent::MouseMove, pos, view->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(view, &e);
+    }
     void wheel(const QPointF& pos, int steps) {
         QWheelEvent e(pos, view->mapToGlobal(pos), QPoint(), QPoint(0, 120 * steps), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(view, &e);
@@ -291,18 +297,18 @@ TEST_CASE("sky: a click picks the body or the named star there, the pointer name
     CHECK(s.said("Picked") == "Nothing yet");
 
     // the pointer over a body, a star, empty sky, and outside the horizon
-    QTest::mouseMove(view, jupiter.toPoint());
+    s.hover(jupiter);
     CHECK(view->hoverText() == QString("Jupiter · magnitude %1 · altitude 39.5° · azimuth 119.5°").arg(state.magnitude, 0, 'f', 1));
-    QTest::mouseMove(view, s.at("Capella").toPoint());
+    s.hover(s.at("Capella"));
     CHECK(view->hoverText() == "Capella · α Aur · magnitude 0.1 · altitude 76.0° · azimuth 254.9°");   // (the USNO: 75.97°, 254.87°)
-    QTest::mouseMove(view, empty.toPoint());
+    s.hover(empty);
     CHECK(view->hoverText().startsWith("altitude "));
     CHECK(view->hoverText().contains(" · azimuth "));
-    QTest::mouseMove(view, QPoint(4, 4));
+    s.hover(QPointF(4, 4));
     CHECK(view->hoverText().isEmpty());
     CHECK(view->textAt(s.middle()).startsWith("altitude 90.0°"));   // the zenith is the middle
     // the foot of the chart says it, and no longer once the pointer has left
-    QTest::mouseMove(view, jupiter.toPoint());
+    s.hover(jupiter);
     const QImage withName = s.grabbed();
     const QImage without = s.picture();
     CHECK(without != withName);

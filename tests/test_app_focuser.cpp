@@ -441,8 +441,11 @@ TEST_CASE("focuser: the Focuser page: a box of focusers, the EAF's facts and set
 
     // INDI's, with no server there: said under the box, and not connected
     pane->connectButton()->click();
-    CHECK(waitFor([&] { return pane->message().startsWith("The INDI server at localhost:7624: "); }, 5000));
-    CHECK(labelWith(pane, "The INDI server at localhost:7624")->isVisible());
+    // (Windows takes seconds to say a port on this computer is closed, and tries localhost both ways)
+    CHECK(waitFor([&] { return pane->message().startsWith("The INDI server at localhost:7624: "); }, 20000));
+    const QLabel* said = labelWith(pane, "The INDI server at localhost:7624");
+    REQUIRE(said);
+    CHECK(said->isVisible());
     CHECK_FALSE(f.ready());
     CHECK(pane->connectButton()->text() == "Connect");
 

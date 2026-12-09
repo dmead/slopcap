@@ -148,7 +148,8 @@ TEST_CASE("program: a focus sweep at start, and --help", "[app][program]") {
     CHECK(sim.err.contains("focuser: opened sim"));
     CHECK(sim.err.contains("focuser: ready Simulated focuser at 30000 of 60000"));
     CHECK_FALSE(sim.err.contains("indi: error"));
-    const auto server = runProgram({"--settings", dir.file("g"), "--focuser", "127.0.0.1:1", "--quit-after", "2"});
+    // (Windows takes a few seconds to say a port on this computer is closed)
+    const auto server = runProgram({"--settings", dir.file("g"), "--focuser", "127.0.0.1:1", "--quit-after", "8"});
     CHECK(server.code == 0);
     CHECK(server.err.contains("indi: error"));
     CHECK_FALSE(server.err.contains("focuser: opened"));

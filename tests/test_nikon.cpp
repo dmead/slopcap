@@ -1213,8 +1213,9 @@ TEST_CASE("nikon camera: live view as frames", "[nikon][camera]") {
     CHECK(zoomed);
     // a setting changed on the camera itself: its event has the control follow
     f.cam.setProp(nikon::kExposureIndex, 6400);
+    // (by the clock: frames that come at once can outrun the events, which are read four times a second)
     bool followed = false;
-    for (int i = 0; i < 400 && !followed; ++i) {
+    for (const auto until = std::chrono::steady_clock::now() + 10s; !followed && std::chrono::steady_clock::now() < until;) {
         c.readFrame(buf, fi, 100ms);
         followed = c.control("ISO") == 6400;
     }

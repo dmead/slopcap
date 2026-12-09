@@ -563,7 +563,7 @@ TEST_CASE("window: what only a script could ask, from the window's own controls"
     {   // the recording's sidecar says what the target looked like at its middle (no site here: no altitude)
         QFile sidecar(QString(ended["path"].toString()).replace(QRegularExpression("\\.ser$"), ".txt"));
         REQUIRE(sidecar.open(QIODevice::ReadOnly));
-        const QString text = QString::fromUtf8(sidecar.readAll());
+        const QString text = QString::fromUtf8(sidecar.readAll()).replace("\r\n", "\n");   // (CRLF on Windows)
         CHECK(text.contains("Target=Jupiter\n"));
         CHECK(text.contains("\nDiameter="));
         CHECK(text.contains("\nMagnitude="));
@@ -809,7 +809,8 @@ TEST_CASE("mount: to a body by its name, told where it points, following its own
     REQUIRE(waitFor([&] { return p.mount->parked() == true; }, 30000));
     CHECK(go({{"arg", up}})["error"].toString() == "the mount is parked: unpark it first");
     p.mount->unpark();
-    REQUIRE(waitFor([&] { return p.mount->parked() == false; }, 5000));
+    // (unparked, and out of the park position: a goto while it still moves is refused)
+    REQUIRE(waitFor([&] { return p.mount->parked() == false && !p.mount->slewing(); }, 15000));
 
     // ---- to a body: the strip says where to, and it is answered when the mount is there
     QJsonObject r;

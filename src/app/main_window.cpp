@@ -201,6 +201,19 @@ bool rememberedControl(const std::string& name) { return name != "TargetTemp" &&
 
 const QStringList kFilters = {"", "L", "R", "G", "B", "IR", "CH4", "UV"};   ///< the Filter box without a wheel
 
+/// The disk a recording folder is on, before the folder is made (it is, at the first recording): the nearest of its
+/// parents that is there. (Not the home folder's disk: that may be another, and nearly full.)
+QStorageInfo diskOf(const QString& folder) {
+    if (folder.isEmpty()) return QStorageInfo(QDir::homePath());
+    QString at = QFileInfo(folder).absoluteFilePath();
+    while (!QFileInfo::exists(at)) {
+        const QString up = QFileInfo(at).absolutePath();
+        if (up == at) return QStorageInfo(QDir::homePath());
+        at = up;
+    }
+    return QStorageInfo(at);
+}
+
 }  // namespace
 
 // ================================================================ construction
@@ -920,6 +933,8 @@ QWidget* MainWindow::buildHeader() {
         c = new QComboBox;
         c->setEditable(true);
         c->addItems(items);
+        // a name typed in counts once it is finished (Enter, or the box let go of): followProfile() waits for that
+        connect(c->lineEdit(), &QLineEdit::editingFinished, c->lineEdit(), [l = c->lineEdit()] { l->setModified(false); });
         c->setMinimumWidth(caption == "Filter" ? 70 : 110);
         row->addWidget(c);
         h->addLayout(row);
@@ -2022,9 +2037,9 @@ void MainWindow::storeProfile(QSettings& st) const {
 
 void MainWindow::followProfile() {
     if (!profiles_ || !profiles_->isChecked() || !cam_ || remote_ || recording_) return;
-    // a name being typed is no name yet
+    // a name being typed is no name yet; one picked from the list is, though the box keeps the keyboard
     for (auto* box : {target_, filter_})
-        if (box->lineEdit() && box->lineEdit()->hasFocus()) return;
+        if (box->lineEdit() && box->lineEdit()->hasFocus() && box->lineEdit()->isModified()) return;
     const QString target = target_->currentText().trimmed(), filter = filter_->currentText().trimmed();
     if (profileKnown_ && target == profileTarget_ && filter == profileFilter_) return;
     QSettings st;
@@ -2679,7 +2694,7 @@ void MainWindow::updateStats() {
         updateClientStats();
         return;
     }
-    const QStorageInfo disk(QDir(outDir_).exists() ? outDir_ : QDir::homePath());
+    const QStorageInfo disk = diskOf(outDir_);
     const double freeTB = static_cast<double>(disk.bytesAvailable()) / 1e12;
     const QString freeText = freeTB >= 1 ? QString("%1 TB free").arg(freeTB, 0, 'f', 1) : QString("%1 GB free").arg(freeTB * 1000, 0, 'f', 0);
     if (!session_) {
@@ -3008,7 +3023,7 @@ QJsonObject MainWindow::status() const {
                   {"failures", failures_}};
     if (limit() < 0) o["limitFrames"] = -limit();
     if (automation_ && automation_->holding()) o["hold"] = automation_->holdState();
-    const QStorageInfo disk(QDir(outDir_).exists() ? outDir_ : QDir::homePath());
+    const QStorageInfo disk = diskOf(outDir_);
     o["freeGB"] = std::round(static_cast<double>(disk.bytesAvailable()) / 1e8) / 10;
     if (cam_) {
         const auto& info = cam_->info();
@@ -3270,7 +3285,7 @@ QJsonObject MainWindow::remoteStatus() const {
         if (recording_) s["seconds"] = st.seconds, s["frames"] = static_cast<double>(st.written);
     }
     s["file"] = recording_ ? QFileInfo(recordingPath_).fileName() : fileStem(QDateTime::currentDateTimeUtc()) + ".ser";
-    const QStorageInfo disk(QDir(outDir_).exists() ? outDir_ : QDir::homePath());
+    const QStorageInfo disk = diskOf(outDir_);
     const double freeTB = static_cast<double>(disk.bytesAvailable()) / 1e12;
     s["disk"] = freeTB >= 1 ? QString("%1 TB free").arg(freeTB, 0, 'f', 1) : QString("%1 GB free").arg(freeTB * 1000, 0, 'f', 0);
     return s;
