@@ -653,6 +653,8 @@ void BinocularPanel::connectSecond(const QString& spec) {
             secondBits_ = secondCamera_->bitDepth();
             CaptureOptions opt;
             opt.stack = &second_->tap;
+            opt.solve = &secondSolve_;   // copies only when a plate solve asks
+            opt.guide = &secondGuide_;   // ... or the guider
             secondSession_ = std::make_unique<CaptureSession>(*secondCamera_, opt);
             secondSession_->start();
             secondModel_ = QString::fromStdString(i.vendor + " " + i.model);

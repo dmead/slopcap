@@ -129,7 +129,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
     const int narrowest = w.width();
     CHECK(narrowest > 1000);
     auto* rail = p.rail;
-    const QStringList keys{"tonight", "sky", "framing", "cameras", "wheel", "focuser", "mount", "guiding", "session", "options"};
+    const QStringList keys{"tonight", "sky", "framing", "cameras", "wheel", "focuser", "mount", "guiding", "platesolve", "session", "options"};
 
     // the entries, top to bottom at the window's left edge, Options at the foot
     CHECK(rail->keys() == keys);
@@ -150,7 +150,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
         names << e->accessibleName();
         CHECK_FALSE(rail->connected(key));   // nothing is connected yet
     }
-    CHECK(names == QStringList{"Tonight", "Sky", "Framing", "Cameras", "Filter wheel", "Focuser", "Mount", "Guiding", "Session", "Options"});
+    CHECK(names == QStringList{"Tonight", "Sky", "Framing", "Cameras", "Filter wheel", "Focuser", "Mount", "Guiding", "Plate solve", "Session", "Options"});
     for (auto* b : rail->findChildren<QPushButton*>()) {
         CHECK_FALSE(b->text().contains("Second"));   // one entry for both cameras
         CHECK_FALSE(b->text().contains('\n'));       // each name on one line
@@ -205,7 +205,7 @@ TEST_CASE("rail: the one menu under its headings, one pane open at a time as a p
 
     // each entry opens its own pane: a page with everything to the right of the rail, where the tab's three columns
     // were; the others close
-    const std::vector<QWidget*> content{p.tonightPage, p.skyPage, p.framingPage, p.camerasPage, p.wheelPane, p.focuserPane, p.mountPane, p.guidingPane, p.sessionPage, p.optionsPane};
+    const std::vector<QWidget*> content{p.tonightPage, p.skyPage, p.framingPage, p.camerasPage, p.wheelPane, p.focuserPane, p.mountPane, p.guidingPane, p.plateSolve, p.sessionPage, p.optionsPane};
     for (int i = 0; i < keys.size(); ++i) {
         CAPTURE(keys[i].toStdString());
         rail->entry(keys[i])->click();

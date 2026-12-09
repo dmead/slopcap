@@ -3,6 +3,7 @@
 #include "app/cameras_page.hpp"
 #include "app/device_box.hpp"
 #include "app/focus_controller.hpp"
+#include "app/solve_catalogue.hpp"
 #include "app/star_catalogue.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
@@ -514,6 +515,10 @@ OptionsPane::OptionsPane(QWidget* parent) : QWidget(parent) {
             "recording may be before the planet's turning smears it.");
     v->addSpacing(12);
     v->addWidget(new CataloguesBox);   // (the optional downloads: the stars of the Sky page)
+    v->addSpacing(8);
+    v->addWidget(new SolveCatalogueBox);   // (and plate solving's)
+    v->addSpacing(8);
+    v->addWidget(new GaiaTilesBox);        // (for narrow fields)
 
     v->addStretch(1);
 

@@ -96,6 +96,10 @@ public:
 
     /// Where the first camera's frames go (CaptureOptions::stack). Copies are only asked for while the mode shows.
     LatestFrame* tap();
+    /// The second camera's frames for plate solving and for the guider (copied only when asked for); nullptr while
+    /// there is no second camera.
+    LatestFrame* secondSolveTap() { return secondSession_ ? &secondSolve_ : nullptr; }
+    LatestFrame* secondGuideTap() { return secondSession_ ? &secondGuide_ : nullptr; }
     /// The Capture tab's camera, connected or gone (nullptr).
     void setFirstCamera(const ICamera* camera);
     /// Stacking and drawing while Binocular mode shows.
@@ -154,6 +158,7 @@ private:
     std::shared_ptr<CameraReadings> secondReadings_;   ///< what it reports now and then, read on its capture thread
     std::unique_ptr<Feeder> first_, second_;
     std::unique_ptr<ICamera> secondCamera_;
+    LatestFrame secondSolve_, secondGuide_;   // (before the session, which copies into them: they go after it)
     std::unique_ptr<CaptureSession> secondSession_;
     std::unique_ptr<Shared> shared_;
     std::thread fusion_;

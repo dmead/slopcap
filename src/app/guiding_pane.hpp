@@ -26,9 +26,12 @@
 
 #include <deque>
 #include <optional>
+#include <functional>
 #include <vector>
 
 class QCheckBox;
+class QComboBox;
+class QFrame;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
@@ -78,7 +81,8 @@ public:
     explicit GuidingPane(QWidget* parent = nullptr);
 
     devices::Phd2* phd2() const { return phd2_; }
-    bool connected() const { return phd2_->isConnected(); }   ///< for the rail's dot
+    /// for the rail's dot: PHD2 connected, or the second camera's guider at work
+    bool connected() const { return phd2_->isConnected() || (ownBusy_ && ownBusy_()); }
     QString address() const;                   ///< where PHD2 is, as the field has it
     void connectTo(const QString& address);    ///< into the field, kept for the next start, and connected
     void connectNow();                         ///< what Connect does: to the field's address
@@ -88,6 +92,11 @@ public:
     QString fact(const QString& name) const;   ///< (tests) a fact's value as shown
     GuideGraph* graph() const { return graph_; }
     QPushButton* connectButton() const { return connect_; }
+    /// Guiding with the second camera: its part (app/guider_panel.hpp), shown in PHD2's place when "Guide with" says
+    /// so, and whether that guider is at work.
+    void setOwnGuider(QWidget* part, std::function<bool()> busy);
+    bool usingOwn() const;
+    void useOwn(bool on);
 
 signals:
     void connectedChanged(bool connected);
@@ -117,6 +126,9 @@ private:
     QCheckBox* ditherRaOnly_ = nullptr;
     QCheckBox* auto_ = nullptr;
     GuideGraph* graph_ = nullptr;
+    QComboBox* with_ = nullptr;
+    QFrame *phd2Frame_ = nullptr, *ownFrame_ = nullptr;
+    std::function<bool()> ownBusy_;
     bool lost_ = false;                        ///< the star is lost, and that has been said
 };
 

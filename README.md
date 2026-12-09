@@ -102,7 +102,8 @@ One rail entry per kind of device. Each page has the connection and every settin
 | | Celestron, through the hand controller | serial |
 | | Sky-Watcher: SynScan hand controller, the mount's own motors, the SynScan app | serial, USB, EQDIR, Wi-Fi |
 | | any mount on an INDI server | INDI |
-| **Guiding** | PHD2, watched and steered from the Guiding page | PHD2's server |
+| **Guiding** | PHD2, watched and steered from the Guiding page; or SlopCap's own guider with the second camera ([not yet on a real mount](docs/user-guide.md#12-plate-solving-and-guiding-with-the-second-camera-optional)) | PHD2's server; the mount's guide pulses |
+| **Plate solving** | where a camera points, from its stars (Tycho-2, and Gaia for long-focus fields: optional downloads), the mount synced there; with a guide scope on the main telescope, the offset between them learnt and a target centred through it | its own solver |
 
 - The mount panel nudges with guide pulses, goes to the Moon or a planet by name, syncs, parks, unparks and switches
   tracking; on OnStepX it can follow a planet's or the Moon's own motion. The **Align** tab measures how far the polar

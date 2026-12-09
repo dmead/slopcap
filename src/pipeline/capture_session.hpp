@@ -34,6 +34,8 @@ struct CaptureOptions {
     LatestFrame* preview = nullptr;                     ///< if set, the capture thread copies a frame in whenever it asks
     LatestFrame* remote = nullptr;                      ///< the same for the remote stream (net::RemoteServer::tap)
     LatestFrame* stack = nullptr;                       ///< the same for the live stack (app::BinocularPanel)
+    LatestFrame* solve = nullptr;                       ///< the same for plate solving (app::PlateSolvePane)
+    LatestFrame* guide = nullptr;                       ///< the same for the guider (app::Guider)
     std::function<void()> beforeWrite;                  ///< called by the writer thread before each frame (tests: a slow disk)
 };
 

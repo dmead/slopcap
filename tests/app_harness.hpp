@@ -14,6 +14,9 @@
 #include "app/sky_page.hpp"
 #include "app/framing_page.hpp"
 #include "app/guiding_pane.hpp"
+#include "app/plate_solve_pane.hpp"
+#include "app/guider.hpp"
+#include "app/guider_panel.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/tonight_page.hpp"
 
@@ -200,6 +203,8 @@ struct MainWindowProbe {
     CollimationPanel*& collim{w.collim_};
     AdcPanel*& adc{w.adc_};
     BinocularPanel*& bino{w.bino_};
+    PlateSolvePane*& plateSolve{w.plateSolvePane_};
+    Guider*& guider{w.guider_};
     SequencePanel*& sequence{w.sequence_};
     AlignPanel*& align{w.align_};
     MosaicPanel*& mosaic{w.mosaic_};

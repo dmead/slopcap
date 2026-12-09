@@ -13,7 +13,8 @@ MallinCam) and, optionally, an electronic focuser (section 4), a filter wheel (s
 - **Far left: the rail**, the one menu, in the order of a night:
   - **Plan:** **Tonight**, what is up tonight and when each target is at its best, **Sky**, a chart of the sky, and
     **Framing**, a real picture of the target with the camera's frame on it ([Before you start](#before-you-start-the-site-and-tonight)).
-  - **Equipment:** **Cameras**, **Filter wheel**, **Focuser**, **Mount** and **Guiding** (PHD2), each with a dot
+  - **Equipment:** **Cameras**, **Filter wheel**, **Focuser**, **Mount**, **Guiding** (PHD2, or SlopCap with the second
+    camera) and **Plate solve**, the first five with a dot
     that is green while it's connected (Cameras: the first camera).
   - **Set up:** the **Collimate**, **ADC**, **Focus** and **Align** (polar alignment) tabs.
   - **Image:** the **Capture**, **Live stack**, **Sequence** and **Mosaic** tabs.
@@ -839,6 +840,71 @@ same lines go to SlopCap's status bar, so you see them from the Capture tab as w
 
 The link is written from PHD2's published protocol and tested against a simulation of it; it has not yet been
 tried with a real PHD2.
+
+## 12. Plate solving, and guiding with the second camera (optional)
+
+Both work with the **second camera** (the one on the Cameras page below the first, as for Binocular mode): a guide
+scope's, a finder's or a short refractor's. Both need the **plate-solving stars**: in **Options → Catalogues**,
+**Download** fetches Tycho-2 (2.5 million stars, one file of 82 MB from astrometry.net) once, checks it and keeps it.
+The first solve of a run then spends a second or two making its index (about 100 MB of memory).
+
+**Plate solve** (Equipment in the rail) works out where a camera points from the stars in its picture. Pick the
+camera (the second, usually; the main one too, if its field is wide enough), then **Solve**: it takes the camera's
+next frame, finds its stars and matches them with the catalogue's. **Solve and sync** then tells the mount it
+points there, so that its go-tos land from then on. The page shows the centre (J2000, and of date as the mount
+has it), the scale in arcseconds a pixel, the angle (the picture's up, from north through east; *mirrored* when it is
+the sky seen in a mirror, as through a diagonal), the field, how many stars matched and how closely, how far the
+mount was off, and how long it took. Pictures from about 0.4° to 20° across solve; a narrower field needs fainter
+stars than Tycho-2 has.
+
+It is fast when it knows roughly where to look: with **Look near where the mount points** ticked and a mount
+connected, and a scale to go on (the second telescope's focal length there, the main one's in Options, or the
+scale of the camera's last solve, which is kept), a solve takes a few hundredths of a second. Knowing nothing, it
+tries the whole sky, usually in well under a second; a hint that is wrong only costs that. A solved scale is also
+the guider's pixel scale.
+
+**Narrow fields** (a long-focus telescope's: an SCT at 3 m gives a 13′ field, at f/6.3 about 23′) need fainter stars
+than Tycho-2 has. **Download narrow-field stars here**, on the Plate solve page, fetches astrometry.net's index files
+(built from ESA's Gaia DR2 and Tycho-2) for the main camera's field, around where the mount points: each file is one
+of the sky's 48 parts at one quad size, and a field needs three sizes (about 100 to 180 MB a part), so a few targets'
+worth is a few hundred MB. They are kept, listed in **Options → Catalogues** under *Narrow-field stars*, and deleted
+there. With them, frames from an SCT at 1.7 and 3 m (0.46″ and 0.26″ a pixel) solved in under a hundredth of a second,
+told where or not.
+
+**Both cameras: the offset, and centring.** With the second camera's scope riding on the main telescope, **Solve
+both** solves the second camera, then the main one near it, and keeps where the main camera's middle falls on the
+second camera's picture (and the angle between them). From then on a solve of the second camera, wide and easy, says
+where the main camera points: the page shows it as *Main camera at*, and **Solve and sync** syncs the mount there,
+whatever is (or isn't) in the main camera's own picture (a planet's small field has no stars to solve). **Centre**,
+with a target typed beside it (*M27*, *Jupiter*, *Vega*, or a place such as *19h 59m 36s +22 43 16*), sends the
+mount there and solves (the second camera if the offset is known, else the main one); if the main camera's middle is
+further from the target than *Within*, it syncs the mount where it really points and sends it again, up to five
+times. Solve both again after moving either camera on its scope.
+
+**Guiding with the second camera.** On the **Guiding** page, **Guide with: the second camera** shows SlopCap's own
+guider in PHD2's place (the choice is kept). It works as PHD2 does:
+
+- **Loop** takes frames and picks a guide star: the brightest that isn't clipped, well clear of the noise and the
+  edges; or click a star in the picture.
+- **Calibrate** sends west and east, then north and south pulses (after a few north ones that only take up Dec's
+  slack), to learn how the star moves for each. The calibration is kept for the next time, with the declination
+  and the side of the pier: at another declination RA's rate is scaled, and after a meridian flip both are turned
+  round. **Forget calibration** after moving the camera on its scope.
+- **Guide** calibrates first if there is no calibration, then corrects each frame's offset of the star: a share
+  of it (the aggressiveness), RA's smoothed with the last correction, nothing under the minimum move, no pulse
+  longer than the longest, and Dec one way at a time (it switches only when the star has gone the other way for
+  three frames, by more than seeing moves it). A pulse's effect is judged on a frame taken after it ended.
+- **Pause** watches without sending; **Dither** moves where the star is held by up to *Dither by* pixels (*in RA
+  only* if ticked) and waits until it has stayed within *Settle within* for *Settle for*.
+
+The facts give the guide star and its SNR, the lock position, the calibration (how fast the star moves for each axis
+and which way, and how far from square the two came out), and the RMS in RA, Dec and both, in arcseconds once the
+second camera has been plate solved. The graph is the same as PHD2's. The guide camera's exposure and gain are set
+on the Cameras page, like the second camera's other controls.
+
+Plate solving has been checked on N.I.N.A.'s frames of several targets (1.5° fields at 1.8″ a pixel, and 13′ and 23′
+fields through an SCT: each solved, knowing nothing, in under 0.02 s) and on made-up skies; Solve both, Centre and the
+guider against simulated mounts and cameras. None of it has yet moved a real mount.
 
 ## Afterwards
 

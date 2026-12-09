@@ -4,6 +4,7 @@
 #include "app/theme.hpp"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFrame>
 #include <QGridLayout>
@@ -192,10 +193,31 @@ GuidingPane::GuidingPane(QWidget* parent) : QWidget(parent) {
 
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(16, 16, 16, 16);
+    // which guider: PHD2, or SlopCap's own with the second camera (setOwnGuider() gives its part)
+    auto* withRow = new QHBoxLayout;
+    withRow->setSpacing(8);
+    auto* withTitle = theme::section("Guide with");
+    withTitle->setFixedWidth(250);
+    withRow->addWidget(withTitle);
+    with_ = new QComboBox;
+    with_->addItem("PHD2");
+    with_->setAccessibleName("Guide with");
+    with_->setMinimumWidth(320);
+    with_->setMaximumWidth(620);
+    withRow->addWidget(with_, 1);
+    withRow->addStretch(0);
+    outer->addLayout(withRow);
+    outer->addSpacing(6);
     auto* frame = new QFrame;
+    phd2Frame_ = frame;
     frame->setObjectName("deviceArea");
     frame->setStyleSheet(QString("QFrame#deviceArea { border: 1px solid %1; border-radius: 8px; }").arg(theme::kLine.name()));
     outer->addWidget(frame);
+    ownFrame_ = new QFrame;
+    ownFrame_->setObjectName("deviceArea");
+    ownFrame_->setStyleSheet(frame->styleSheet());
+    ownFrame_->setVisible(false);
+    outer->addWidget(ownFrame_);
     outer->addStretch(1);
     auto* v = new QVBoxLayout(frame);
     v->setContentsMargins(14, 12, 14, 12);
@@ -464,6 +486,30 @@ QString GuidingPane::fact(const QString& name) const { return facts_->fact(name)
 void GuidingPane::say(const QString& text) {
     said_ = text;
     refresh();
+}
+
+void GuidingPane::setOwnGuider(QWidget* part, std::function<bool()> busy) {
+    ownBusy_ = std::move(busy);
+    auto* v = new QVBoxLayout(ownFrame_);
+    v->setContentsMargins(14, 12, 14, 12);
+    v->addWidget(theme::section("Guiding with the second camera"));
+    v->addWidget(part);
+    with_->addItem("The second camera (SlopCap guides)");
+    connect(with_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        QSettings().setValue("guiding/with", i == 1 ? "own" : "phd2");
+        phd2Frame_->setVisible(i == 0);
+        ownFrame_->setVisible(i == 1);
+    });
+    useOwn(QSettings().value("guiding/with").toString() == "own");
+}
+
+bool GuidingPane::usingOwn() const { return with_->currentIndex() == 1; }
+
+void GuidingPane::useOwn(bool on) {
+    if (with_->count() < 2) return;
+    with_->setCurrentIndex(on ? 1 : 0);
+    phd2Frame_->setVisible(!on);
+    ownFrame_->setVisible(on);
 }
 
 void GuidingPane::refresh() {

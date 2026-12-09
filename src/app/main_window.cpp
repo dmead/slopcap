@@ -28,6 +28,9 @@
 #include "app/framing_page.hpp"
 #include "app/sky_view.hpp"
 #include "app/guiding_pane.hpp"
+#include "app/plate_solve_pane.hpp"
+#include "app/guider.hpp"
+#include "app/guider_panel.hpp"
 #include "analysis/events.hpp"
 #include "app/temperature_graph.hpp"
 #include "app/theme.hpp"
@@ -579,6 +582,25 @@ void MainWindow::buildRail() {
     guidingPane_ = new GuidingPane;
     rail_->addPane("guiding", "Guiding", page(guidingPane_));
     rail_->entry("guiding")->setToolTip("PHD2, the guiding program: watched and steered from here (in PHD2: Tools > Enable Server)");
+    plateSolvePane_ = new PlateSolvePane(
+        *mount_,
+        {[this]() -> LatestFrame* { return session_ ? &solveTap_ : nullptr; },
+         [this]() -> const CameraInfo* { return cam_ ? &cam_->info() : nullptr; }, [this] { return settings_.focalLengthMm; }},
+        {[this]() -> LatestFrame* { return bino_->secondSolveTap(); }, [this]() -> const CameraInfo* { return bino_->secondInfo(); },
+         [] { return 0.0; }});
+    rail_->addPane("platesolve", "Plate solve", page(plateSolvePane_), false);
+    rail_->entry("platesolve")->setToolTip("Where a camera points, from the stars in its picture; and the mount synced there");
+    connect(plateSolvePane_, &PlateSolvePane::message, this, &MainWindow::message);
+    guider_ = new Guider(*mount_,
+                         {[this]() -> LatestFrame* { return bino_->secondGuideTap(); },
+                          [this]() -> const CameraInfo* { return bino_->secondInfo(); },
+                          [this] { return solvedScale(PlateSolvePane::Second, bino_->secondInfo()); }},
+                         this);
+    guidingPane_->setOwnGuider(new GuiderPanel(*guider_), [this] { return guider_->state() != Guider::State::Idle; });
+    connect(guider_, &Guider::message, this, &MainWindow::message);
+    connect(guider_, &Guider::changed, this, &MainWindow::updateRail);
+    rail_->entry("guiding")->setToolTip("Guiding: by PHD2 (watched and steered from here; in PHD2, Tools > Enable Server), or by SlopCap "
+                                        "with the second camera");
     rail_->addGroup("Set up");
     tab(Collimate, "Collimate", "Line up the telescope's mirrors on a defocused star");
     tab(Adc, "ADC", "Atmospheric dispersion corrector: line up the planet's red and blue images");
@@ -2497,6 +2519,7 @@ void MainWindow::startSession(bool record) {
     CaptureOptions opt;
     opt.preview = &tap_;
     opt.stack = bino_->tap();   // copies only while Binocular mode asks
+    opt.solve = &solveTap_;     // copies only when a plate solve asks
     if (!remote_) opt.remote = &remoteTap_;   // copies only when a viewer's encoder asks
     if (server_) server_->setBayer(remote_ ? Bayer::None : cam_->info().bayer);
     if (record) {

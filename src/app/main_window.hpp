@@ -97,6 +97,8 @@ class SessionPage;
 class SkyPage;
 class FramingPage;
 class GuidingPane;
+class PlateSolvePane;
+class Guider;
 class SweepPanel;
 class TonightPage;
 
@@ -284,6 +286,7 @@ private:
     QString camSpec_;
     std::unique_ptr<CaptureSession> session_;
     LatestFrame tap_;
+    LatestFrame solveTap_;               ///< frames for plate solving (copied only when a solve asks)
     bool recording_ = false;
     uint64_t recFrames_ = 0;         ///< the recording being started ends after this many frames (record())
     double recSeconds_ = 0;          ///< ... or after this long
@@ -378,6 +381,8 @@ private:
     SkyPage* skyPage_ = nullptr;
     FramingPage* framingPage_ = nullptr;
     GuidingPane* guidingPane_ = nullptr;
+    PlateSolvePane* plateSolvePane_ = nullptr;
+    Guider* guider_ = nullptr;             ///< guiding with the second camera (the Guiding pane's other part)
     SessionPage* sessionPage_ = nullptr;
     std::vector<std::string> camLines_;     ///< the cameras plugged in, as last looked for (camera/open_camera.hpp)
     QString camError_;                      ///< why the camera last asked for didn't open; empty: it did

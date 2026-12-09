@@ -49,6 +49,40 @@ until its hash is put in `src/app/star_catalogue.cpp` and here.
   `stars.8.json`, to the last digit, so the lines are kept as pairs of stars: 743 lines. Serpens is two entries in
   both files, in the same order.
 
+## The plate-solving stars
+
+Plate solving (`src/analysis/platesolve.hpp`) and guiding with the second camera need far more stars than the Sky
+page: **Tycho-2** (Høg et al. 2000, "The Tycho-2 Catalogue of the 2.5 Million Brightest Stars", A&A 355, L27), from
+ESA's Hipparcos mission, as astrometry.net publishes it. They are downloaded the same way, in **Options →
+Catalogues**, by `src/app/solve_catalogue.cpp`, which refuses a file whose SHA-256 is not the one recorded there,
+keeps it in the application's data folder (`catalogues/tycho2`) and builds the solver's index from it on that
+computer each run. Nothing of it is in this repository, in its tests (they make up a sky of their own:
+`tests/sky_fixture.hpp`) or in a SlopCap download.
+
+| File | From | Size | SHA-256 |
+|---|---|---|---|
+| `tycho2-cut.fits` | <https://data.astrometry.net/tycho2-cut.fits> | 81,846,720 | `df742a9136b0b55a55753e1184e96fb4f100ab9665feee1a88ca824eded15ff0` |
+
+The hash is of the file as it was on 2026-12-09 (its date there: 2017-01-12). It is one FITS binary table of
+2,557,501 stars: `RA` and `DEC` (degrees, J2000, at epoch 2000.0), `MAG_BT`, `MAG_VT`, `MAG_HP` and `MAG`. SlopCap
+reads `RA`, `DEC` and `MAG`. astrometry.net (<https://astrometry.net>, Dustin Lang and others) offers it with its
+index files; Tycho-2 itself is ESA's and the Copenhagen University Observatory's, and its terms, as for the Hipparcos
+data above, are for each user to judge.
+
+### For narrow fields
+
+Fields under about half a degree need fainter stars: astrometry.net's **5200-series index files** ("LITE", built
+from ESA's Gaia DR2 merged with Tycho-2), downloaded by `src/app/gaia_tiles.cpp` from
+<https://portal.nersc.gov/project/cosmo/temp/dstn/index-5200/LITE/> (the address data.astrometry.net links to) for
+the places and field sizes asked for on the Plate solve page, into the application's data folder (`catalogues/gaia`).
+Each file, `index-52SS-PP.fits`, holds the quads of one size (scale SS: 2′·√2^SS to 2′·√2^(SS+1) across) in one of
+the sky's 48 HEALPix parts (PP, Nside 2, numbered face × 4 + x × 2 + y), with the stars they use as a k-d tree of
+32-bit integers and a "sweep" byte each (no magnitudes in the LITE files), 6 MB (SS 6) to 330 MB (SS 0).
+astrometry.net publishes no hashes for them: a download is checked by reading it whole as an index. SlopCap reads
+their stars and quads (`SolveIndex::readAstrometryNet`) and makes the quads' codes again itself. Nothing of them is
+in this repository or a download; the tests write small made-up files in the same format (`tests/sky_fixture.hpp`).
+Gaia's data is ESA's (Gaia Collaboration 2018, A&A 616, A1), and its terms are for each user to judge.
+
 ## Before 0.2.0
 
 Until December 2026 the tables were made from these files by `tools/stars/make_stars.py` and compiled into the
