@@ -161,7 +161,7 @@ public:
     void measureFrames(int frames, int afterMs, std::function<void(const std::vector<Measured>&)> done);
     std::optional<ControlInfo> controlInfo(const QString& name) const;   ///< a camera control's range
     std::optional<double> controlValue(const QString& name) const;       ///< ... and what it is set to
-    bool deviceReady(const QString& device) const;   ///< camera, wheel, focuser or mount
+    bool deviceReady(const QString& device) const;   ///< camera, second (the second camera), wheel, focuser or mount
     /// No boxes that wait for an answer: what they would say goes to the footer and the log, and counts in failures().
     void setUnattended(bool on) { unattended_ = on; }
     bool unattended() const { return unattended_; }
@@ -175,6 +175,8 @@ public:
     void quitSafely();
     FocusController& focusControl() { return *focus_; }
     devices::FilterWheel& filterWheel() { return *wheel_; }
+    PlateSolvePane& plateSolvePane() { return *plateSolvePane_; }   ///< (the control port: solve)
+    Guider& guider() { return *guider_; }                          ///< (the control port: guide)
     devices::Mount& mountDevice() { return *mount_; }
 
 signals:

@@ -53,7 +53,7 @@ public:
     bool busy() const { return busy_; }
 
 signals:
-    void progress(const QString& what);   ///< "Waiting for a frame…", "Making the index…", "Solving…"
+    void progress(const QString& what);   ///< "Waiting for a frame…", "Getting the stars ready…", "Solving…"
     void finished(const PlateSolver::Result& result);
 
 private:

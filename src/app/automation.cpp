@@ -216,7 +216,8 @@ void Automation::sweep(int range, int step, int frames, const Done& done) {
 
 void Automation::waitFor(const QStringList& devices, double seconds, const Done& done) {
     for (const QString& d : devices)
-        if (d != "camera" && d != "wheel" && d != "focuser" && d != "mount") return done(refused("wait: no device '" + d + "' (camera, wheel, focuser, mount)"));
+        if (d != "camera" && d != "second" && d != "wheel" && d != "focuser" && d != "mount")
+            return done(refused("wait: no device '" + d + "' (camera, second, wheel, focuser, mount)"));
     const Op op = Op::begin(this, done);
     auto clock = std::make_shared<QElapsedTimer>();
     clock->start();

@@ -1,5 +1,6 @@
 #include "app/star_catalogue.hpp"
 
+#include "app/background.hpp"
 #include "app/theme.hpp"
 
 #include <QCryptographicHash>
@@ -14,7 +15,6 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -26,7 +26,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <thread>
 #include <unordered_map>
 
 namespace slopcap::app {
@@ -368,17 +367,15 @@ void StarCatalogueFiles::loadInBackground() {
     if (!downloaded() || busy_) return;
     busy_ = true;
     say("Loading…");
-    QPointer<StarCatalogueFiles> self(this);
-    std::thread([self, folder = folder(), sources = sources_] {
+    auto built = std::make_shared<BuiltStars>();
+    inBackground(this, [built, folder = folder(), sources = sources_] {
         QString error;
         const auto files = readChecked(folder, sources, error);
-        auto built = std::make_shared<BuiltStars>(error.isEmpty() ? buildStars(files) : failure(error + ". Download it again."));
-        QMetaObject::invokeMethod(&StarCatalogueFiles::stars(), [self, built] {
-            if (!self) return;
-            self->busy_ = false;
-            self->use(std::move(*built), "Can't be used: ");
-        }, Qt::QueuedConnection);
-    }).detach();
+        *built = error.isEmpty() ? buildStars(files) : failure(error + ". Download it again.");
+    }, [this, built] {
+        busy_ = false;
+        use(std::move(*built), "Can't be used: ");
+    });
 }
 
 void StarCatalogueFiles::download() {

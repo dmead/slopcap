@@ -160,6 +160,74 @@ TEST_CASE("Plate solve: the stars downloaded, a camera's picture solved, the mou
     stars.setFolder({});
 }
 
+// The index made from the plate-solving stars is kept beside them and read back at the next start, not made again;
+// one cut short is made again, one kept from another file is never read (and goes), and deleting the stars deletes it.
+TEST_CASE("Plate-solving stars: the index made once, kept, and read back at the next start", "[app][platesolve]") {
+    TempDir dir;
+    auto& stars = SolveCatalogue::tycho2();
+    stars.setFolder(dir.file("catalogues/tycho2"));
+    REQUIRE(QDir().mkpath(stars.folder()));
+    // a made-up sky as the "published" file, its hash, and a copy where a download would have put it
+    auto install = [&](unsigned seed) {
+        const QString published = dir.file(QString("published-%1.fits").arg(seed));
+        writeCatalogueFits(published.toStdString(), madeUpSky(60'000, seed));
+        QFile f(published);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        stars.setSource({"tycho2-cut.fits", QUrl::fromLocalFile(published), QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256).toHex()});
+        QFile::remove(stars.file());
+        REQUIRE(QFile::copy(published, stars.file()));
+    };
+    install(3u);
+
+    // the first start: made, and kept
+    REQUIRE(stars.prepareNow());
+    INFO(stars.state().toStdString());
+    CHECK(stars.state().contains("made in"));
+    CHECK_FALSE(stars.state().contains("not kept"));
+    REQUIRE(QFile::exists(stars.indexFile()));
+    const auto made = stars.index();
+
+    // the next start: read back, the same
+    stars.forget();
+    CHECK_FALSE(stars.index());
+    REQUIRE(stars.prepareNow());
+    CHECK(stars.state().contains("read in"));
+    CHECK(stars.index()->stars() == made->stars());
+    CHECK(stars.index()->quads() == made->quads());
+    CHECK(stars.index()->bytes() == made->bytes());
+
+    // cut short (a disk that filled up, say): made again, and kept whole
+    {
+        QFile f(stars.indexFile());
+        REQUIRE(f.open(QIODevice::ReadWrite));
+        REQUIRE(f.resize(f.size() / 2));
+    }
+    stars.forget();
+    REQUIRE(stars.prepareNow());
+    CHECK(stars.state().contains("made in"));
+    stars.forget();
+    REQUIRE(stars.prepareNow());
+    CHECK(stars.state().contains("read in"));
+
+    // another file (its hash another): its own index, the old one deleted
+    const QString before = stars.indexFile();
+    install(4u);
+    CHECK(stars.indexFile() != before);
+    stars.forget();
+    REQUIRE(stars.prepareNow());
+    CHECK(stars.state().contains("made in"));
+    CHECK(QFile::exists(stars.indexFile()));
+    CHECK_FALSE(QFile::exists(before));
+    CHECK(QDir(stars.folder()).entryList({"solve-index-*"}, QDir::Files).size() == 1);
+
+    // deleted from Options: the file and its index, and the folder with them
+    stars.remove();
+    CHECK_FALSE(QFile::exists(stars.indexFile()));
+    CHECK_FALSE(QDir(stars.folder()).exists());
+    stars.setSource(SolveCatalogue::published());
+    stars.setFolder({});
+}
+
 // Narrow fields: the files a place and a field need (made-up ones, in astrometry.net's format, from file: URLs),
 // downloaded through GaiaTiles, read, and a long-focus camera's picture (19' across, 1.2" a pixel) solved with them
 // alone (no Tycho-2); then deleted from Options.

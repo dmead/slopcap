@@ -74,6 +74,11 @@ public:
         KdTree<3> tree;
     };
 
+    /// Which way build() makes an index: one kept on disk (save()) by a SlopCap whose build() made a different index
+    /// from the same stars is made again rather than read. Add one whenever build() or SolveIndexOptions' defaults
+    /// change what comes out (save()'s own format has its version in the file).
+    static constexpr int kRecipe = 1;
+
     /// Builds the index from a catalogue: RA and Dec (degrees, J2000) and magnitude, star by star. `progress` (from
     /// the building threads) gets 0..1 now and then; `cancel` stops it (an empty index then).
     static SolveIndex build(std::span<const double> raDeg, std::span<const double> decDeg, std::span<const float> mag,

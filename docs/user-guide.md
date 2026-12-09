@@ -853,7 +853,8 @@ tried with a real PHD2.
 Both work with the **second camera** (the one on the Cameras page below the first, as for Binocular mode): a guide
 scope's, a finder's or a short refractor's. Both need the **plate-solving stars**: in **Options → Catalogues**,
 **Download** fetches Tycho-2 (2.5 million stars, one file of 82 MB from astrometry.net) once, checks it and keeps it.
-The first solve of a run then spends a second or two making its index (about 100 MB of memory).
+The first solve after that spends a few seconds making its index (about 100 MB of memory, and as much on disk, kept
+beside the download); at each start after, it is read back in a tenth of a second. **Delete** removes both.
 
 **Plate solve** (Equipment in the rail) works out where a camera points from the stars in its picture. Pick the
 camera (the second, usually; the main one too, if its field is wide enough), then **Solve**: it takes the camera's
@@ -995,6 +996,7 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `status` | nothing | the camera with its controls and ROI, the recording, the wheel, the focuser, the mount, free disk |
 | `set NAME=VALUE ...` | each in order, as below; stops at the first that can't be done | `at`: the one that failed |
 | `filter NAME` or a slot's number | turns the wheel | `filter`, `slot` |
+| `wheel [calibrate] [oneway=on\|off]` | the wheel's state; turning one way only, on or off; a calibration run (a ZWO EFW's), answered when the wheel is back on the slot it was on | `slot`, `filter`, `oneWay`, `canCalibrate`, `calibrating` |
 | `focus POSITION`, `+N`, `-N` | moves the focuser | `position` |
 | `sweep [range=N] [step=N] [frames=N]` | a focus sweep around where the focuser is, ending at best focus | `position`, `message` |
 | `roi WxH`, `WxH+X+Y`, `full` · `bits 8` | the format | `roi`, `bits` |
@@ -1011,9 +1013,11 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `mosaic Moon` · `mosaic Sun sun=yes` | the disc in tiles: the mount to each, a recording of each (`overlap=0.2`, `frames=N` or `seconds=S` a tile, `settle=3`, `turned=yes`) | `tiles`: for each its `row`, `column`, `east`, `north`, `ra`, `dec` and `recording` |
 | `drift [seconds=120] [every=2]` | drift alignment: watches the target's drift in declination and says how far the polar axis is off and which way to turn it ([Align](#polar-alignment-by-drift-align-tab)) | `northRate` (″ a minute), `rateError`, `hourAngle`, `altitude`, `place`, `east` or `low` (arcminutes), `azimuthTurn`, `advice`, `points` |
 | `gate [level=0.85] [wait=600] [frames=N] [seconds=S]` | waits until the air is steady (the seeing up to that share of the last minutes' best) and then records that much, else for the Capture tab's limit | `seeing`: the share it began at, and `recording` |
+| `solve [camera=main\|second] [sync=yes]` | plate solves that camera's next frame ([section 12](#12-plate-solving-and-guiding-with-the-second-camera-optional)), and syncs the mount there with `sync=yes` | `raDeg`, `decDeg` (J2000), `scale` (″ a pixel), `angle`, `mirrored`, `widthDeg`, `heightDeg`, `matched`, `rmsArcsec`, `starsFound`, `findSeconds`, `solveSeconds`, `blind` |
+| `guide [loop\|calibrate\|start\|stop\|pause\|resume\|dither [pixels=N]]` | SlopCap's own guider on the second camera; answered at once | `state`, `paused`, `settling`, `calibrated`, `star`, `lock`, `rmsPx`, `frames` and `processed` since it last started, `processMs` and `processMaxMs` (its time per frame) |
 | `stop` | ends whatever is running: a sequence, a sweep, a recording (which is saved). A hold stays on | |
 | `limit SECONDS` · `limit 5000f` · `target NAME` · `slots A,B,C` · `out DIR` | the recording limit by time (0: none) or by frames, the names, the folder | |
-| `wait camera,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s) | |
+| `wait camera,second,wheel,focuser,mount [seconds=S]` | waits until those are connected (20 s); `second` is the second camera | |
 | `snapshot FILE` | a picture of the window | |
 | `quit` | saves, stops a sweep and puts the focuser back, closes | |
 
@@ -1046,7 +1050,9 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 - `ctl` works from another session of the same user on the same computer (over ssh, say). Nothing listens on the
   network: it is a local socket only this user's programs can open.
 - A SlopCap started with `--settings DIR` is reached with `slopcap ctl --settings DIR ...`.
-- On Windows, in PowerShell, pipe the answer to see it: `slopcap ctl status | Out-String`.
+- On Windows, in PowerShell, pipe the answer to see it: `slopcap ctl status | Out-String`. Quote anything with a
+  comma in it (`slopcap ctl wait 'camera,wheel'`, `slopcap ctl set 'Slots=L,R,G,B'`): PowerShell splits a word at its
+  commas, and SlopCap then gets two.
 
 **One SlopCap at a time.** Starting SlopCap while one is running does not open a second window that finds the camera
 taken: the running one comes to the front and is given the new launch's options (`--camera`, `--set`, `--pane`, ...).

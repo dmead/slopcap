@@ -85,7 +85,12 @@ public:
     /// camera's it is.
     QImage picture() const { return picture_; }
     double pictureScale() const { return pictureScale_; }
+    /// Frames since it last started from stopped (Loop, Calibrate or Guide); of those, the ones worked on (not only
+    /// looked at), how long each took on average (the last ten or so), and the longest.
     int frames() const { return frames_; }
+    int processed() const { return processed_; }
+    double processMs() const { return processMs_; }
+    double processMaxMs() const { return processMaxMs_; }
 
     analysis::GuideSettings settings;
     int calibrationStepMs = 750;
@@ -126,6 +131,8 @@ private:
     double snr_ = 0;
     int lost_ = 0;
     int frames_ = 0;
+    int processed_ = 0;
+    double processMs_ = 0, processMaxMs_ = 0;
     int bin_ = 1;                                          ///< the last frame's binning
     std::chrono::steady_clock::time_point busyUntil_{};   ///< pulses run until then
     int skip_ = 0;                                         ///< frames still to pass over after them

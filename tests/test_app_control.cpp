@@ -306,6 +306,41 @@ TEST_CASE("control: the port: requests answered when the thing is done, in order
     CHECK_FALSE(r["oneWay"].toBool());
     r = c.ask({{"cmd", "wheel"}, {"arg", "spin"}});
     CHECK(r["error"].toString() == "wheel wants calibrate or oneway=on|off");
+    // plate solving and the guider by name: answered, also when they can't (no stars downloaded, no second camera)
+    r = c.ask({{"cmd", "solve"}, {"camera", "main"}}, 20000);
+    CHECK_FALSE(r["ok"].toBool());
+    CHECK(r["error"].toString().contains("download them in Options"));
+    r = c.ask({{"cmd", "solve"}, {"camera", "second"}});
+    CHECK(r["error"].toString() == "The second camera isn't connected (Cameras)");
+    r = c.ask({{"cmd", "solve"}, {"camera", "third"}});
+    CHECK(r["error"].toString() == "solve wants camera=main or camera=second");
+    r = c.ask({{"cmd", "guide"}});
+    CHECK(r["ok"].toBool());
+    CHECK(r["state"].toString() == "idle");
+    r = c.ask({{"cmd", "guide"}, {"arg", "loop"}});
+    CHECK(r["state"].toString() == "idle");
+    CHECK(r["status"].toString().startsWith("No second camera"));
+    r = c.ask({{"cmd", "guide"}, {"arg", "fly"}});
+    CHECK(r["error"].toString().startsWith("guide wants loop"));
+    // the second camera waited for; the guider's counts and times are each run's, not the last one's too
+    r = c.ask({{"cmd", "wait"}, {"arg", "second"}, {"seconds", 0.3}});
+    CHECK(r["error"].toString() == "not connected after 0.3 s: second");
+    w.connectSecondCamera("sim-loop:" + ser);
+    r = c.ask({{"cmd", "wait"}, {"arg", "camera,second"}});
+    CHECK(r["ok"].toBool());
+    r = c.ask({{"cmd", "guide"}, {"arg", "loop"}});
+    CHECK(r["state"].toString() == "looping");
+    REQUIRE(waitFor([&] { return w.guider().processed() >= 3; }, 10000));
+    r = c.ask({{"cmd", "guide"}});
+    CHECK(r["frames"].toInt() >= 3);
+    CHECK(r["processMaxMs"].toDouble() > 0);
+    c.ask({{"cmd", "guide"}, {"arg", "stop"}});
+    r = c.ask({{"cmd", "guide"}, {"arg", "loop"}});
+    CHECK(r["frames"].toInt() == 0);
+    CHECK(r["processed"].toInt() == 0);
+    CHECK(r["processMaxMs"].toDouble() == 0);
+    c.ask({{"cmd", "guide"}, {"arg", "stop"}});
+    w.connectSecondCamera("");
 
     auto& f = p.focus->focuser();
     const int at = f.position();

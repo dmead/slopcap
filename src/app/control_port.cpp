@@ -2,7 +2,9 @@
 
 #include "app/arguments.hpp"
 #include "app/focus_controller.hpp"
+#include "app/guider.hpp"
 #include "app/main_window.hpp"
+#include "app/plate_solve_pane.hpp"
 #include "devices/filter_wheel.hpp"
 #include "devices/focuser.hpp"
 
@@ -44,6 +46,10 @@ const char* const kUsage =
     "  filter NAME|SLOT              turn the filter wheel; answers when it is there\n"
     "  wheel [calibrate] [oneway=on|off]   the filter wheel's slot and settings; turning one way only; a calibration\n"
     "                                run (a ZWO EFW's), answered when the wheel is back on the slot it was on\n"
+    "  solve [camera=main|second] [sync=yes]   plate solve the camera's next frame (and sync the mount there);\n"
+    "                                answers with where it points, its scale and angle, and how long it took\n"
+    "  guide [loop|calibrate|start|stop|pause|resume|dither [pixels=N]]   SlopCap's own guider on the second camera;\n"
+    "                                answers at once with its state, star, RMS and time per frame\n"
     "  focus POSITION | +N | -N      move the focuser; answers when it has arrived\n"
     "  sweep [range=N] [step=N] [frames=N]   a focus sweep around here; answers with where it ended\n"
     "  roi WxH | WxH+X+Y | full      the part of the sensor read out\n"
@@ -76,7 +82,9 @@ const char* const kUsage =
     "  target NAME                   what files are named after\n"
     "  slots A,B,C                   the filter wheel's slot names\n"
     "  out DIR                       the recording folder\n"
-    "  wait camera,wheel,focuser,mount [seconds=S]   until those are connected (20 s unless said)\n"
+    "  wait camera,second,wheel,focuser,mount [seconds=S]\n"
+    "                                until those are connected (20 s unless said; second: the second camera). In\n"
+    "                                PowerShell, quote the list: wait 'camera,mount'\n"
     "  snapshot FILE                 a picture of the window\n"
     "  quit                          save, put the focuser back if a sweep was running, and close\n"
     "Exit code: 0 done, 1 refused or failed (the answer says why), 2 no SlopCap is running.\n"
@@ -248,6 +256,71 @@ void ControlPort::handle(const QJsonObject& request, const Done& done) {
         wh->calibrate();
         if (!wh->calibrating()) finish(refused("the calibration didn't start"));
         return;
+    }
+    if (cmd == "solve") {
+        // the Plate solve page's Solve (and Solve and sync): answered with the solution, or why there is none
+        PlateSolvePane& pane = w_.plateSolvePane();
+        if (pane.busy()) return done(refused("a solve is already running"));
+        const QString which = request.contains("camera") ? text(request["camera"]) : arg;
+        if (!which.isEmpty() && which != "main" && which != "second") return done(refused("solve wants camera=main or camera=second"));
+        const auto camera = which == "main" ? PlateSolvePane::Main : which == "second" ? PlateSolvePane::Second : pane.camera();
+        const QString s = text(request["sync"]).toLower();
+        const bool sync = s == "yes" || s == "on" || s == "1" || s == "true";
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        auto answered = std::make_shared<bool>(false);   // (a solve that fails at once answers inside solve() below)
+        *conn = connect(&pane, &PlateSolvePane::solved, this, [conn, answered, done, &pane](const PlateSolver::Result& r, int) {
+            disconnect(*conn);
+            *answered = true;
+            const auto& sol = r.solution;
+            QJsonObject o{{"ok", sol.solved}, {"starsFound", r.starsFound}, {"findSeconds", r.findSeconds}, {"solveSeconds", sol.seconds},
+                          {"quads", static_cast<double>(sol.quads)}, {"blind", r.blind}, {"width", r.width}, {"height", r.height}, {"status", pane.status()}};
+            if (!sol.solved) {
+                o["error"] = QString::fromStdString(sol.why);
+                return done(o);
+            }
+            o["raDeg"] = sol.raDeg, o["decDeg"] = sol.decDeg, o["scale"] = sol.scale, o["angle"] = sol.angle, o["mirrored"] = sol.mirrored;
+            o["widthDeg"] = sol.widthDeg, o["heightDeg"] = sol.heightDeg, o["matched"] = sol.matched, o["rmsArcsec"] = sol.rmsArcsec;
+            done(o);
+        });
+        pane.solve(camera, sync);
+        if (!*answered && !pane.busy()) {
+            disconnect(*conn);
+            return done(refused(pane.status()));
+        }
+        return;
+    }
+    if (cmd == "guide") {
+        // SlopCap's own guider (the second camera): told what to do, answered at once with how it stands
+        Guider& g = w_.guider();
+        if (arg == "loop") g.loop();
+        else if (arg == "calibrate") g.calibrate();
+        else if (arg == "start") g.guide();
+        else if (arg == "stop") g.stop();
+        else if (arg == "pause") g.setPaused(true);
+        else if (arg == "resume") g.setPaused(false);
+        else if (arg == "dither") g.dither(number("pixels", 3), text(request["raonly"]) == "yes");
+        else if (!arg.isEmpty() && arg != "status") return done(refused("guide wants loop, calibrate, start, stop, pause, resume or dither"));
+        const char* states[] = {"idle", "looping", "calibrating", "guiding"};
+        QJsonObject o{{"ok", true},
+                      {"state", states[static_cast<int>(g.state())]},
+                      {"paused", g.paused()},
+                      {"settling", g.settling()},
+                      {"calibrated", g.calibrated()},
+                      {"frames", g.frames()},
+                      {"processed", g.processed()},
+                      {"processMs", g.processMs()},
+                      {"processMaxMs", g.processMaxMs()},
+                      {"steps", static_cast<int>(g.steps().size())},
+                      {"status", g.status()}};
+        if (const auto st = g.star()) o["star"] = QJsonObject{{"x", st->x()}, {"y", st->y()}, {"snr", g.snr()}};
+        if (const auto l = g.lock()) o["lock"] = QJsonObject{{"x", l->x()}, {"y", l->y()}};
+        const auto rms = g.rms();
+        if (rms.steps > 0) {
+            QJsonObject r{{"ra", rms.ra}, {"dec", rms.dec}, {"total", rms.total}, {"steps", rms.steps}};
+            if (const auto scale = g.arcsecPerPixel()) r["arcsecPerPixel"] = *scale;
+            o["rmsPx"] = r;
+        }
+        return done(o);
     }
     if (cmd == "sweep") return auto_.sweep(static_cast<int>(number("range", 0)), static_cast<int>(number("step", 0)), static_cast<int>(number("frames", 0)), done);
     if (cmd == "wait") return auto_.waitFor(arg.split(',', Qt::SkipEmptyParts), number("seconds", 20), done);

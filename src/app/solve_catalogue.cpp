@@ -1,18 +1,21 @@
 #include "app/solve_catalogue.hpp"
 
+#include "app/background.hpp"
 #include "app/theme.hpp"
 #include "io/fits_table.hpp"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QPointer>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -20,7 +23,6 @@
 
 #include <chrono>
 #include <filesystem>
-#include <thread>
 
 namespace slopcap::app {
 
@@ -31,10 +33,33 @@ struct Made {
     QString error, summary;
 };
 
-/// Reads the file, checks it, and makes the index from it.
-Made make(const QString& path, const QByteArray& sha256) {
+std::filesystem::path fsPath(const QString& p) { return std::filesystem::path(p.toStdU16String()); }
+
+QString inUse(const analysis::SolveIndex& ix, const QString& how, double seconds) {
+    const QLocale c(QLocale::English);
+    return QString("In use: %1 stars, %2 quads (%3 MB), %4 in %5 s")
+        .arg(c.toString(static_cast<qulonglong>(ix.stars())), c.toString(static_cast<qulonglong>(ix.quads())))
+        .arg(ix.bytes() / 1'000'000)
+        .arg(how)
+        .arg(seconds, 0, 'f', 1);
+}
+
+/// The index kept beside the file by an earlier run, when there is one and it reads back whole (0.1 s on the NUC).
+/// Else the file is read and checked, the index made from it (5 s there, most of the cores) and kept for the next
+/// start: written under another name and then renamed, so that one cut short is never read, and the ones another
+/// recipe or file made deleted.
+Made make(const QString& path, const QString& kept, const QByteArray& sha256) {
     Made m;
     const auto t0 = std::chrono::steady_clock::now();
+    const auto since = [&t0] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+    if (QFile::exists(kept)) {
+        if (auto ix = analysis::SolveIndex::load(fsPath(kept)); ix && !ix->empty()) {
+            m.index = std::make_shared<analysis::SolveIndex>(std::move(*ix));
+            m.summary = inUse(*m.index, "read", since());
+            return m;
+        }
+        QFile::remove(kept);   // cut short, or not this version's: made again
+    }
     {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly)) {
@@ -56,12 +81,23 @@ Made make(const QString& path, const QByteArray& sha256) {
         return m;
     }
     auto index = std::make_shared<analysis::SolveIndex>(analysis::SolveIndex::build(table->doubles(*ra), table->doubles(*dec), table->floats(*mag)));
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    const QLocale c(QLocale::English);
-    m.summary = QString("In use: %1 stars, %2 quads (%3 MB), made in %4 s")
-                    .arg(c.toString(static_cast<qulonglong>(index->stars())), c.toString(static_cast<qulonglong>(index->quads())))
-                    .arg(index->bytes() / 1'000'000)
-                    .arg(seconds, 0, 'f', 1);
+    m.summary = inUse(*index, "made", since());
+    const QString part = kept + QString(".part%1").arg(QCoreApplication::applicationPid());
+    std::string why;
+    bool keptNow = index->save(fsPath(part), &why);
+    if (keptNow) {
+        QFile::remove(kept);
+        keptNow = QFile::rename(part, kept);
+        if (!keptNow) why = "can't rename " + QDir::toNativeSeparators(part).toStdString();
+    }
+    if (keptNow) {
+        const QDir folder = QFileInfo(kept).dir();
+        for (const QString& old : folder.entryList({"solve-index-*"}, QDir::Files))
+            if (old != QFileInfo(kept).fileName()) QFile::remove(folder.filePath(old));
+    } else {
+        QFile::remove(part);
+        m.summary += " (not kept for the next start: " + QString::fromStdString(why) + ")";
+    }
     m.index = std::move(index);
     return m;
 }
@@ -91,7 +127,20 @@ QString SolveCatalogue::folder() const {
 
 QString SolveCatalogue::file() const { return folder() + "/" + source_.name; }
 
+QString SolveCatalogue::indexFile() const {
+    return folder() + QString("/solve-index-r%1-%2.bin").arg(analysis::SolveIndex::kRecipe).arg(QString::fromLatin1(source_.sha256.left(16)));
+}
+
 bool SolveCatalogue::downloaded() const { return QFile::exists(file()); }
+
+void SolveCatalogue::forget() {
+    if (building_) return;
+    {
+        const std::lock_guard lock(mutex_);
+        index_.reset();
+    }
+    say({});
+}
 
 std::shared_ptr<const analysis::SolveIndex> SolveCatalogue::index() const {
     const std::lock_guard lock(mutex_);
@@ -106,31 +155,29 @@ void SolveCatalogue::say(const QString& state) {
 void SolveCatalogue::prepare() {
     if (index() || building_ || downloading_ || !downloaded()) return;
     building_ = true;
-    say("Making the index…");
-    QPointer<SolveCatalogue> self(this);
-    std::thread([self, path = file(), sha = source_.sha256] {
-        auto made = std::make_shared<Made>(make(path, sha));
-        QMetaObject::invokeMethod(&SolveCatalogue::tycho2(), [self, made] {
-            if (!self) return;
-            self->building_ = false;
-            if (!made->index) {
-                self->say("Can't be used: " + made->error);
-                return;
-            }
-            {
-                const std::lock_guard lock(self->mutex_);
-                self->index_ = made->index;
-            }
-            self->say(made->summary);
-            emit self->ready();
-        }, Qt::QueuedConnection);
-    }).detach();
+    say(QFile::exists(indexFile()) ? "Reading the index…" : "Making the index…");
+    auto made = std::make_shared<Made>();
+    inBackground(this, [made, path = file(), kept = indexFile(), sha = source_.sha256] { *made = make(path, kept, sha); }, [this, made] {
+        building_ = false;
+        if (!made->index) {
+            qInfo().noquote() << "plate solving: Tycho-2 can't be used: " + made->error;
+            say("Can't be used: " + made->error);
+            return;
+        }
+        {
+            const std::lock_guard lock(mutex_);
+            index_ = made->index;
+        }
+        qInfo().noquote() << "plate solving: Tycho-2 " + made->summary;
+        say(made->summary);
+        emit ready();
+    });
 }
 
 bool SolveCatalogue::prepareNow() {
     if (index()) return true;
     if (!downloaded()) return false;
-    Made made = make(file(), source_.sha256);
+    Made made = make(file(), indexFile(), source_.sha256);
     if (!made.index) {
         say("Can't be used: " + made.error);
         return false;
@@ -218,6 +265,8 @@ void SolveCatalogue::remove() {
     if (downloading_) cancel();
     if (building_) return;
     QFile::remove(file());
+    const QDir dir(folder());
+    for (const QString& kept : dir.entryList({"solve-index-*"}, QDir::Files)) QFile::remove(dir.filePath(kept));
     QDir().rmdir(folder());
     {
         const std::lock_guard lock(mutex_);
@@ -236,7 +285,9 @@ SolveCatalogueBox::SolveCatalogueBox(QWidget* parent) : QWidget(parent) {
     auto* what = theme::label(
         "For plate solving (the Plate solve page) and guiding with the second camera: Tycho-2, 2.5 million stars to about "
         "magnitude 12 from ESA's Hipparcos mission (Høg et al. 2000), as astrometry.net publishes it. It isn't part of "
-        "SlopCap: one file of 82 MB from data.astrometry.net, downloaded when you ask and kept on this computer. It solves "
+        "SlopCap: one file of 82 MB from data.astrometry.net, downloaded when you ask and kept on this computer, with the "
+        "solver's index made from it at the first solve (about 100 MB, kept beside it so the next start needn't make it "
+        "again). It solves "
         "pictures from about 0.4° to 20° across: a guide scope's, a finder's, a short refractor's. Whether its terms suit "
         "your use is for you to judge.",
         "dim");
@@ -251,7 +302,7 @@ SolveCatalogueBox::SolveCatalogueBox(QWidget* parent) : QWidget(parent) {
     download_ = theme::button("Download");
     download_->setToolTip("Downloads tycho2-cut.fits (82 MB) from data.astrometry.net, checks it, and makes the solver's index from it");
     remove_ = theme::button("Delete");
-    remove_->setToolTip("Deletes the downloaded file; plate solving and the guider's solving stop until it is downloaded again");
+    remove_->setToolTip("Deletes the downloaded file and the index made from it; plate solving and the guider's solving stop until it is downloaded again");
     buttons->addWidget(download_);
     buttons->addWidget(remove_);
     buttons->addStretch(1);

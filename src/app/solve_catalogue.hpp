@@ -4,7 +4,8 @@
 // checked against the SHA-256 recorded here and kept on this computer.
 //
 // The solver's index (analysis/solve_index.hpp) is made from it when a solve or the guider first wants it, on a thread
-// of its own (a second or two; about 100 MB of memory) and kept for the rest of the run. Pictures from about 0.4° to
+// of its own (5 s of six cores on the telescope's NUC; about 100 MB of memory), and kept beside it (about as much on
+// disk) to be read back at the next start in a tenth of a second; deleted with it. Pictures from about 0.4° to
 // 20° across solve with it: a guide scope's, a finder's, a short refractor's. Narrower fields (a long-focus telescope's)
 // need fainter stars, which Tycho-2 hasn't.
 #pragma once
@@ -43,6 +44,9 @@ public:
     /// catalogues/tycho2 in the application's data folder (or under $SLOPCAP_CATALOGUES)
     QString folder() const;
     QString file() const;
+    /// Where the index made from it is kept: named for the file's published hash and the index's recipe, so that one
+    /// made from another file or by another way of making it is never read
+    QString indexFile() const;
     bool downloaded() const;
     bool busy() const { return downloading_ || building_; }
     bool downloading() const { return downloading_; }
@@ -64,6 +68,8 @@ public:
     /// (tests) where to download from instead, and the folder to keep it in
     void setSource(CatalogueFile f) { source_ = std::move(f); }
     void setFolder(const QString& folder) { folder_ = folder; }
+    /// (tests) lets go of the index, as a new start would; the file and the index kept beside it stay
+    void forget();
 
 signals:
     void changed();   ///< the state, the download's progress, or the index

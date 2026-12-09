@@ -55,6 +55,9 @@ void Guider::startLooking() {
         return;
     }
     camera_.frames()->take();   // nothing from before now
+    // the counts and the times are this run's, not the last one's too
+    frames_ = processed_ = 0;
+    processMs_ = processMaxMs_ = 0;
     skip_ = 0;
     busyUntil_ = {};
     poll_.start();
@@ -182,7 +185,14 @@ void Guider::poll() {
         emit changed();
         return;
     }
+    const auto t0 = Clock::now();
     process(px, info);
+    // how long a frame takes (the stars found, the corrections worked out and sent, the picture made): a running
+    // mean over about the last ten, and the longest
+    const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    processMs_ = processed_ == 0 ? ms : 0.9 * processMs_ + 0.1 * ms;
+    processMaxMs_ = std::max(processMaxMs_, ms);
+    ++processed_;
 }
 
 void Guider::setPicture(const analysis::Picture& pic) {
@@ -258,6 +268,8 @@ void Guider::process(const std::vector<std::byte>& pixels, const FrameInfo& info
     star_ = QPointF(s->x, s->y);
     snr_ = s->snr;
     if (first && state_ == State::Looping) say("Looping");
+    if (first && state_ == State::Guiding && !paused_) say(settling_ ? "Guiding: settling" : "Guiding");
+    if (first && state_ == State::Calibrating) say("Calibrating");
 
     switch (state_) {
         case State::Idle:

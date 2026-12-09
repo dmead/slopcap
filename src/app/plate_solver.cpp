@@ -1,13 +1,11 @@
 #include "app/plate_solver.hpp"
 
 #include "analysis/star_detect.hpp"
+#include "app/background.hpp"
 #include "app/solve_catalogue.hpp"
 #include "preview/latest_frame.hpp"
 
-#include <QCoreApplication>
-#include <QPointer>
 
-#include <thread>
 
 namespace slopcap::app {
 
@@ -56,7 +54,7 @@ void PlateSolver::start(const Job& job) {
         else waitForFrame();
         return;
     }
-    emit progress("Making the index…");
+    emit progress("Getting the stars ready…");
     auto check = [this, waitForFrame, pending] {
         if (pending()) return;
         disconnect(waitingForIndex_);
@@ -95,9 +93,9 @@ void PlateSolver::poll() {
 void PlateSolver::run() {
     emit progress("Solving…");
     const auto held = solveIndexes();   // (held while the solve runs)
-    QPointer<PlateSolver> self(this);
-    std::thread([self, held, job = job_, pixels = std::move(pixels_), info = info_, cancel = cancel_] {
-        Result r;
+    auto out = std::make_shared<Result>();
+    inBackground(this, [out, held, job = job_, pixels = std::move(pixels_), info = info_, cancel = cancel_] {
+        Result& r = *out;
         r.width = info.roi.width, r.height = info.roi.height;
         const auto t0 = std::chrono::steady_clock::now();
         const analysis::Picture pic = analysis::pictureOf(pixels, info.roi.width, info.roi.height, info.bitDepth, job.bayer != Bayer::None);
@@ -127,12 +125,10 @@ void PlateSolver::run() {
             r.solution.seconds += before;
             r.blind = true;
         }
-        QMetaObject::invokeMethod(qApp, [self, r] {
-            if (!self) return;
-            self->busy_ = false;
-            emit self->finished(r);
-        }, Qt::QueuedConnection);
-    }).detach();
+    }, [this, out] {
+        busy_ = false;
+        emit finished(*out);
+    });
 }
 
 void PlateSolver::fail(const QString& why) {

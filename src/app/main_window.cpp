@@ -3030,6 +3030,7 @@ std::optional<double> MainWindow::controlValue(const QString& name) const {
 
 bool MainWindow::deviceReady(const QString& device) const {
     if (device == "camera") return cam_ != nullptr;
+    if (device == "second") return bino_->hasSecond();
     if (device == "wheel") return wheel_->ready();
     if (device == "focuser") return focus_->focuser().ready();
     if (device == "mount") return mount_->ready();
