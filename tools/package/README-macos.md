@@ -1,7 +1,7 @@
 # SlopCap for Mac
 
 SlopCap records video of the planets, the Moon and the Sun from an astronomy camera, and helps you get the telescope
-ready for it: collimation, focus, and knowing what you are pointed at.
+ready for it: planning, collimation, focus, and knowing what you are pointed at.
 
 ## Start it
 
@@ -28,12 +28,14 @@ seconds, so wait a moment after launching before you open the camera list.
 
 ## Focuser and mount
 
-SlopCap drives the common mounts itself, over their USB serial port (`/dev/cu.…`) or the network: LX200 and OnStep,
-Celestron NexStar, Sky-Watcher SynScan and direct, and the SynScan app (see `docs/user-guide.md`, section 8).
+SlopCap drives serial focusers (myFocuserPro2 / Gemini EAF, MoonLite, QHY Q-Focuser) and the common mounts itself,
+over their USB serial port (`/dev/cu.…`) or the network: LX200 and OnStep, Celestron NexStar, Sky-Watcher SynScan and
+direct, and the SynScan app. Pick them on the **Focuser** and **Mount** pages in the rail. The Mac build has no ZWO
+EAF or EFW driver yet.
 
-The focuser, and any other mount, go through INDI. There's no ready-made INDI package for macOS: build it once with
-`tools/macos-indi.sh` from the SlopCap source, or point SlopCap at an INDI server on another computer (**Settings**,
-the gear at the top right). See [Installing SlopCap](docs/install.md) for the Gemini EAF focuser.
+Anything else goes through INDI. There's no ready-made INDI package for macOS: build it once with
+`tools/macos-indi.sh` from the SlopCap source, or use an INDI server on another computer (**Focuser** → INDI server).
+See [the user guide](docs/user-guide.md#4-focus-focus-tab), sections 4 and 9.
 
 ## More
 
@@ -45,4 +47,5 @@ the gear at the top right). See [Installing SlopCap](docs/install.md) for the Ge
 ## License
 
 SlopCap is free software under the GNU General Public License, version 3 (`LICENSE`). The camera drivers, Qt and the
-other libraries inside the app and the fonts built into it are under their own licenses, in `licenses/`.
+other libraries inside the app, and the fonts, Astronomy Engine and OpenNGC's catalogue built into it, are under their
+own licenses, in `licenses/` (its `README.md` says which is which).

@@ -59,6 +59,7 @@ maintained; the MinGW static build above is the one that's used.
 |---|---|
 | `linux-debug`, `linux-release` | GCC or Clang |
 | `linux-asan`, `linux-tsan` | AddressSanitizer + UBSan; ThreadSanitizer |
+| `linux-coverage` | gcov, for `tools/coverage.sh` |
 | `macos-debug`, `macos-release`, `macos-asan` | Apple clang, Homebrew Qt |
 | `windows-static` | the self-contained Windows exe (MinGW cross-build in Docker) |
 | `windows-tests` | the same exe plus every test program, run on Windows by `tools/windows-tests.sh` |
@@ -78,8 +79,9 @@ They are:
 
 - **slopcap-tests:** the core: SER reading and writing (including damaged files), the capture pipeline and its drop
   counting, the simulated camera, the CPU preview, focus scoring and sweeps, collimation, target identification, and
-  the ephemeris against JPL Horizons ([below](#the-ephemeris)), the star catalogue against SIMBAD and the U.S. Naval
-  Observatory ([below](#the-star-catalogue)).
+  the ephemeris against JPL Horizons ([below](#the-ephemeris)), the star catalogue's tables on a sky of the tests' own
+  ([below](#the-star-catalogue)), the deep-sky list, the live stack and fusion, drift alignment, mosaics, and the Sony
+  and Nikon cameras against fakes.
 - **gl-render:** the GPU preview against the CPU reference. Needs a screen (or Xvfb); skipped where there's none,
   such as over SSH on a Mac.
 - **indi-devices:** the INDI client, focuser and mount against INDI's simulators on a private `indiserver`. Skipped
@@ -119,11 +121,13 @@ which `rail: the one menu…` checks.
 simulator with a test camera whose colours focus apart: `SLOPCAP_DOCS_DIR=DIR slopcap-app-tests "[docs]"` (under
 Xvfb in the build image) writes `DIR/focus.png` (the README's `docs/images/focus-sweep.png`), and
 `DIR/capture-sweep.png`, the Capture tab halfway through with the curves over the preview; and `DIR/sky.png`
-(`docs/images/sky-page.png`) and `DIR/sky-zoomed.png`, the Sky page over Greenwich before a dawn of October 2026. The ADC and
-full-view pictures are a real 2022 Jupiter recording replayed as the camera (`--camera sim:FILE.ser`); the recording
-isn't in the repository. The user guide's Capture picture and the README's GIFs are replays too (a simulated Jupiter,
-a real Saturn; `--camera sim-loop:FILE.ser` with `--wheel sim:7 --mount sim --focuser sim`), their frames taken with
-`--snapshot SECONDS:FILE` and put together unedited apart from cropping and scaling.
+(`docs/images/sky-page.png`) and `DIR/sky-zoomed.png`, the Sky page over Greenwich before a dawn of October 2026.
+Since 0.2.0 the tests draw that sky with their own stars (`tests/star_fixture.*`, mostly made up), as the real
+catalogue is a download; `docs/images/sky-page.png` was made before that. The ADC picture is a real 2022 Jupiter
+recording replayed as the camera (`--camera sim:FILE.ser`); the recording isn't in the repository. The user guide's
+Capture picture and the README's GIFs are replays too (a simulated Jupiter, a real Saturn; `--camera
+sim-loop:FILE.ser` with `--wheel sim:7 --mount sim --focuser sim`), their frames taken with `--snapshot SECONDS:FILE`
+and put together unedited apart from cropping and scaling.
 
 **Coverage:** `tools/coverage.sh [MIN]` builds the `linux-coverage` preset (gcov) in the Docker image, runs every
 test and prints line coverage of `src/` per file and folder (`build/linux-coverage/coverage.txt`; it exits 1 below
@@ -217,7 +221,8 @@ Built next to `slopcap` (`build/<preset>/`):
 | `slopcap-nikonprobe [--no-live] [--live-seconds N] [--no-zoom] [--no-set] [--no-shot] [--device N\|TEXT] [--out DIR] [--keep-serial] [--list] [--all-usb]` | what a Nikon DSLR does over USB: DeviceInfo (operations, events and properties by name, and raw), the vendor's property list, every property's value and what it can be (decoded and raw), DeviceReady and the polled events, the shutter speed and ISO one notch along and back, live view (whether it starts and what that needed, the header's size, the frame's size, frames a second counted by content, each zoom level with a picture, ending by itself when watched for long with `--live-seconds`), and one picture into the camera's memory, timed; a report in `.txt` and `.json` plus the pictures, also when it finds no camera (Windows: what Device Manager made of each Nikon USB device, with advice, through the Sony probe's `diagnose.*`). The serial number is left out unless `--keep-serial`, and every text the camera holds but its image size (the owner's name, a comment) always. It can't change the card: it works through `nikon::Session`, which has no operation that could |
 | `slopcap-diag [--png OUT/] FILE.ser…` | optical diagnostics from planetary recordings: stacks the best frames and reports dispersion, limb sharpness per colour and side, halo and jitter |
 | `slopcap-focusbench FILE.ser [frames] [metric]` | times the focus scorer on a recording |
-| `slopcap-mountprobe SPEC [--settings] [--set KEY=VALUE] [--move] [--log]` | one of SlopCap's own mount drivers without the app: what the mount is, what the driver found on connecting and its state; `--settings` the mount's own settings (OnStep) with their keys, `--set` writes one as the Mount pane's Settings does and reads them back, `--move` pulses, moves and a short goto each way (OnStep: then home), `--send CMD` a raw command, `--log` every command and reply |
+| `slopcap-binofuse --colour OSC.ser [--detail MONO.ser] --out PREFIX …` | the live stack and the two-camera fusion on recordings, as fast as they can be read, with each stage timed; writes the stacks and the fused picture as PNM |
+| `slopcap-mountprobe SPEC [--settings] [--set KEY=VALUE] [--move] [--log]` | one of SlopCap's own mount drivers without the app: what the mount is, what the driver found on connecting and its state; `--settings` the mount's own settings (OnStep) with their keys, `--set` writes one as the Mount page does and reads them back, `--move` pulses, moves and a short goto each way (OnStep: then home), `--send CMD` a raw command, `--log` every command and reply |
 
 `slopcap` itself takes the options in [the user guide](user-guide.md#starting-slopcap-from-a-command-line), and for
 scripted screenshots and smoke tests also `--listen ADDRESS`, `--set NAME=VALUE[@SECONDS]`,
@@ -242,15 +247,16 @@ SDK). Which DLLs go inside is `SLOPCAP_EMBED_SDK_DLLS`: the five camera SDKs and
 wheel and focuser libraries: it is the one INDI ships beside all three). A DLL goes on that list only with its
 maker's license text in the package. The SDKs are delay-loaded, so without them SlopCap still starts and the Cameras page's list says which is missing.
 Settings live in the registry (`HKCU\Software\SlopCap\SlopCap`). The preview needs OpenGL 3.3; without it (Windows' own
-OpenGL 1.1, some Remote Desktop sessions) capture still works and the preview says why it's blank. The focuser is
-INDI-only for now; the mount has SlopCap's own drivers as well (no ASCOM yet).
+OpenGL 1.1, some Remote Desktop sessions) capture still works and the preview says why it's blank. The focuser and
+the mount have SlopCap's own drivers as well as INDI (no ASCOM).
 
 **macOS.** `tools/macos-sdks.sh` takes the ZWO (1.41), QHY (26.7.21), Player One (3.10.1), ToupTek and MallinCam
 (60.32226) SDKs from INDI's indi-3rdparty repository, the same source as the Linux packages, every file hash-checked;
-the build copies them and Homebrew's libusb into SlopCap.app. QHY cameras start without firmware on a Mac: SlopCap
-uploads it from the SDK in the background at launch and the camera reappears on USB a few seconds later. Homebrew has
-no INDI, so `tools/macos-indi.sh` builds indiserver and the drivers into `~/indi`. Recording uses `F_NOCACHE` where
-Linux uses `O_DIRECT`; App Nap is off for SlopCap so capture and sharing keep full speed in the background.
+the build copies them and Homebrew's libusb into SlopCap.app. ZWO's EFW and EAF libraries aren't fetched, so the Mac
+build has no ZWO wheel or focuser. QHY cameras start without firmware on a Mac: SlopCap uploads it from the SDK in the
+background at launch and the camera reappears on USB a few seconds later. Homebrew has no INDI, so
+`tools/macos-indi.sh` builds indiserver and the drivers into `~/indi`. Recording uses `F_NOCACHE` where Linux uses
+`O_DIRECT`; App Nap is off for SlopCap so capture and sharing keep full speed in the background.
 `-DSLOPCAP_FONT_DIR=<folder>` embeds IBM Plex from wherever its TTFs are. The app is signed ad hoc, not notarized, and
 runs on the macOS version Homebrew's Qt and libraries were built for and newer: Homebrew builds them for the macOS
 they're installed on, so an app made on macOS 27 needs 27. Reaching older versions would take Qt built with a lower
@@ -346,9 +352,9 @@ viewer in full view.
 ## The ephemeris
 
 `src/analysis/ephemeris.*` says where the Sun, the Moon and the planets are and what they look like: for the automatic
-target, the ADC tab's altitude, the mount's sidereal time, and (not in the window yet) a planning screen, go-to,
-planet-rate tracking and a recording's sidecar. Its header is the reference: every quantity with its unit and sign,
-and how accurate it is.
+target, the ADC tab's altitude, the Tonight, Sky and Framing pages, go-to by name, a body's own motion as the mount's
+rate offsets, drift alignment, mosaics and a recording's sidecar. Its header is the reference: every quantity with
+its unit and sign, and how accurate it is.
 
 - **Positions** come from [Astronomy Engine](https://github.com/cosinekitty/astronomy) (MIT), whose C source is in
   `third_party/astronomy/` exactly as released: `astronomy.c`, `astronomy.h` and `LICENSE`, with a README naming the
@@ -436,13 +442,14 @@ works out the list: what fits a frame (`frameFill`, `bestFrameAngle`) and is up 
 | `src/pipeline/frame_ring.*` | `FrameRing`: pre-allocated, page-aligned frame slots passed from capture to writer without locks |
 | `src/pipeline/capture_session.*` | `CaptureSession`: the capture and writer threads; counts camera drops apart from ring drops; times and CPU over the capture, the writer's drain apart; the ring's size from free RAM (`recordingRingBytes`) |
 | `src/preview/` | the live view: `LatestFrame` tap, the GPU debayer and stretch (`GlRenderer`), the CPU reference, histograms |
-| `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, the ephemeris (`ephemeris.*`, `sidecar.*`: [above](#the-ephemeris)), target identification |
+| `src/analysis/` | per-channel focus scoring (four metrics) and sweep fits, collimation, atmospheric dispersion, the ephemeris (`ephemeris.*`, `sidecar.*`: [above](#the-ephemeris)), the night's plan and its events (`plan.*`, `events.*`: Jupiter's moons and Red Spot, the Moon's terminator), target identification, the live stack and two-camera fusion, drift alignment, mosaics, framing |
 | `third_party/astronomy/` | Astronomy Engine's C source, as released (its README names the release and the files' hashes) |
-| `src/analysis/stars.*`, `third_party/stars/`, `tools/stars/` | the star catalogue ([above](#the-star-catalogue)): the tables, where their data comes from and under which licenses, and the script that makes them |
+| `src/analysis/stars.*`, `src/app/star_catalogue.*`, `third_party/stars/` | the star catalogue ([above](#the-star-catalogue)): the tables, the download, and where the data comes from under which licenses |
 | `src/analysis/deepsky.*`, `third_party/deepsky/`, `tools/deepsky/` | the deep-sky catalogue and the Framing page's short list ([above](#the-deep-sky-catalogue)) |
-| `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel and the mount (guide pulses, moves, goto, park, tracking), and the link to PHD2 (`phd2.*`: its event stream and JSON-RPC server, for the rail's Guiding page, `src/app/guiding_pane.*`) |
+| `src/devices/` | a small INDI client (Qt Network), the backlash-aware focuser with its backends (INDI, ZWO's EAF SDK, serial focusers by their makers' protocols), the filter wheel, the mount façade over INDI or `src/mounts/`, and the link to PHD2 (`phd2.*`: its event stream and JSON-RPC server, for the rail's Guiding page, `src/app/guiding_pane.*`) |
+| `src/mounts/` | SlopCap's own mount drivers (LX200, OnStep, NexStar / SynScan, Sky-Watcher, the SynScan app, a simulator), their transports and worker thread, specs (`open_mount.*`); see [the design](design/mounts.md) |
 | `src/net/` | remote viewing: protocol, frame codec (lossless and JPEG), discovery, rate control, server and client |
-| `src/app/` | the GUI: main window, the device rail and its panes (each device's connection and settings), focus, collimation and ADC panels, mount, full view, session log, the Sky page (`sky_view.*` the chart, `sky_page.*` the page round it) |
+| `src/app/` | the GUI: main window and the rail, the device pages, the tabs' panels, the Tonight, Sky, Framing and Session pages, full view, session log, and the control port with the automation behind `slopcap ctl` (`control_port.*`, `automation.*`) |
 | `tools/` | the command-line tools above, packaging (`package.sh`), coverage, macOS and remote-test scripts; `tools/perf/` compares SlopCap with SharpCap and FireCapture (its README has the procedure) |
 | `tests/` | Catch2 tests; `tests/fakes/` the camera SDK fakes, the mounts', a Sony camera's and a Nikon's (with a small JPEG encoder); `tests/app_harness.*` the application tests' helpers |
 

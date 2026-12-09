@@ -19,6 +19,9 @@ When something goes wrong, the [session log](files-and-logs.md#session-logs) usu
   running needs a restart of SlopCap.
 - **Windows:** the camera needs the vendor's USB driver installed (ZWO's or QHY's "system driver", for example). If
   SharpCap sees the camera, SlopCap will.
+- **A Sony or a Nikon:** close the maker's programs and the Photos app's import, then run the camera's probe, which
+  says what the system made of it ([Sony](user-guide.md#a-sony-camera-for-focusing),
+  [Nikon](user-guide.md#a-nikon-dslr)).
 
 ## The live view is black, but the camera is connected
 
@@ -49,21 +52,23 @@ There are two kinds, and the session log's stats lines (`dropped camera … disk
 
 ## The focuser or mount won't connect
 
+A focuser SlopCap drives itself (a ZWO EAF, a serial one):
+
+- The reason is in red on the rail's **Focuser** page. Usually another program has it (N.I.N.A., an ASCOM driver, the
+  maker's own): disconnect it there. For a serial focuser, check that the port picked is the focuser's.
+- **Linux:** permission denied on the port means you're not in the `dialout` group. The `/dev/serial/by-id/…` name of
+  a port never changes, unlike `/dev/ttyUSB0`.
+
 Through INDI:
 
-- A focuser SlopCap drives itself (a ZWO EAF, a serial one): the reason is in red on the rail's Focuser page. Usually
-  another program has it (N.I.N.A., an ASCOM driver, the maker's own): disconnect it there. For a serial focuser,
-  check that the port picked is the focuser's.
-- An INDI focuser needs an **INDI server** running with the focuser's driver (for a Gemini EAF,
-  `indi_myfocuserpro2_focus`). Check the rail's Focuser pane → INDI server (normally `localhost:7624`).
+- An INDI focuser needs an **INDI server** running with the focuser's driver. Check **Focuser** → INDI server
+  (normally `localhost:7624`).
 - After a failed attempt SlopCap tries again every 10 seconds, so plugging the focuser in late is fine.
 - The session log has what the driver said, e.g. *Failed to connect to port /dev/ttyUSB0*: the driver is using the
-  wrong serial port. Set it once with `indi_setprop 'MyFocuserPro2.DEVICE_PORT.PORT=…'` and save the configuration
-  (see [Installing SlopCap](install.md)). On Linux, the `/dev/serial/by-id/…` name of the port never changes, unlike
-  `/dev/ttyUSB0`.
-- **Linux:** permission denied on the port means you're not in the `dialout` group.
+  wrong serial port. Set it with `indi_setprop` (for a myFocuserPro2: `'MyFocuserPro2.DEVICE_PORT.PORT=…'`, then
+  `'MyFocuserPro2.CONFIG_PROCESS.CONFIG_SAVE=On'` to keep it).
 
-A mount on SlopCap's own driver (the rail's Mount pane → Driver, or `--mount`):
+A mount on SlopCap's own driver (**Mount** in the rail → Driver, or `--mount`):
 
 - The session log says why, on a `mount: failed:` line. *Access is denied* (Windows) or *Device or resource busy*
   means another program has the port: close NINA, PHD2, an INDI driver or anything else using it. With an OnStep that
@@ -73,15 +78,28 @@ A mount on SlopCap's own driver (the rail's Mount pane → Driver, or `--mount`)
 - `slopcap --list-mounts` lists the serial ports this computer has; the mount's USB adapter should appear and
   disappear as you plug and unplug it.
 - A port that opens but never answers is usually the wrong speed (add `@9600` or the mount's own, as in
-  `lx200:COM3@9600`; `onstep:` tries the usual speeds itself) or the wrong kind of mount in the spec. For an LX200 that's recognised wrongly, name it:
-  `lx200-classic`, `lx200-meade` or `lx200-onstep`.
+  `lx200:COM3@9600`; `onstep:` tries the usual speeds itself) or the wrong kind of mount in the spec. For an LX200
+  that's recognised wrongly, name it: `lx200-classic`, `lx200-meade` or `lx200-onstep`.
 - **Linux:** permission denied means you're not in the `dialout` group, as above.
 
 ## The automatic target says "undecided"
 
 It needs the image scale and your location to rule things out: set **Options → Optics → Focal length** and
-**Options → Site** (Options is at the foot of the rail on the left). Uranus and Neptune are hard to tell apart from the image alone. When in doubt, pick the target
-from the list yourself.
+**Options → Site** (Options is at the foot of the rail on the left). Uranus and Neptune are hard to tell apart from
+the image alone. When in doubt, pick the target from the list yourself.
+
+## The Sky page has no stars
+
+It says "No stars: Options → Catalogues". The stars are a download of their own: **Options → Catalogues →
+Download** (about 6 MB, once, then kept on this computer). If the download fails, the Catalogues section says why;
+the catalogue in use, if any, stays.
+
+## Framing: the Moon picture doesn't load
+
+On Windows 10, NASA's server and Windows' own secure connection don't agree, so the Moon map never arrives. To give
+SlopCap the picture by hand, download
+`https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg` in a browser and save it as
+`%LOCALAPPDATA%\SlopCap\SlopCap\cache\framing\moon-lroc-color-2k.jpg`; it is kept for good.
 
 ## Remote viewing: the server doesn't show up
 

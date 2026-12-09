@@ -1,9 +1,8 @@
 # A night at the telescope
 
-This guide walks through a planetary night with SlopCap: connecting the camera, getting a good image, collimating,
-focusing, and recording. It assumes a colour or mono astronomy camera (ZWO, QHY, Player One, ToupTek or MallinCam)
-and, optionally, an electronic focuser that INDI can drive and a mount (through INDI, or one SlopCap drives itself:
-section 9).
+This guide walks through a planetary night with SlopCap: planning, connecting the camera, getting a good image,
+collimating, focusing, and recording. It assumes a colour or mono astronomy camera (ZWO, QHY, Player One, ToupTek or
+MallinCam) and, optionally, an electronic focuser (section 4), a filter wheel (section 7) and a mount (section 9).
 
 ## The screen
 
@@ -322,9 +321,9 @@ What to expect of the **live view** camera:
 - **Frames are the live view's own pictures**, their brightness only, black and white; a smaller **ROI** is a crop.
   Live view is on, the mirror up, from the moment you connect until you disconnect. It can be recorded like any
   camera, and a focus sweep takes several frames at each position as usual.
-- **Zoom** (under All controls) picks one of the camera's own magnifications: 0 is the whole frame, the highest
-  should be about one screen pixel for one sensor pixel, which is what focusing on a planet wants. The camera zooms in
-  on its focus point: move that with the camera's multi selector. *To be found out on the camera:* how many levels it
+- **Zoom** (in the Cameras page's Settings) picks one of the camera's own magnifications: 0 is the whole frame, the
+  highest should be about one screen pixel for one sensor pixel, which is what focusing on a planet wants. The camera
+  zooms in on its focus point: move that with the camera's multi selector. *To be found out on the camera:* how many levels it
   has and how much each magnifies (the probe saves a picture of each).
 - **Exposure** and **ISO** set the camera's shutter speed (the nearest it has) and ISO. *To be found out on the
   camera:* many bodies of this class, the D5100 among them as far as is known, do not show the exposure in live view
@@ -343,8 +342,8 @@ What to expect of the **test pictures** camera (as with [a Sony](#a-sony-camera-
 
 - **Every frame is a picture.** The shutter fires, the camera keeps the picture in its memory, SlopCap fetches it (a
   second or two for a fine JPEG over the D5100's USB 2) and shows its luminance at full size. Pictures follow one
-  another while the camera is connected: **Interval** under All controls puts that many seconds between them. The
-  mirror and the shutter are mechanical and wear, so disconnect when you're done focusing.
+  another while the camera is connected: **Interval** in the Cameras page's Settings puts that many seconds between
+  them. The mirror and the shutter are mechanical and wear, so disconnect when you're done focusing.
 - **Controls:** Exposure, ISO, and where the camera has them Aperture and Compensation, as above.
 - **A sweep** takes one picture at each position and doesn't count one taken while the focuser was still moving.
 - **No recording** (the Record button is off), and one channel: the JPEG's luminance.
@@ -430,7 +429,7 @@ green and blue images don't come to focus at exactly the same place, and SlopCap
 
    | Focuser | Spec |
    |---|---|
-   | ZWO EAF, on this computer's USB | `eaf` (`eaf:1` for the second one) |
+   | ZWO EAF, on this computer's USB (Windows, Linux) | `eaf` (`eaf:1` for the second one) |
    | myFocuserPro2 controllers, which is what the Gemini EAF is, on a serial port | `myfp2:COM6`, `myfp2:/dev/ttyUSB0` (`gemini:PORT` is the same) |
    | MoonLite, and the many focusers that speak its protocol, on a serial port | `moonlite:COM6` |
    | QHY Q-Focuser, on its USB serial port | `qfocuser:COM6` |
@@ -443,26 +442,25 @@ green and blue images don't come to focus at exactly the same place, and SlopCap
    doesn't write to a port to see what is on it: pick its maker, and two more boxes appear under the first, for the
    **port** (this computer's serial ports, or *Network address…* with a field for the address) and the **speed**
    (*Usual speed* is 9600). No port is picked for you, and until you pick one there is nothing to connect. What you
-   chose stays chosen. A focuser belongs to one program at a time: if N.I.N.A., an ASCOM
-   driver or the maker's own program has it, disconnect it there first. When a focuser doesn't open, the reason is
-   written in red under the box. Under the box are the focuser's facts (state, position, range, temperature,
-   firmware) and its settings. For an EAF these include the ones kept in the focuser itself (maximum step, reverse
-   direction, beep, its own backlash), which are written to it as you change them.
+   chose stays chosen. A focuser belongs to one program at a time: if N.I.N.A., an ASCOM driver or the maker's own
+   program has it, disconnect it there first. When a focuser doesn't open, the reason is written in red under the
+   box. Under the box are the focuser's facts (state, position, range, temperature, firmware) and its settings. For an
+   EAF these include the ones kept in the focuser itself (maximum step, reverse direction, beep, its own backlash),
+   which are written to it as you change them.
 
-   On that page, set the **backlash** (about 600 steps for a Gemini EAF) and the direction every move should finish
-   in, so that the final approach always takes up the slack the same way; SlopCap does this itself for every
-   focuser, so the EAF's own backlash can stay at 0. The first move
-   after connecting overshoots even toward that direction, since which way the gears sit isn't known yet. An INDI
-   focuser whose USB drops out is reconnected by itself once it's back; one SlopCap drives itself is closed with a
-   message, and Connect opens it again.
-   The same page graphs the focuser's own temperature probe over the last hour, where its driver reports one, with
-   the temperature now as a number: focus shifts as the telescope cools, so a fall of a degree or two since the
-   last sweep is a reason to run another.
+   On that page, set the **backlash** (about 600 steps for a Gemini EAF) and the **final approach**, the direction
+   every move finishes in, so that it always takes up the slack the same way; SlopCap does this itself for every
+   focuser, so the EAF's own backlash can stay at 0. The first move after connecting overshoots even toward that
+   direction, since which way the gears sit isn't known yet. An INDI focuser whose USB drops out is reconnected by
+   itself once it's back; one SlopCap drives itself is closed with a message, and Connect opens it again. The same
+   page graphs the focuser's own temperature probe over the last hour, where its driver reports one, with the
+   temperature now as a number: focus shifts as the telescope cools, so a fall of a degree or two since the last
+   sweep is a reason to run another.
 2. **Watch the live sharpness bars** (R, G, B) while you nudge the focuser with the ± step buttons (or type a
-   position under them and press **Go to**); the tick on each
-   bar is the best seen so far. **STOP**, above them, halts the focuser at once (and ends a sweep where it is). The
-   focuser's position, STOP and step buttons are on every tab (Capture and Focus in the side column, Collimate and
-   ADC at the bottom of the right one), and all of them work the same focuser.
+   position under them and press **Go to**); the tick on each bar is the best seen so far. **STOP**, above them,
+   halts the focuser at once (and ends a sweep where it is). The focuser's position, STOP and step buttons are on
+   every tab (Capture and Focus in the side column, Collimate and ADC at the bottom of the right one), and all of
+   them work the same focuser.
 3. **Run a sweep:** from the Capture tab's focuser panel, under the sharpness bars, or on the Focus tab. Run from
    Capture, the window stays on the live preview and the curves come in over its corner; the Focus tab (**Sweep
    settings, curves →**) has the rest of the settings, which both share. **Coarse ±1500** or **Fine ±350**
@@ -486,10 +484,9 @@ the Focus tab, or × to hide them until the next sweep.
 With a Sony camera, or a Nikon's test pictures, every frame is a picture taken on purpose: a sweep takes one at each
 position (see [A Sony camera, for focusing](#a-sony-camera-for-focusing) and [A Nikon DSLR](#a-nikon-dslr)).
 
-With the focal ratio (the rail's **Options → Optics**) and the focuser's microns per step (**Focuser → Step size**)
-entered, the chart also shows the
-critical focus zone: how far you can be from perfect focus before it shows. Each sweep's numbers are saved as a CSV
-file in the recording folder.
+With the focal ratio (**Options → Optics**) and the focuser's microns per step (**Focuser → Focuser step**) entered,
+the chart also shows the critical focus zone: how far you can be from perfect focus before it shows. Each sweep's
+numbers are saved as a CSV file in the recording folder.
 
 ## 5. Line up the colours (ADC tab)
 
@@ -564,6 +561,7 @@ On the right:
   noise goes. **Blur at the limb**, under **Stacks**, shows what was measured, in pixels, for each camera: with a
   colour camera in worse seeing than the mono one, the two numbers are far apart, and that is when the second camera
   adds most.
+- **Brightness:** the picture's display gamma (1.4 unless you change it).
 - **White balance:** red and blue against green. **Balance on the planet** sets them so the whole disc averages grey,
   which is close for Jupiter and Saturn and wrong for Mars.
 
@@ -588,11 +586,11 @@ knows what's above the horizon: [Before you start](#before-you-start-the-site-an
 Pick the target yourself when you know better; the name can't change during a recording either way. **Filter** adds
 the filter to the file name (L, R, G, B, IR, CH4, UV): `2026-10-17-0315_4-L-Saturn.ser`.
 
-With a **filter wheel** (a ZWO EFW), click **Filter wheel** in the rail, pick the wheel in the box (it lists the
-wheels found on this computer and, under a line, a simulated one to try things out; the button beside it looks
-again) and **Connect**. With nothing picked, Connect opens the first wheel found. The pane has a button per slot,
-which turns the wheel there, and the slots' names, typed in
-place and kept for that wheel. The **Filter** box then lists those names and turns the wheel too.
+With a **filter wheel** (a ZWO EFW; not yet on a Mac), click **Filter wheel** in the rail, pick the wheel in the box
+(it lists the wheels found on this computer and, under a line, a simulated one to try things out; the button beside
+it looks again) and **Connect**. With nothing picked, Connect opens the first wheel found. The page has a button per
+slot, which turns the wheel there, and the slots' names, typed in place and kept for that wheel. The **Filter** box
+then lists those names and turns the wheel too.
 
 ## 8. Record
 
@@ -637,9 +635,9 @@ SlopCap sent the mount and every reply and error). When something goes wrong, th
 **Log** button that opens the page. Two ways to reach the mount:
 
 - **Through INDI**, with a mount driver running on the same INDI server as the focuser (for a Meade LX200,
-  `indi_lx200classic`). Leave the Mount pane's **Driver** on *INDI server's mount*.
+  `indi_lx200classic`). Leave the Mount page's **Driver** on *INDI server's mount*.
 - **Directly**, with nothing else installed: SlopCap has its own drivers for the common protocols. Pick the mount's
-  kind in the Mount pane's **Driver** and its serial port in **Port** (the box lists this computer's ports), and
+  kind in the Mount page's **Driver** and its serial port in **Port** (the box lists this computer's ports), and
   tick Connect at start. Under the port, a second box has the **speed** (*Usual speed* suits most; an OnStep on
   230400 baud is picked there). For a mount on the network, the port box's last line, *Network address…*, shows a
   field for its name or address (OnStep's Wi-Fi, a Sky-Watcher's own Wi-Fi at `192.168.4.1`).
@@ -789,9 +787,9 @@ the page for it.
   first time PHD2 opens its server; say yes for your own network.
 
 **Connecting.** The field at the top says where PHD2 is: `localhost:4400` for a PHD2 on the same computer, which is
-what it holds until you type something else. For another computer type its name or address (`nuc.lan`,
-`192.168.1.20`); the port after the colon is only needed when it isn't 4400. A second PHD2 running on the same
-computer has 4401, a third 4402. Press **Connect**. If it doesn't connect, the line under the field says why in
+what it holds until you type something else. For another computer type its name or address (`192.168.1.20`); the
+port after the colon is only needed when it isn't 4400. A second PHD2 running on the same computer has 4401, a third
+4402. Press **Connect**. If it doesn't connect, the line under the field says why in
 plain words. **Connect at start** connects when SlopCap starts; PHD2 has to be running by then, as SlopCap tries
 once. A dot on the rail's Guiding entry shows the connection.
 
@@ -850,8 +848,9 @@ tried with a real PHD2.
   noon) unless you pick the last week's or everything; **Open the folder** opens it in the system's file manager.
   Nothing on the page changes a file.
 - Stack the recordings as usual (AutoStakkert!, PSS…). The `.txt` files keep what you used.
-- `slopcap-diag --png OUT/ *.ser` stacks the best frames of each recording and reports how good the optics and the
-  night were: colour dispersion, edge sharpness per colour and side, halo, jitter.
+- `slopcap-diag --png OUT/ *.ser` (built from the source, not in the downloads) stacks the best frames of each
+  recording and reports how good the optics and the night were: colour dispersion, edge sharpness per colour and
+  side, halo, jitter.
 - Every run of SlopCap writes a **session log** of the whole night; see [Files, settings and logs](files-and-logs.md).
 
 ## Keyboard and mouse
@@ -888,7 +887,9 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--fullscreen` | start in full view |
 | `--window WxH` | window size |
 
-`slopcap --help` lists every option, including the ones for scripts and tests.
+`slopcap --help` lists every option, including the ones for scripts and tests; `slopcap --version` says which
+SlopCap it is. These two and the `--list-…` options print on the console and open no window, so they work over ssh
+too. (On Windows, in PowerShell, pipe them to `Out-String` to see them.)
 
 ## Running SlopCap from a script
 

@@ -28,15 +28,23 @@ driver must do is what the mounts' protocols share; the panel is built on that a
 is connected; what only some mounts have (OnStep's own settings) shows only where it's there. INDI stays as it
 is for now.
 
+**Status at v0.2.0 (2026-12-08).** Since then: go to the Moon or a planet by name (the Mount panel, the Tonight, Sky
+and Framing pages, `slopcap ctl goto`), sync, stop tracking, and a body's own motion followed through OnStep's rate
+offsets (§3.7, §4). A goto by name is refused below the horizon (0°, not §5's 10°) when the site is known. Settings →
+Mount and "Settings and log…" became the rail's **Mount** page: the connection, OnStep's own settings (**Apply
+changes**) and the log, side by side.
+
 Not yet: INDI behind `IMountDriver` (`devices::Mount` keeps its INDI code and switches to the worker for a built-in
-spec), the 10Micron / Gemini / ZWO / iOptron dialects, alt-az `AxisMount`, Celestron AUX, the horizon check before
-a goto, planet-rate tracking. Only the OnStep driver has been on a real mount; directions marked "to check" in the
+spec), the 10Micron / Gemini / ZWO / iOptron dialects, alt-az `AxisMount`, Celestron AUX, Send site and time, mount
+control from a remote viewer. Only the OnStep driver has been on a real mount; directions marked "to check" in the
 headers (Sky-Watcher's count direction, the hand controllers' RA motor sign) need one.
 
-Today SlopCap drives a mount only through INDI (`src/devices/mount.cpp`, the standard telescope properties). That's
-fine on Linux and macOS but leaves Windows needing an INDI server on another computer, and Windows is where most
-mounts' ASCOM drivers are, the observatory machine among them. This spec extends that to every mount a planetary
-imager is likely to have, inside the one `slopcap` executable, with everything above the wire shared.
+When this spec was written, SlopCap drove a mount only through INDI (`src/devices/mount.cpp`, the standard telescope
+properties). That's fine on Linux and macOS but leaves Windows needing an INDI server on another computer, and
+Windows is where most mounts' ASCOM drivers are, the observatory machine among them. This spec extends that to every
+mount a planetary imager is likely to have, inside the one `slopcap` executable, with everything above the wire
+shared. The sections below are the design as planned; where the code went another way, the status above and the
+notes in each section say so.
 
 ## 1. Goals
 
@@ -309,10 +317,10 @@ and where each is:
 | Clock and site | gotos land 15″ off per second of clock error; OnStep's `:GG#` offset doesn't follow daylight saving | at connect, `:GC#` + `:GL#` + `:GG#` against the computer's UTC (an hour out: "daylight saving?"), `:Gt#` / `:Gg#` (west positive) against Settings → Site; `MountInfo::notes`, said once. Read only: the mount's own app sets them (§5.5) |
 | Limits and setup for the log | horizon `:Gh#`, overhead `:Go#`, meridian `:GXE9#` / `:GXEA#`, mount type, pulse-guide rate | `MountInfo::details`, on the "mount: … is …" log line |
 | Home | the P75 starts at home (pole, counterweights down) | `OnStepDriver::home()` (`:hC#`), `MountStatus::atHome` |
-| Its settings, without the web server | site, elevation, UTC offset, date and time; tracking rate and compensation (`:Tn#` / `:Tr#` / `:To#`, `:T1#` / `:T2#`); horizon, overhead and meridian limits (`:Sh`, `:So`, `:SXE9`, `:SXEA`); automatic flips, preferred pier side, straight across or through home (`:SX95`, `:SX96`, `:SX94`; before OnStepX 10.28 only waiting at home or not, `:SX98`, whose 0 means through home on the newer firmware); guide pulse and goto speeds (`:R0#`..`:R2#`, `:SX93`); backlash (`:$BR`, `:$BD`); buzzer (`:SX97`); go home, park here (`:hQ#`) | `IMountDriver::settings()` / `changeSetting()` (`MountSetting`: number, choice, toggle, text, info, action), `Caps::settings`; Mount → **Settings and log…** reads them when it opens and writes only the ones changed, on **Apply**, then reads them back. "Set date, time and UTC offset from this computer" fixes the daylight-saving hour. Left to the web server on purpose: axis wiring (steps, reverse, drivers), mount type, PEC, restarts: a wrong one there runs a motor the wrong way |
-| A log of everything | errors were in the footer for a moment, commands only at debug level | `mounts::MountLog`: every command and reply (`CommandChannel`) and every error, fault and note (`MountWorker`), the last 5000, whatever the log level; the Log tab (status polls hidden, errors only, copy); the panel shows the latest error in red until the log is opened |
+| Its settings, without the web server | site, elevation, UTC offset, date and time; tracking rate and compensation (`:Tn#` / `:Tr#` / `:To#`, `:T1#` / `:T2#`); horizon, overhead and meridian limits (`:Sh`, `:So`, `:SXE9`, `:SXEA`); automatic flips, preferred pier side, straight across or through home (`:SX95`, `:SX96`, `:SX94`; before OnStepX 10.28 only waiting at home or not, `:SX98`, whose 0 means through home on the newer firmware); guide pulse and goto speeds (`:R0#`..`:R2#`, `:SX93`); backlash (`:$BR`, `:$BD`); buzzer (`:SX97`); go home, park here (`:hQ#`) | `IMountDriver::settings()` / `changeSetting()` (`MountSetting`: number, choice, toggle, text, info, action), `Caps::settings`; the rail's **Mount** page reads them when it opens and writes only the ones changed, on **Apply changes**, then reads them back. "Set date, time and UTC offset from this computer" fixes the daylight-saving hour. Left to the web server on purpose: axis wiring (steps, reverse, drivers), mount type, PEC, restarts: a wrong one there runs a motor the wrong way |
+| A log of everything | errors were in the footer for a moment, commands only at debug level | `mounts::MountLog`: every command and reply (`CommandChannel`) and every error, fault and note (`MountWorker`), the last 5000, whatever the log level; the Mount page's log (status polls hidden, errors only, copy); the panel shows the latest error in red until the log is opened |
 
-Not done: Send site and time (a button, §4), park position set (`:hQ#`), the rotator / focuser / auxiliary features
+Not done: Send site and time (a button, §4), the rotator / focuser / auxiliary features
 OnStepX also carries, `:Gu#` (the bit-packed status), sending commands through the ASCOM driver (it frames commands
 its own way, see above), and OnStep's checksum framing.
 

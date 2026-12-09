@@ -2,7 +2,7 @@
 
 **Records video of the planets, the Moon and the Sun** from ZWO, QHY, Player One, ToupTek and MallinCam cameras, on
 Windows, Linux and macOS. It also helps with what decides how sharp the result is: collimation, focus per colour,
-atmospheric dispersion. Recordings are SER files, ready for AutoStakkert!, PIPP and WinJUPOS.
+atmospheric dispersion, steady air. Recordings are SER files, ready for AutoStakkert!, PIPP and WinJUPOS.
 
 ![The Capture tab replaying a recording of Saturn: camera controls on the left, the live view with the target box, the histogram under it, focuser and mount on the right; Record is pressed and the frame count runs](docs/images/capture.gif)
 
@@ -18,7 +18,22 @@ and filter wheel.</sub>
 - **Gain landmarks** from the camera itself: Unity, Low noise, Max DR, HCG.
 - **WinJUPOS file names** (`2026-10-17-0315_4-L-Saturn.ser`) and a `.txt` of the settings beside each recording.
 - **Target: Auto** tells the Moon, Mars, Jupiter, Saturn, Uranus and Neptune apart from the image and the clock.
-- **A session log** of every setting, recording, drop and focuser move.
+- **Record when steady** watches the seeing and records when the air settles. **Hold** keeps the planet in the frame.
+- **Sequence** records each filter in turn, round after round; **Mosaic** records the Moon or the Sun in tiles.
+- **A session log** of every setting, recording, drop and focuser move; **Session** lists what was recorded.
+- **Scripts** drive a running SlopCap with `slopcap ctl` (record, filter, focus, go to, sequence…).
+
+## Plan the night
+
+- **Tonight:** when the Moon and each planet stand best from your site, how long a recording may be before the
+  planet's turning smears it, Jupiter's moon events and Red Spot, the Moon's terminator.
+- **Sky:** a chart of the whole sky. Pick a planet or a bright star, then **Go to** or **Sync** the mount. The stars
+  are an optional download (about 6 MB, **Options → Catalogues**); without them the chart has the Sun, the Moon and
+  the planets.
+- **Framing:** a real picture of the target (NASA's Moon map, today's Sun from SDO, the DSS2 sky) with your camera's
+  frame on it, and the galaxies, nebulae and clusters that fit the frame tonight.
+
+The site is picked on a map: right-click your spot in Google Maps and SlopCap offers the copied coordinates.
 
 ## Live stack
 
@@ -42,12 +57,13 @@ the result.
 
 ## ADC
 
-With an atmospheric dispersion corrector, the ADC tab measures how far red sits from blue, live, and says what to do:
-spread the levers, close them, or turn the ADC. With the site and a target set, it shows what the air causes now.
+With an atmospheric dispersion corrector, the ADC tab measures where the red and blue images sit from the green one,
+live, draws an arrow to each, and says what to do: spread the levers, close them, or turn the ADC. With the site and a
+target set, it shows what the air causes now.
 
 ![The ADC tab on a simulated Jupiter: red and blue about 1.8 px apart, an arrow over the planet, the reading plotted](docs/images/adc.gif)
 
-<sub>Simulated data.</sub>
+<sub>Simulated data, in an earlier build that drew one red − blue arrow.</sub>
 
 ## Focus, colour by colour
 
@@ -76,18 +92,22 @@ One rail entry per kind of device. Each page has the connection and every settin
 |---|---|---|
 | **Cameras** | ZWO, QHY, Player One, ToupTek, MallinCam; a `.ser` file replayed | the makers' SDKs, included |
 | | a Nikon DSLR on USB: its live view as video, test pictures for focusing ([not yet run on a real one](docs/user-guide.md#a-nikon-dslr)) | Windows' own camera driver, or libusb |
-| **Focusers** | ZWO EAF | ZWO's SDK, included |
+| | a Sony Alpha / NEX in PC Remote mode: test pictures for focusing ([not yet run on a real one](docs/user-guide.md#a-sony-camera-for-focusing)) | the same |
+| **Focusers** | ZWO EAF | ZWO's SDK, included (Windows, Linux) |
 | | myFocuserPro2 (Gemini EAF); MoonLite-compatible; QHY Q-Focuser | a serial port |
 | | any focuser on an INDI server | INDI |
-| **Filter wheel** | ZWO EFW | ZWO's SDK, included |
+| **Filter wheel** | ZWO EFW | ZWO's SDK, included (Windows, Linux) |
 | **Mounts** | Meade LX200 Classic, Autostar, Audiostar, LX200GPS | serial or USB |
 | | OnStep, OnStepX | USB, Bluetooth, Wi-Fi |
 | | Celestron, through the hand controller | serial |
 | | Sky-Watcher: SynScan hand controller, the mount's own motors, the SynScan app | serial, USB, EQDIR, Wi-Fi |
 | | any mount on an INDI server | INDI |
+| **Guiding** | PHD2, watched and steered from the Guiding page | PHD2's server |
 
-- The mount panel nudges with guide pulses, parks, unparks and switches tracking. The drivers are written from the
-  makers' published protocols and tested against simulations; only OnStep has been tried on a real mount.
+- The mount panel nudges with guide pulses, goes to the Moon or a planet by name, syncs, parks, unparks and switches
+  tracking; on OnStepX it can follow a planet's or the Moon's own motion. The **Align** tab measures how far the polar
+  axis is off, from the target's drift. The drivers are written from the makers' published protocols and tested
+  against simulations; only OnStep has been tried on a real mount.
 - What each system needs: [Installing SlopCap](docs/install.md). Specs and settings: [the focuser](docs/user-guide.md#4-focus-focus-tab),
   [the mount](docs/user-guide.md#9-the-mount-optional).
 

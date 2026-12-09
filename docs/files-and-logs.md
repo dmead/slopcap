@@ -62,8 +62,8 @@ deletes older ones. It records:
 
 ## Settings
 
-SlopCap remembers the last camera, the recording folder, the target and filter, the focuser and mount connection,
-optics and site, and each camera's settings. They're kept in the usual place for each system:
+SlopCap remembers the last cameras, the recording folder, the target and filter, the focuser, wheel and mount
+connections, the optics, the saved sites, and each camera's settings. They're kept in the usual place for each system:
 
 | | |
 |---|---|
@@ -72,3 +72,11 @@ optics and site, and each camera's settings. They're kept in the usual place for
 | macOS | `~/Library/Preferences/com.slopcap.SlopCap.plist` |
 
 To start from scratch, quit SlopCap and delete that entry or file.
+
+## Downloads
+
+- **The star catalogue** (**Options → Catalogues**): `catalogues/stars/`, in the folder that holds `logs/` above.
+  **Delete** there removes it.
+- **The Framing page's pictures:** `%LOCALAPPDATA%\SlopCap\SlopCap\cache\framing\` (Windows),
+  `~/.cache/SlopCap/SlopCap/framing/` (Linux), `~/Library/Caches/SlopCap/SlopCap/framing/` (macOS). Deleting them is
+  safe: they are fetched again when needed.
