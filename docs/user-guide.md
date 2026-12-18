@@ -6,7 +6,7 @@ MallinCam) and, optionally, an electronic focuser (section 4), a filter wheel (s
 
 ## The screen
 
-![SlopCap's main window on the Capture tab, replaying a recording of Saturn](images/capture.png)
+![SlopCap's main window on the Capture tab, replaying a recording of the Moon](images/capture.png)
 
 - **Top bar:** the **Target** and **Filter** for naming recordings, **⇄ Remote** for [remote viewing](remote-viewing.md),
   the **camera pill** (which camera is connected; click it for the Cameras page).
@@ -776,7 +776,8 @@ mosaic doesn't open gaps, and it tracks at the lunar or solar rate where the mou
 
 ## 11. Guiding with PHD2 (optional)
 
-SlopCap doesn't guide. If you already guide with [PHD2](https://openphdguiding.org) (a guide scope or an off-axis
+SlopCap can guide by itself with the second camera ([section 12](#12-plate-solving-and-guiding-with-the-second-camera-optional)).
+If you already guide with [PHD2](https://openphdguiding.org) (a guide scope or an off-axis
 guider, PHD2's own camera, star and calibration), SlopCap can watch it and tell it what to do, so you needn't switch
 windows to see whether the star is still held or to start guiding again after a slew. **Guiding** in the rail is
 the page for it.
@@ -955,7 +956,7 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--list-mounts` | print the mount specs and this computer's serial ports, then quit |
 | `--camera2 SPEC` | the Live stack tab's second camera, on a binocular's other telescope (the same specs) |
 | `--tab capture` / `focus` / `collimate` / `adc` / `align` / `livestack` / `sequence` / `mosaic` | open on this tab (`binocular` still opens the Live stack) |
-| `--pane tonight` / `sky` / `framing` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `session` / `options` | open this page of the rail |
+| `--pane tonight` / `sky` / `framing` / `cameras` / `wheel` / `focuser` / `mount` / `guiding` / `platesolve` / `session` / `options` | open this page of the rail |
 | `--wheel SPEC` | open the filter wheel: `efw`, `efw:1`, `sim:5` (`--list-wheels` lists them) |
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |

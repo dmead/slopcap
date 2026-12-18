@@ -4,10 +4,12 @@
 Windows, Linux and macOS. It also helps with what decides how sharp the result is: collimation, focus per colour,
 atmospheric dispersion, steady air. Recordings are SER files, ready for AutoStakkert!, PIPP and WinJUPOS.
 
-![The Capture tab replaying a recording of Saturn: camera controls on the left, the live view with the target box, the histogram under it, focuser and mount on the right; Record is pressed and the frame count runs](docs/images/capture.gif)
+![The Capture tab replaying a recording of the Moon: the rail on the left, camera controls, the live view with the target box and the histogram under it, seeing and the focuser on the right; Record is pressed and its clock runs, then it is pressed again](docs/images/capture.gif)
 
-<sub>A real recording of Saturn replayed as the camera (`--camera sim-loop:FILE.ser`), with a simulated focuser, mount
-and filter wheel.</sub>
+<sub>A real recording of the Moon around Aristarchus (its colour cells averaged to mono) replayed as the camera
+(`--camera sim-loop:FILE.ser`), with a simulated focuser, mount and filter wheel.</sub>
+
+Every feature, in a list with a contents: [What SlopCap does](docs/features.md).
 
 ## Capture
 
@@ -35,12 +37,14 @@ and filter wheel.</sub>
 
 The site is picked on a map: right-click your spot in Google Maps and SlopCap offers the copied coordinates.
 
+![The Tonight page for Greenwich: a bar for each planet across the night, green where it stands best, with what is happening on Jupiter](docs/images/tonight.png)
+
 ## Live stack
 
 The Live stack tab centres each frame on the planet, undoes the seeing's shifts, averages the last 5, 10 or 20 seconds
 and sharpens. With one camera, that is all it does.
 
-![The Live stack tab's picture over 18 seconds: blurred at first, then sharp as the stack fills and the second camera is lined up](docs/images/binocular-stack.gif)
+![The Live stack tab from the start: waiting for the planet, then the fused picture of Jupiter, sharp as the stacks fill and the second camera is lined up](docs/images/binocular-stack.gif)
 
 <sub>Simulated data: a synthetic Jupiter through simulated seeing, as two recordings replayed as cameras.</sub>
 
@@ -61,9 +65,9 @@ With an atmospheric dispersion corrector, the ADC tab measures where the red and
 live, draws an arrow to each, and says what to do: spread the levers, close them, or turn the ADC. With the site and a
 target set, it shows what the air causes now.
 
-![The ADC tab on a simulated Jupiter: red and blue about 1.8 px apart, an arrow over the planet, the reading plotted](docs/images/adc.gif)
+![The ADC tab on a simulated Jupiter: red and blue 1.8 px apart, arrows from the green image to the red and the blue over the planet, the readings plotted, and what the air causes at Jupiter's altitude now](docs/images/adc.gif)
 
-<sub>Simulated data, in an earlier build that drew one red − blue arrow.</sub>
+<sub>Simulated data, as above.</sub>
 
 ## Focus, colour by colour
 
@@ -74,19 +78,32 @@ down. Scores are saved as CSV.
 
 ![The Focus tab after a sweep: a curve per colour, the critical focus zone, and the five ways to choose](docs/images/focus-sweep.png)
 
-<sub>A still from an earlier build, before the device rail: INDI's focuser simulator and a test camera whose colours
-focus apart.</sub>
+<sub>INDI's focuser simulator and a test camera whose colours focus apart.</sub>
 
 ## Collimate
 
 On a defocused star, the Collimate tab measures how far the secondary's shadow sits from the ring's centre and draws
 the arrow to turn toward.
 
+## Plate solving and guiding
+
+A camera's picture says where it points: SlopCap's own solver matches its stars with Tycho-2's (and, for a
+long-focus telescope's narrow field, with Gaia's), in a few hundredths of a second when it knows roughly where to
+look, and syncs the mount there. With a guide scope on the main telescope it learns where the main camera points on
+the guide camera's picture, so a target can be centred through the guide scope even when the main camera sees only a
+planet. The same guide camera guides: SlopCap's own guider calibrates, guides, pauses and dithers as PHD2 does, and
+PHD2 itself can be watched and steered from the same page.
+
+![The Plate solve page after solving a frame of M27 through an SCT knowing nothing: where it points, the scale, the angle, the stars matched; then the Guiding page with SlopCap's own guider holding a star on the guide camera](docs/images/solve-guide.gif)
+
+<sub>Real frames replayed as the cameras (M27 through an SCT at 0.26″ a pixel; M33 through a refractor at 1.84″ a
+pixel) and a simulated mount, which doesn't move the replay: the guide graph stays flat.</sub>
+
 ## Devices
 
 One rail entry per kind of device. Each page has the connection and every setting; changes count at once.
 
-![The rail's pages in turn: Cameras with two cameras and their facts, Filter wheel with named slots, Focuser with its temperature graph, Options](docs/images/device-pages.gif)
+![The rail's pages in turn: Cameras with two cameras and their facts, Filter wheel with named slots and its one-way and Calibrate settings, Focuser with its temperature graph, Mount with its log](docs/images/device-pages.gif)
 
 | | Supported | How |
 |---|---|---|
@@ -139,6 +156,7 @@ Zips on the [Releases](../../releases) page. No installer.
 | | |
 |---|---|
 | [Installing SlopCap](docs/install.md) | getting it running on each system |
+| [What SlopCap does](docs/features.md) | every feature, with a contents, each linked to where the user guide explains it |
 | [A night at the telescope](docs/user-guide.md) | the user guide: every tab and page, the command line |
 | [Remote viewing](docs/remote-viewing.md) | sharing, watching, picture quality, firewalls |
 | [Files, settings and logs](docs/files-and-logs.md) | where recordings, settings and logs are |

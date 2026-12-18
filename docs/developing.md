@@ -125,9 +125,14 @@ Xvfb in the build image) writes `DIR/focus.png` (the README's `docs/images/focus
 Since 0.2.0 the tests draw that sky with their own stars (`tests/star_fixture.*`, mostly made up), as the real
 catalogue is a download; `docs/images/sky-page.png` was made before that. The ADC picture is a real 2022 Jupiter
 recording replayed as the camera (`--camera sim:FILE.ser`); the recording isn't in the repository. The user guide's
-Capture picture and the README's GIFs are replays too (a simulated Jupiter, a real Saturn; `--camera
-sim-loop:FILE.ser` with `--wheel sim:7 --mount sim --focuser sim`), their frames taken with `--snapshot SECONDS:FILE`
-and put together unedited apart from cropping and scaling.
+Capture picture, the README's GIFs and its Tonight picture (December 2026) are replays too, run in the build image under
+Xvfb (1600x900 windows, a fresh `--settings` folder with Greenwich as the site): a real recording of the Moon (its
+2x2 colour cells averaged to mono), the simulated Jupiter pair, and frames of M27 and M33 with copies of the
+plate-solving stars, through `--camera`/`--camera2 sim-loop:FILE.ser` with `--wheel sim:7 --mount sim --focuser sim`.
+Their frames were taken with `slopcap ctl snapshot FILE`, pages opened by a second launch's `--pane` (handed to the
+running SlopCap), and the one button no option reaches (Live stack's Compare) pressed by an X11 click sent with
+`QT_XCB_NO_XI2=1`; put together unedited apart from cropping and scaling. None of those recordings is in the
+repository.
 
 **Coverage:** `tools/coverage.sh [MIN]` builds the `linux-coverage` preset (gcov) in the Docker image, runs every
 test and prints line coverage of `src/` per file and folder (`build/linux-coverage/coverage.txt`; it exits 1 below
