@@ -70,9 +70,11 @@ void CaptureSession::start() {
     auto ready = writerReady.get_future();
     writerThread_ = std::thread([this, p = std::move(writerReady)]() mutable {
         std::unique_ptr<ser::FrameSink> w;
+        Roi recRoi{};   // the frame size, for a backend that leaves FrameInfo::roi unset (cameras aren't thread-safe)
         try {
             const auto& info = cam_.info();
             const Roi r = cam_.roi();
+            recRoi = r;
             ser::Header h;
             h.colorId = serColor(info.bayer);
             h.width = r.width;
@@ -99,6 +101,8 @@ void CaptureSession::start() {
             return;
         }
         try {
+            std::optional<analysis::FrameGate> gate;
+            if (w && opt_.frameGate) gate.emplace(*opt_.frameGate);
             for (;;) {
                 auto s = ring_->next(std::chrono::milliseconds(100));
                 if (!s) {
@@ -109,6 +113,15 @@ void CaptureSession::start() {
                 if (!w) {
                     ring_->release(*s);
                     continue;
+                }
+                if (gate) {
+                    const Roi fr = slot.info.roi.width > 0 && slot.info.roi.height > 0 ? slot.info.roi : recRoi;
+                    const double sharp = analysis::frameSharpness(slot.pixels.first(slot.info.bytes), fr.width, fr.height, slot.info.bitDepth);
+                    if (!gate->admit(sharp, slot.info.timestamp)) {
+                        gated_.fetch_add(1, std::memory_order_relaxed);
+                        ring_->release(*s);
+                        continue;
+                    }
                 }
                 if (opt_.beforeWrite) opt_.beforeWrite();
                 const auto t0 = std::chrono::steady_clock::now();
@@ -268,6 +281,7 @@ CaptureStats CaptureSession::stats() const {
     s.written = written_.load(std::memory_order_relaxed);
     s.cameraDropped = cameraDropped_.load(std::memory_order_relaxed);
     s.ringDropped = ringDropped_.load(std::memory_order_relaxed);
+    s.gated = gated_.load(std::memory_order_relaxed);
     if (ring_) {
         s.ringCapacity = ring_->capacity();
         s.ringHighWater = ring_->highWater();

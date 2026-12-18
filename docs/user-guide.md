@@ -613,6 +613,21 @@ the mount's coordinates. Every frame carries its own timestamp.
 Keep an eye on **dropped** in the bottom bar. Frames dropped by the camera usually mean the USB link is busy (lower USB
 traffic, or a smaller ROI); frames dropped by the disk mean the disk can't keep up (a faster disk or a smaller ROI).
 
+### Keeping only the sharpest frames (the seeing gate)
+
+Lucky imaging stacks a few hundred of a recording's sharpest frames and never uses the rest. With the seeing gate on,
+SlopCap scores every frame as it arrives and writes only those at least as sharp as the best share of the last few
+seconds: `set FrameGate=25/5` keeps the sharpest 25 % of each 5 seconds (`FrameGate=25` takes 5 s; `FrameGate=off`
+writes every frame again). The bar rolls with the recording, so it follows the seeing, haze and the target's height
+without a threshold to set, and nothing is held back in memory; the first 20 frames are always written.
+
+The score is the fine-detail one of the Focus tab (the squared Laplacian over the squared signal) on the whole frame
+binned 2x2, which a stacker's own frame ranking follows closely. The limit counts the frames the camera delivers, so
+`limit 50` or `RecordFrames=3000` sets the pool the gate chooses from. The `.txt` file says `FrameGate=`, and
+`Delivered=` and `Gated=` beside `Frames=` (what was written). As a guide for the Moon: a 50 s pool kept at 25 %
+wrote 700 to 900 frames, and the best 600 of those were as good as the best 600 of the whole pool to within half a
+percent.
+
 ## 9. The mount (optional)
 
 The **Mount** panel on the right shows where the telescope points and what it's doing, and looks the same whatever
@@ -1023,8 +1038,8 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `quit` | saves, stops a sweep and puts the focuser back, closes | |
 
 - `set` takes camera controls by their names on the Cameras page (`Gain`, `Exposure` in microseconds, ...) and
-  `Record`, `RecordFrames`, `Limit`, `Filter`, `Roi`, `Bits`, `Focus`, `Target`, `Slots`, `Out`, `Site` (a saved
-  site's name, or `LAT,LON`). `--set
+  `Record`, `RecordFrames`, `Limit`, `FrameGate` (the seeing gate: `25/5`, `25` or `off`; section 8), `Filter`, `Roi`,
+  `Bits`, `Focus`, `Target`, `Slots`, `Out`, `Site` (a saved site's name, or `LAT,LON`). `--set
   NAME=VALUE@SECONDS` takes the same names when SlopCap is started.
 - A recording asked for by its frame count ends at that count; the Capture tab's limit does not cut it short.
 - `measure`'s disc is the whole Moon's or planet's, from the circle of its limb: a crescent's centre is the Moon's

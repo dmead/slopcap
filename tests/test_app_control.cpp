@@ -15,10 +15,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QUuid>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace slopcap;
@@ -172,6 +174,32 @@ TEST_CASE("control: things done by name, as --set does them", "[app][control]") 
     CHECK(w.setNamed("Record", "0").isEmpty());
     CHECK(ended.count() == 2);
     CHECK(ended.at(1).first().toJsonObject()["frames"].toInt() > 0);
+
+    // the seeing gate: only the sharpest frames written; the pool counted by the limit, what was left out said
+    CHECK(w.status()["frameGate"].toBool() == false);
+    CHECK(w.setNamed("FrameGate", "sharp").startsWith("FrameGate wants KEEP%/SECONDS"));
+    CHECK(w.setNamed("FrameGate", "50/5").isEmpty());
+    CHECK(w.status()["frameGate"].toObject()["keep"].toDouble() == Catch::Approx(0.5));
+    CHECK(w.status()["frameGate"].toObject()["window"].toDouble() == Catch::Approx(5));
+    CHECK(w.setNamed("RecordFrames", "60").isEmpty());
+    CHECK(w.setNamed("FrameGate", "off") == "not while recording");
+    REQUIRE(waitFor([&] { return ended.count() == 3; }, 20000));
+    const QJsonObject gated = ended.at(2).first().toJsonObject();
+    QFile side(QFileInfo(gated["path"].toString()).path() + "/" + QFileInfo(gated["path"].toString()).completeBaseName() + ".txt");
+    REQUIRE(side.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString text = QString::fromUtf8(side.readAll());
+    CHECK(text.contains("\nFrameGate=keep 50 % of each 5 s"));
+    CHECK(text.contains("\nDelivered=60\n"));
+    const auto field = [&](const QString& key) {
+        const auto m = QRegularExpression("\n" + key + "=(\\d+)\n").match(text);
+        return m.hasMatch() ? m.captured(1).toInt() : -1;
+    };
+    CHECK(field("Frames") == gated["frames"].toInt());
+    CHECK(field("Frames") + field("Gated") + field("Dropped\\(disk\\)") == 60);
+    CHECK(field("Frames") >= 20);   // the warm-up's at least
+    CHECK(waitFor([&] { return !p.recording && p.session; }, 5000));
+    CHECK(w.setNamed("FrameGate", "off").isEmpty());
+    CHECK(w.status()["frameGate"].toBool() == false);
 
     // unattended: what would be a box to click away is counted and said in the footer instead
     w.connectCamera("sim:" + dir.file("no-such.ser"));
