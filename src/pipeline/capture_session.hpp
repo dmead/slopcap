@@ -3,6 +3,7 @@
 // counted as a ring drop, so the camera keeps flowing. Camera drops (frames the driver lost) are counted separately.
 #pragma once
 
+#include "analysis/frame_gate.hpp"
 #include "camera/camera.hpp"
 #include "io/ser_direct.hpp"
 #include "pipeline/frame_ring.hpp"
@@ -37,6 +38,9 @@ struct CaptureOptions {
     LatestFrame* solve = nullptr;                       ///< the same for plate solving (app::PlateSolvePane)
     LatestFrame* guide = nullptr;                       ///< the same for the guider (app::Guider)
     std::function<void()> beforeWrite;                  ///< called by the writer thread before each frame (tests: a slow disk)
+    /// The seeing gate (analysis/frame_gate.hpp): only the sharpest frames are written; none = every frame. The
+    /// limits count what the camera delivers, so "record 3000 frames" with the gate is a 3000-frame pool.
+    std::optional<analysis::FrameGateOptions> frameGate;
 };
 
 /// The most a recording's ring may take: a quarter of the RAM that's free, at most an eighth of all of it, between 1
@@ -55,6 +59,7 @@ struct CaptureStats {
     uint64_t written = 0;          ///< frames on disk
     uint64_t cameraDropped = 0;    ///< frames the camera/driver lost
     uint64_t ringDropped = 0;      ///< frames we lost because the ring was full (writer too slow)
+    uint64_t gated = 0;            ///< frames the seeing gate left out (not as sharp as the recent ones)
     std::size_t ringCapacity = 0;
     std::size_t ringHighWater = 0;
     std::size_t ringQueued = 0;    ///< frames waiting for the writer right now
@@ -115,6 +120,7 @@ private:
 
     std::atomic<uint64_t> delivered_{0}, written_{0}, ringDropped_{0}, bytesWritten_{0};
     std::atomic<uint64_t> cameraDropped_{0};
+    std::atomic<uint64_t> gated_{0};
     LatencyHistogram writeLatency_;
     std::atomic<const ser::DirectWriter*> direct_{nullptr};
     mutable std::mutex directMutex_;

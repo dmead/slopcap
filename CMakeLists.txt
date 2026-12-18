@@ -43,6 +43,7 @@ add_library(slopcap_core STATIC
   src/preview/latest_frame.cpp
   src/preview/render_cpu.cpp
   src/analysis/focus.cpp
+  src/analysis/frame_gate.cpp
   src/analysis/disc.cpp
   src/analysis/sweep.cpp
   src/analysis/collimation.cpp
@@ -482,7 +483,7 @@ if(SLOPCAP_BUILD_TESTS)
   find_package(Catch2 3 CONFIG QUIET)
   if(Catch2_FOUND)
     enable_testing()
-    add_executable(slopcap-tests tests/test_ser.cpp tests/test_sim_camera.cpp tests/test_pipeline.cpp tests/test_direct_writer.cpp tests/test_preview.cpp tests/test_focus.cpp tests/test_disc.cpp tests/test_sweep.cpp tests/test_collimation.cpp
+    add_executable(slopcap-tests tests/test_ser.cpp tests/test_sim_camera.cpp tests/test_pipeline.cpp tests/test_frame_gate.cpp tests/test_direct_writer.cpp tests/test_preview.cpp tests/test_focus.cpp tests/test_disc.cpp tests/test_sweep.cpp tests/test_collimation.cpp
       tests/test_identify.cpp tests/test_ephemeris.cpp tests/test_events.cpp tests/test_stars.cpp tests/test_dispersion.cpp tests/test_livestack.cpp tests/test_plan.cpp tests/test_align.cpp tests/test_mosaic.cpp tests/test_framing.cpp tests/test_deepsky.cpp tests/star_fixture.cpp
       tests/test_platesolve.cpp tests/sky_fixture.cpp tests/test_guide.cpp)
     target_link_libraries(slopcap-tests PRIVATE slopcap_core slopcap_warnings Catch2::Catch2WithMain)

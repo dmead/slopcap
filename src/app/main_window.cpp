@@ -2536,6 +2536,7 @@ void MainWindow::startSession(bool record) {
             opt.directIO = true;
             opt.ringBytes = testRingBytes_ ? testRingBytes_ : recordingRingBytes(cam_->frameBytes(), liveFps_, totalRam(), availableRam());
             opt.beforeWrite = testBeforeWrite_;
+            opt.frameGate = frameGate_;
             diskBehindWarned_ = false;
             // a recording asked for by its count or length (record()) ends by that; any other by the Capture tab's limit
             if (recFrames_) opt.frameLimit = recFrames_;
@@ -2662,6 +2663,11 @@ void MainWindow::writeSidecar(const QString& serPath, const CaptureStats& s, con
     o << "FPS=" << QString::number(s.captureFps, 'f', 2) << "\n";
     o << "Dropped(camera)=" << s.cameraDropped << "\n";
     o << "Dropped(disk)=" << s.ringDropped << "\n";
+    if (frameGate_) {   // only the sharpest were written: Frames= is what is on disk, out of Delivered=
+        o << "FrameGate=" << QString::fromStdString(frameGate_->describe()) << " (2x2-binned Laplacian, rolling)\n";
+        o << "Delivered=" << s.delivered << "\n";
+        o << "Gated=" << s.gated << "\n";
+    }
     o << "ROI=" << r.width << "x" << r.height << "\n";
     o << "ROI(Offset)=" << r.x << "x" << r.y << "\n";
     o << "BitDepth=" << cam_->bitDepth() << "\n";
@@ -2843,6 +2849,16 @@ QString MainWindow::setNamed(const QString& name, const QString& value) {
         const qulonglong n = v.toULongLong(&ok);
         if (!ok || n == 0) return "RecordFrames wants a number of frames";
         return record(n);
+    }
+    if (name == "FrameGate") {   // recordings write only their sharpest frames: KEEP%/SECONDS (25/5), KEEP%, or off
+        if (recording_) return "not while recording";
+        try {
+            frameGate_ = analysis::parseFrameGate(v.toStdString());
+        } catch (const std::invalid_argument& e) {
+            return QString::fromStdString(e.what());
+        }
+        qInfo().noquote() << "frame gate:" << (frameGate_ ? QString::fromStdString(frameGate_->describe()) : QString("off"));
+        return {};
     }
     if (name == "Limit") {
         static const QRegularExpression byFrames("^(\\d+)\\s*(f|frames)$", QRegularExpression::CaseInsensitiveOption);
@@ -3046,6 +3062,7 @@ QJsonObject MainWindow::status() const {
                   {"limit", std::max(0, limit())},
                   {"failures", failures_}};
     if (limit() < 0) o["limitFrames"] = -limit();
+    o["frameGate"] = frameGate_ ? QJsonValue(QJsonObject{{"keep", frameGate_->keep}, {"window", frameGate_->windowSeconds}}) : QJsonValue(false);
     if (automation_ && automation_->holding()) o["hold"] = automation_->holdState();
     const QStorageInfo disk = diskOf(outDir_);
     o["freeGB"] = std::round(static_cast<double>(disk.bytesAvailable()) / 1e8) / 10;
@@ -3071,7 +3088,7 @@ QJsonObject MainWindow::status() const {
         o["droppedCamera"] = static_cast<qint64>(s.cameraDropped);
         o["droppedDisk"] = static_cast<qint64>(s.ringDropped);
         if (recording_)
-            o["recording"] = QJsonObject{{"file", QFileInfo(recordingPath_).fileName()}, {"frames", static_cast<qint64>(s.written)}, {"seconds", s.seconds}};
+            o["recording"] = QJsonObject{{"file", QFileInfo(recordingPath_).fileName()}, {"frames", static_cast<qint64>(s.written)}, {"seconds", s.seconds}, {"gated", static_cast<qint64>(s.gated)}};
     }
     QJsonObject wheel{{"ready", wheel_->ready()}};
     if (wheel_->ready()) {

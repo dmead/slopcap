@@ -14,6 +14,7 @@
 #pragma once
 
 #include "analysis/disc.hpp"
+#include "analysis/frame_gate.hpp"
 #include "analysis/plan.hpp"
 #include "app/settings.hpp"
 #include "camera/camera.hpp"
@@ -135,7 +136,8 @@ public:
 
     // Unattended use: what --set, the control port (app/control_port.hpp) and a script's run of the program need.
     /// One thing by name, as if done in the window: a camera control (Gain=60), or one of Record (1 / 0), RecordFrames
-    /// (a recording of that many frames), Limit (seconds; 0: none), Filter (a slot's name or number: turns the wheel),
+    /// (a recording of that many frames), Limit (seconds; 0: none), FrameGate (recordings write only their sharpest
+    /// frames: KEEP%/SECONDS as 25/5, or off; analysis/frame_gate.hpp), Filter (a slot's name or number: turns the wheel),
     /// Roi (WxH, WxH+X+Y or full), Bits, Focus (a position; +N / -N: from here), Target, Slots (the wheel's slot names,
     /// comma-separated), Out (the recording folder) and Site (a saved site's name, or coordinates). Returns why not;
     /// empty: done, or started (a wheel or a focuser takes a while to arrive).
@@ -292,6 +294,7 @@ private:
     bool recording_ = false;
     uint64_t recFrames_ = 0;         ///< the recording being started ends after this many frames (record())
     double recSeconds_ = 0;          ///< ... or after this long
+    std::optional<analysis::FrameGateOptions> frameGate_;   ///< recordings write only their sharpest frames (FrameGate)
     bool unattended_ = false;
     int failures_ = 0;
     bool quitting_ = false;          ///< quitSafely() is waiting for the focuser
