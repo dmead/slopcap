@@ -15,7 +15,9 @@ option(SLOPCAP_SINGLE_EXE "Windows: embed the camera SDK DLLs in slopcap.exe (wi
 # Warnings for everything we compile (not third-party code).
 add_library(slopcap_warnings INTERFACE)
 if(MSVC)
-  target_compile_options(slopcap_warnings INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus $<$<BOOL:${SLOPCAP_WERROR}>:/WX>)
+  target_compile_options(slopcap_warnings INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus
+                         /wd4324   # C4324: structure padded due to alignas -- intentional for cache-line alignment
+                         $<$<BOOL:${SLOPCAP_WERROR}>:/WX>)
 else()
   target_compile_options(slopcap_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor
                          -Woverloaded-virtual -Wimplicit-fallthrough $<$<BOOL:${SLOPCAP_WERROR}>:-Werror>)
@@ -85,8 +87,12 @@ else()
   target_link_libraries(slopcap_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 target_include_directories(slopcap_core PUBLIC src)
-# Lets SLOPCAP_SIMD_SUM (src/util/simd.hpp) vectorize float reductions; enables the pragma only, no OpenMP runtime.
-if(NOT MSVC)
+# Lets SLOPCAP_SIMD_SUM (src/util/simd.hpp) vectorize float reductions.
+# GCC/Clang: -fopenmp-simd enables only the pragma, no OpenMP runtime.
+# MSVC: /fp:fast grants the same float-reordering latitude (scoped to this library only, not globally).
+if(MSVC)
+  target_compile_options(slopcap_core PRIVATE /fp:fast)
+else()
   target_compile_options(slopcap_core PRIVATE -fopenmp-simd)
 endif()
 target_link_libraries(slopcap_core PRIVATE slopcap_warnings slopcap_astronomy)

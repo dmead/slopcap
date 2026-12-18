@@ -85,7 +85,10 @@
       "generator": "Ninja Multi-Config",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
-      "cacheVariables": {"SLOPCAP_WERROR": "ON"}
+      "cacheVariables": {
+        "SLOPCAP_WERROR": "ON",
+        "CMAKE_CXX_FLAGS_RELEASE": "/O2 /DNDEBUG /arch:AVX2"
+      }
     },
     {
       "name": "windows-static",
