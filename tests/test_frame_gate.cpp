@@ -116,6 +116,7 @@ TEST_CASE("FrameGate's bar rolls: after the seeing turns worse it keeps the best
         if (i >= 600 && i < 800) ++justAfter, keptJustAfter += k;   // good frames still fill over a quarter of the window
         if (i >= 960) ++late, keptLate += k;                         // they have left it
     }
+    CHECK(justAfter == 200);
     CHECK(keptJustAfter == 0);
     CHECK(static_cast<double>(keptLate) / late == Catch::Approx(0.25).margin(0.05));
 }
