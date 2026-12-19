@@ -25,9 +25,12 @@ When something goes wrong, the [session log](files-and-logs.md#session-logs) usu
 
 ## The live view is black, but the camera is connected
 
-- SlopCap's preview needs OpenGL 3.3. Over Windows Remote Desktop, and on some very old or virtual graphics, it isn't
-  available; the preview then says so. **Recording still works.** Use remote viewing instead of Remote Desktop to watch
-  from another computer.
+- SlopCap's preview draws with OpenGL 3.3. Over Windows Remote Desktop, and on some very old or virtual graphics, it
+  isn't available, and the preview is drawn in software instead ("software preview" in its corner): slower, so pick
+  **15 fps** on the toolbar there. Started with a working GPU and then reached over Remote Desktop, SlopCap keeps the
+  GPU while it keeps painting; if it can't, quit and start SlopCap again in that session. **Recording works either
+  way.** Remote viewing also shows the camera on another computer. `slopcap --software-preview` (or
+  `SLOPCAP_SOFTWARE_PREVIEW=1`) chooses the software preview on any computer.
 - Very short exposures and low gain can simply be dark: try **Auto** stretch on the toolbar.
 
 ## Frames are being dropped

@@ -19,6 +19,7 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QOpenGLWidget>
@@ -519,7 +520,7 @@ TEST_CASE("window: the preview shows its display rate at most (30 fps unless cho
     REQUIRE(QTest::qWaitForWindowExposed(&w));
     w.connectCamera("sim-loop:" + ser);
     REQUIRE(p.waitForFrames(30));
-    if (p.preview->imageSize().isEmpty()) SKIP("no OpenGL 3.3 here: the preview shows a message instead");
+    if (p.preview->software()) SKIP("no OpenGL 3.3 here: the software preview draws instead (its own test case)");
     CHECK(p.preview->imageSize() == QSize(160, 120));   // frames reach the GPU
     const double hz = w.screen() && w.screen()->refreshRate() > 1 ? w.screen()->refreshRate() : 60;
     PaintCounter strip;
@@ -587,6 +588,68 @@ TEST_CASE("window: the preview shows its display rate at most (30 fps unless cho
     CHECK(c.scored >= c.raw - 2);
     CHECK(c.scored > 0);
     p.histogram->removeEventFilter(&strip);
+    CHECK(unexpectedModals() == "");
+}
+
+// Over Remote Desktop (Windows' own OpenGL 1.1) there can be no GPU view: the software preview draws the frames with
+// QPainter instead. SLOPCAP_SOFTWARE_PREVIEW (slopcap --software-preview) chooses it whatever OpenGL there is.
+TEST_CASE("window: the software preview (no OpenGL 3.3) shows the frames, zooms, pans and re-stretches", "[app]") {
+    clearSettings();
+    Modals::get().clear();
+    TempDir dir;
+    const QString ser = makeSer(dir.file("soft.ser"), 320, 240, 40);
+    qputenv("SLOPCAP_SOFTWARE_PREVIEW", "1");
+    MainWindow w;
+    qunsetenv("SLOPCAP_SOFTWARE_PREVIEW");
+    MainWindowProbe p(w);
+    w.resize(1000, 700);
+    w.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&w));
+    auto* pv = p.preview;
+    CHECK(pv->software());
+    CHECK(pv->softwareReason().startsWith("forced"));
+    CHECK(pv->findChild<QOpenGLWidget*>() == nullptr);   // no GPU view in the window at all
+    w.connectCamera("sim-loop:" + ser);
+    REQUIRE(p.waitForFrames(10));
+    CHECK(waitFor([&] { return pv->imageSize() == QSize(320, 240); }, 3000));   // the frames are drawn
+    CHECK(waitFor([&] { return pv->displayFps() > 5; }, 4000));
+    CHECK(pv->ownContextSwitches() == 0);
+
+    // the picture: the disc bright in the middle, the sky dark; it moves (the recording's disc sways)
+    auto shot = [pv] { return pv->grab().toImage(); };
+    const QPoint disc(pv->width() / 2 + 10, pv->height() / 2 + 7), sky(pv->width() / 2, 12);
+    QImage img = shot();
+    INFO("preview " << pv->width() << " x " << pv->height());
+    CHECK(qGray(img.pixel(disc)) > 100);
+    CHECK(qGray(img.pixel(sky)) < 40);
+    CHECK(waitFor([&] { return shot() != img; }, 3000));
+
+    // zoom, pan, fit: still the picture
+    pv->zoomTo(4.0);
+    CHECK_FALSE(pv->fitted());
+    CHECK(qGray(shot().pixel(pv->width() / 2 + 6, pv->height() / 2 + 4)) > 100);
+    const QPoint at(pv->width() / 2, pv->height() / 2);
+    QTest::mousePress(pv, Qt::LeftButton, {}, at);
+    QTest::mouseMove(pv, at + QPoint(30, 20));
+    QTest::mouseRelease(pv, Qt::LeftButton, {}, at + QPoint(30, 20));
+    pv->fitToWindow();
+    CHECK(pv->fitted());
+    CHECK(qGray(shot().pixel(disc)) > 100);
+
+    // new levels re-stretch it: black above the disc leaves it dark
+    pv->setLevels({0.9, 1.0, 1.0, {1.0, 1.0, 1.0}});
+    CHECK(waitFor([&] { return qGray(shot().pixel(disc)) < 30; }, 3000));
+    w.stopCapture();
+    pv->setLevels({0.0, 1.0, 1.0, {1.0, 1.0, 1.0}});   // stopped: the last frame is re-stretched
+    CHECK(waitFor([&] { return qGray(shot().pixel(disc)) > 100; }, 3000));
+
+    // forceSoftware() does what the environment variable does, for previews made after it
+    preview::PreviewWidget::forceSoftware(true);
+    {
+        preview::PreviewWidget forced;
+        CHECK(forced.software());
+    }
+    preview::PreviewWidget::forceSoftware(false);
     CHECK(unexpectedModals() == "");
 }
 

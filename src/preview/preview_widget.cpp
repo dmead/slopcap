@@ -12,44 +12,63 @@
 #include <QPainter>
 #include <QScreen>
 #include <QSurfaceFormat>
+#include <QTimer>
 #include <QWheelEvent>
+#include <QWindow>
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace slopcap::preview {
 
 namespace {
 
-QString needsGl(const QString& why) {
-    return QString("The preview needs OpenGL 3.3, which isn't available here (%1). Capture and recording still work.").arg(why.left(300));
+bool forced = false;   ///< PreviewWidget::forceSoftware
+
+bool softwareForced() {
+    if (forced) return true;
+    const QByteArray v = qgetenv("SLOPCAP_SOFTWARE_PREVIEW");
+    return !v.isEmpty() && v != "0";
 }
 
-/// Can this machine run the GPU view? Asked once, on a throwaway context, before any QOpenGLWidget exists. Empty when
-/// it can, else what it has instead ("OpenGL 1.1, GDI Generic").
+/// What a fresh OpenGL context here is: empty when the GPU view can run on it (OpenGL 3.3 or newer, not ES), else what
+/// it is instead ("OpenGL 1.1, GDI Generic"). A throwaway context on an offscreen surface: no QOpenGLWidget is needed.
+QString probeGl() {
+    const QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
+    QOffscreenSurface surface;
+    surface.setFormat(fmt);
+    surface.create();
+    QOpenGLContext ctx;
+    ctx.setFormat(fmt);
+    if (!ctx.create() || !ctx.makeCurrent(&surface)) return QString("no OpenGL context");
+    const QSurfaceFormat f = ctx.format();
+    QString r;
+    if (ctx.isOpenGLES() || f.majorVersion() * 10 + f.minorVersion() < 33) {
+        const auto* name = reinterpret_cast<const char*>(ctx.functions()->glGetString(GL_RENDERER));
+        r = QString("%1 %2.%3%4").arg(ctx.isOpenGLES() ? "OpenGL ES" : "OpenGL").arg(f.majorVersion()).arg(f.minorVersion())
+                .arg(name ? QString(", ") + name : QString());
+    }
+    ctx.doneCurrent();
+    return r;
+}
+
+/// Can this machine run the GPU view? Asked once, before any QOpenGLWidget exists.
 QString glMissing() {
-    static const QString why = [] {
-        const QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
-        QOffscreenSurface surface;
-        surface.setFormat(fmt);
-        surface.create();
-        QOpenGLContext ctx;
-        ctx.setFormat(fmt);
-        if (!ctx.create() || !ctx.makeCurrent(&surface)) return QString("no OpenGL context");
-        const QSurfaceFormat f = ctx.format();
-        QString r;
-        if (ctx.isOpenGLES() || f.majorVersion() * 10 + f.minorVersion() < 33) {
-            const auto* name = reinterpret_cast<const char*>(ctx.functions()->glGetString(GL_RENDERER));
-            r = QString("%1 %2.%3%4").arg(ctx.isOpenGLES() ? "OpenGL ES" : "OpenGL").arg(f.majorVersion()).arg(f.minorVersion())
-                    .arg(name ? QString(", ") + name : QString());
-        }
-        ctx.doneCurrent();
-        return r;
-    }();
+    static const QString why = probeGl();
     return why;
 }
 
+bool sameLevels(const Levels& a, const Levels& b) {
+    return a.black == b.black && a.white == b.white && a.gamma == b.gamma && a.wb == b.wb;
+}
+
+constexpr int kGpuStallMs = 3000;    ///< a frame waiting this long for the GPU view's paint: is OpenGL still there?
+constexpr int kGpuProbeMs = 10000;   ///< and asked again at most this often while it waits
+
 }  // namespace
+
+void PreviewWidget::forceSoftware(bool on) { forced = on; }
 
 QSurfaceFormat surfaceFormat() {
     QSurfaceFormat fmt;
@@ -83,7 +102,7 @@ private:
 };
 
 /// Transparent child covering the preview; paints the overlays with the raster engine (QPainter straight onto a
-/// core-profile GL widget doesn't reliably show).
+/// core-profile GL widget doesn't reliably show). With the software preview, the picture under them as well.
 class OverlayLayer : public QWidget {
 public:
     explicit OverlayLayer(PreviewWidget* owner) : QWidget(owner), owner_(owner) {
@@ -95,6 +114,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
+        if (owner_->soft_) owner_->paintSoftware(p);
         owner_->paintOverlays(p);
     }
 
@@ -103,12 +123,10 @@ private:
 };
 
 PreviewWidget::PreviewWidget(QWidget* parent) : QWidget(parent) {
-    if (const QString why = glMissing(); why.isEmpty()) {
-        gl_ = new GlView(this);
-    } else {
-        glError_ = needsGl(why);
-        qWarning().noquote() << "preview:" << glError_;
-    }
+    // Decided before any QOpenGLWidget exists: one in the window on an older OpenGL crashes Qt's compositing
+    if (softwareForced()) useSoftware("forced (--software-preview or SLOPCAP_SOFTWARE_PREVIEW)");
+    else if (const QString why = glMissing(); !why.isEmpty()) useSoftware(QString("OpenGL 3.3 isn't available here (%1)").arg(why));
+    else gl_ = new GlView(this);
     overlayLayer_ = new OverlayLayer(this);   // after the GPU view, so it stacks on top
     setMinimumSize(320, 240);
     setFocusPolicy(Qt::StrongFocus);
@@ -119,7 +137,7 @@ PreviewWidget::PreviewWidget(QWidget* parent) : QWidget(parent) {
 
 PreviewWidget::~PreviewWidget() {
     disconnect(glLost_);   // the GPU view's context goes after this body, when renderer_ already has
-    if (glReady_) {
+    if (glReady_ && gl_) {
         gl_->makeCurrent();
         renderer_.destroy();
         gl_->doneCurrent();
@@ -134,6 +152,50 @@ void PreviewWidget::makeCurrent() {
 void PreviewWidget::refresh() {
     if (gl_) gl_->update();   // paintGL also repaints the overlays
     else overlayLayer_->update();
+}
+
+void PreviewWidget::useSoftware(const QString& why) {
+    if (soft_) return;
+    soft_ = true;
+    softReason_ = why.left(300);
+    qWarning().noquote() << "preview: drawing in software:" << softReason_;
+    disconnect(glLost_);
+    if (glReady_ && gl_) {   // let go of the GPU objects while their context is there
+        makeCurrent();
+        renderer_.destroy();
+        gl_->doneCurrent();
+    }
+    glReady_ = false;
+    gpuStallClock_.invalidate();
+    pending_ = !shownPixels_.empty();   // the frame the GPU view was given: drawn at once
+    if (gl_) {
+        // Not deleted here: this can be inside its own initializeGL
+        QOpenGLWidget* g = gl_;
+        gl_ = nullptr;
+        QTimer::singleShot(0, g, [g] {
+            g->hide();
+            g->deleteLater();
+        });
+    }
+    if (overlayLayer_) overlayLayer_->update();
+}
+
+void PreviewWidget::checkGpuStall() {
+    // No paints is normal while nothing is on screen (minimised, hidden): only a window that is shown should paint
+    const QWindow* win = window()->windowHandle();
+    if (!isVisible() || !win || !win->isExposed()) {
+        gpuStallClock_.invalidate();
+        return;
+    }
+    if (gpuProbeClock_.isValid() && gpuProbeClock_.elapsed() < kGpuProbeMs) return;
+    gpuProbeClock_.start();
+    // The session may have changed under the GPU view (a Remote Desktop connection): what does a new context get now?
+    if (const QString why = probeGl(); !why.isEmpty()) {
+        useSoftware(QString("the GPU view stopped painting and OpenGL 3.3 isn't available any more (%1)").arg(why));
+    } else if (static bool said = false; !said) {   // (once: a GPU view that waits for a reason of its own asks every 10 s)
+        said = true;
+        qInfo().noquote() << "preview: the GPU view hasn't painted for" << gpuStallClock_.elapsed() / 1000 << "s; OpenGL 3.3 is still here";
+    }
 }
 
 void PreviewWidget::setSource(LatestFrame* source, Bayer bayer) {
@@ -167,6 +229,9 @@ void PreviewWidget::setLevels(const Levels& lv) {
         makeCurrent();
         renderer_.reprocess(levels_);
         gl_->doneCurrent();
+        refresh();
+    } else if (soft_ && !timer_.isActive()) {
+        shownLevels_ = levels_;
         refresh();
     }
 }
@@ -220,6 +285,14 @@ void PreviewWidget::zoomTo(double k) {
 void PreviewWidget::setDebayer(bool on) { debayer_ = on; }
 
 void PreviewWidget::initializeGL() {
+    if (soft_) return;
+    // A context made again (the view moved to another window, the session changed) can be a lesser one
+    const QOpenGLContext* ctx = gl_->context();
+    if (const QSurfaceFormat f = ctx->format(); ctx->isOpenGLES() || f.majorVersion() * 10 + f.minorVersion() < 33) {
+        useSoftware(QString("the GPU view's OpenGL context is %1 %2.%3, not 3.3")
+                        .arg(ctx->isOpenGLES() ? "OpenGL ES" : "OpenGL").arg(f.majorVersion()).arg(f.minorVersion()));
+        return;
+    }
     try {
         renderer_.initialize();
         glReady_ = true;
@@ -235,18 +308,17 @@ void PreviewWidget::initializeGL() {
             pending_ = false;
         });
     } catch (const std::exception& e) {
-        // The probe said 3.3, but the renderer can't start (shaders, framebuffers): capture still works
-        glError_ = needsGl(QString::fromLocal8Bit(e.what()));
-        qWarning().noquote() << "preview:" << glError_;
+        // The probe said 3.3, but the renderer can't start (shaders, framebuffers)
+        useSoftware(QString("the GPU renderer can't start (%1)").arg(QString::fromLocal8Bit(e.what())));
     }
 }
 
 void PreviewWidget::poll() {
-    // Without a GL context frames still flow (histogram, focus, collimation); only the picture is missing. A GPU view
-    // that is on screen but not started yet gets a moment; a hidden one (the window opened on the Focus tab) may not
-    // start for a long time, and focus sweeps can't wait for it.
+    // A GPU view that is on screen but not started yet gets a moment; a hidden one (the window opened on the Focus tab)
+    // may not start for a long time, and focus sweeps can't wait for it.
+    if (glReady_ && gpuStallClock_.isValid() && gpuStallClock_.elapsed() >= kGpuStallMs) checkGpuStall();
     const LatestFrame::Frame* f = nullptr;
-    if (source_ && (glReady_ || !glError_.isEmpty() || !isVisible())) f = source_->take();   // valid until the next take()
+    if (source_ && (glReady_ || soft_ || !isVisible())) f = source_->take();   // valid until the next take()
     bool shown = false;
     if (f) {
         // Every frame goes to the analyses (focus, collimation, ...); the display work only to one per shown frame (the
@@ -288,14 +360,19 @@ void PreviewWidget::present(const LatestFrame::Frame& f) {
         }
         if (auto_) levels_.white = std::clamp(peakWhite_, levels_.white, 1.0);
     }
-    if (glReady_) {
+    if (glReady_ || soft_) {
         // Uploaded in paintGL, where Qt makes the context current anyway: making it current here as well, per frame, is
-        // costly on Intel's Windows driver.
+        // costly on Intel's Windows driver. The software preview draws it when the overlay layer paints.
         shownPixels_.assign(pixels.begin(), pixels.end());
         shownInfo_ = fi;
         shownLevels_ = levels_;
         pending_ = true;
-        gl_->update();
+        if (soft_) {
+            overlayLayer_->update();
+        } else {
+            gl_->update();
+            if (!gpuStallClock_.isValid()) gpuStallClock_.start();   // until paintGL takes it
+        }
     } else {
         refresh();
     }
@@ -320,6 +397,7 @@ void PreviewWidget::paintGL() {
         overlayLayer_->update();
         return;
     }
+    gpuStallClock_.invalidate();
     if (pending_) {
         const auto& fi = shownInfo_;
         const QSize before = imageSize();
@@ -354,14 +432,65 @@ void PreviewWidget::resizeEvent(QResizeEvent* e) {
     overlayLayer_->setGeometry(rect());
 }
 
-void PreviewWidget::paintOverlays(QPainter& p) const {
-    if (!glError_.isEmpty()) {
-        p.fillRect(rect(), QColor(13, 15, 18));
-        p.setPen(QColor(255, 138, 141));
-        p.drawText(rect().adjusted(40, 40, -40, -40), Qt::AlignCenter | Qt::TextWordWrap, glError_);
-        return;
+void PreviewWidget::paintSoftware(QPainter& p) {
+    if (pending_) {   // a new frame
+        pending_ = false;
+        ++softFrame_;
+        const QSize before = softSize_;
+        softSize_ = QSize(shownInfo_.roi.width, shownInfo_.roi.height);
+        if (softSize_ != before) centre_ = {-1, -1};   // new ROI: recentre
+        ++fpsFrames_;
+        if (fpsClock_.elapsed() >= 1000) {
+            fps_ = fpsFrames_ * 1000.0 / static_cast<double>(fpsClock_.restart());
+            fpsFrames_ = 0;
+        }
     }
-    if (!renderer_.hasImage() || (overlays_.empty() && !crosshair_)) return;
+    p.fillRect(rect(), QColor(10, 10, 13));   // the GPU view's background
+    if (softSize_.isEmpty() || shownPixels_.empty()) return;
+    // The image pixels on screen (whole ones), drawn at the screen's resolution when shrinking and at the image's when
+    // enlarging, where the painter repeats them (as the GPU view does, to show the real pixels)
+    const QTransform t = imageToWidget();
+    const QRectF vis = t.mapRect(QRectF(0, 0, softSize_.width(), softSize_.height())).intersected(QRectF(rect()));
+    if (vis.isEmpty()) return;
+    const QRectF sf = t.inverted().mapRect(vis);
+    const QRect src = QRect(QPoint(static_cast<int>(std::floor(sf.left())), static_cast<int>(std::floor(sf.top()))),
+                            QPoint(static_cast<int>(std::ceil(sf.right())) - 1, static_cast<int>(std::ceil(sf.bottom())) - 1))
+                          .intersected(QRect(QPoint(0, 0), softSize_));
+    if (src.isEmpty()) return;
+    const QRectF target = t.mapRect(QRectF(src));
+    const qreal dpr = devicePixelRatioF();
+    const QSize out(std::clamp(static_cast<int>(std::ceil(target.width() * dpr)), 1, src.width()),
+                    std::clamp(static_cast<int>(std::ceil(target.height() * dpr)), 1, src.height()));
+    Levels lv = shownLevels_;
+    if (!debayer_) lv.wb = {1, 1, 1};
+    if (softImageFrame_ != softFrame_ || softSource_ != src || softOut_ != out || softDebayer_ != debayer_ || !sameLevels(softLevels_, lv)) {
+        if (softImage_.size() != out) softImage_ = QImage(out, QImage::Format_RGB32);
+        const auto& fi = shownInfo_;
+        softRenderer_.render(std::span<const std::byte>(shownPixels_), fi.roi.width, fi.roi.height, fi.bitDepth, debayer_ ? bayer_ : Bayer::None,
+                             lv, src.x(), src.y(), src.width(), src.height(), reinterpret_cast<uint32_t*>(softImage_.bits()), out.width(),
+                             out.height(), softImage_.bytesPerLine() / 4);
+        softImageFrame_ = softFrame_;
+        softSource_ = src;
+        softOut_ = out;
+        softDebayer_ = debayer_;
+        softLevels_ = lv;
+    }
+    p.save();
+    p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    p.drawImage(target, softImage_);
+    p.restore();
+    // say so, small, in a corner: it explains a lower frame rate
+    p.save();
+    QFont note = font();
+    note.setPointSizeF(std::max(6.0, note.pointSizeF() * 0.8));
+    p.setFont(note);
+    p.setPen(QColor(150, 150, 160, 150));
+    p.drawText(rect().adjusted(8, 0, -8, -6), Qt::AlignLeft | Qt::AlignBottom, "software preview");
+    p.restore();
+}
+
+void PreviewWidget::paintOverlays(QPainter& p) const {
+    if (!hasImage() || (overlays_.empty() && !crosshair_)) return;
     const QTransform t = imageToWidget();
     const QSize s = imageSize();
     p.setRenderHint(QPainter::Antialiasing);
@@ -381,7 +510,7 @@ void PreviewWidget::paintOverlays(QPainter& p) const {
 }
 
 void PreviewWidget::wheelEvent(QWheelEvent* e) {
-    if (!renderer_.hasImage()) return;
+    if (!hasImage()) return;
     const QPointF at = e->position();
     const QPointF img = imageToWidget().inverted().map(at);   // keep this image point under the cursor
     const double factor = std::pow(1.0015, e->angleDelta().y());
@@ -422,7 +551,7 @@ void PreviewWidget::keyPressEvent(QKeyEvent* e) {
 }
 
 void PreviewWidget::contextMenuEvent(QContextMenuEvent* e) {
-    if (!renderer_.hasImage()) return;
+    if (!hasImage()) return;
     const QPointF img = imageToWidget().inverted().map(QPointF(e->pos()));
     QMenu m(this);
     m.addAction("Centre ROI here", this, [this, img] { emit centreRequested(img); });

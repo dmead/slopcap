@@ -254,4 +254,85 @@ std::vector<std::byte> sampleMosaic(std::span<const std::byte> pixels, int width
     return out;
 }
 
+void ViewRenderer::buildLut(int bitDepth, const Levels& lv) {
+    const int bits = bitDepth > 8 ? 16 : 8;
+    if (bits == lutBits_ && lv.black == lutLevels_.black && lv.white == lutLevels_.white && lv.gamma == lutLevels_.gamma &&
+        lv.wb == lutLevels_.wb)
+        return;
+    const std::size_t n = std::size_t{1} << bits;
+    const double full = static_cast<double>(n - 1);
+    for (int c = 0; c < 3; ++c) {
+        auto& t = lut_[static_cast<std::size_t>(c)];
+        t.resize(n);
+        for (std::size_t v = 0; v < n; ++v) t[v] = stretch(static_cast<double>(v) / full, lv, c);
+    }
+    lutBits_ = bits;
+    lutLevels_ = lv;
+}
+
+void ViewRenderer::render(std::span<const std::byte> pixels, int width, int height, int bitDepth, Bayer bayer, const Levels& lv, double x,
+                          double y, double w, double h, uint32_t* out, int outWidth, int outHeight, std::ptrdiff_t outStride) {
+    if (outWidth <= 0 || outHeight <= 0) return;
+    const std::size_t bpp = bitDepth > 8 ? 2 : 1;
+    if (width <= 0 || height <= 0 || w <= 0 || h <= 0 || pixels.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * bpp) {
+        for (int oy = 0; oy < outHeight; ++oy) std::fill_n(out + oy * outStride, outWidth, 0xff000000u);
+        return;
+    }
+    buildLut(bitDepth, lv);
+    const uint8_t* lr = lut_[0].data();
+    const uint8_t* lg = lut_[1].data();
+    const uint8_t* lb = lut_[2].data();
+    const std::byte* p = pixels.data();
+    auto at = [p, bpp, width](int px, int py) -> unsigned {
+        const std::size_t i = static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px);
+        if (bpp == 2) return std::to_integer<unsigned>(p[2 * i]) | (std::to_integer<unsigned>(p[2 * i + 1]) << 8);
+        return std::to_integer<unsigned>(p[i]);
+    };
+    auto pack = [](unsigned r, unsigned g, unsigned b) { return 0xff000000u | (r << 16) | (g << 8) | b; };
+
+    const double kx = w / outWidth, ky = h / outHeight;
+    const bool colour = bayer != Bayer::None && width >= 2 && height >= 2;
+    // 2x2 blocks: a Bayer cell from an even corner, or a grey block to average when shrinking by 2 or more
+    const bool block = colour || (kx >= 2 && ky >= 2 && width >= 2 && height >= 2);
+    cols_.resize(static_cast<std::size_t>(outWidth));
+    // where an output pixel's centre falls: a colour cell is the one it is in, a grey block the one centred on it
+    auto first = [colour, block](double centre, int n) {
+        if (colour) return std::min(std::clamp(static_cast<int>(std::floor(centre)), 0, n - 1) & ~1, n - 2);
+        if (block) return std::clamp(static_cast<int>(std::floor(centre - 0.5)), 0, n - 2);
+        return std::clamp(static_cast<int>(std::floor(centre)), 0, n - 1);
+    };
+    for (int ox = 0; ox < outWidth; ++ox) cols_[static_cast<std::size_t>(ox)] = first(x + (ox + 0.5) * kx, width);
+    // which of a cell's four sites (top-left, top-right, bottom-left, bottom-right) is R and which is B
+    int rSite = 0, bSite = 3;
+    if (colour)
+        for (int s = 0; s < 4; ++s) {
+            const int c = siteColor(bayer, s & 1, s >> 1);
+            if (c == 0) rSite = s;
+            if (c == 2) bSite = s;
+        }
+    for (int oy = 0; oy < outHeight; ++oy) {
+        const int cy = first(y + (oy + 0.5) * ky, height);
+        uint32_t* o = out + oy * outStride;
+        if (colour) {
+            for (int ox = 0; ox < outWidth; ++ox) {
+                const int cx = cols_[static_cast<std::size_t>(ox)];
+                const unsigned s[4] = {at(cx, cy), at(cx + 1, cy), at(cx, cy + 1), at(cx + 1, cy + 1)};
+                const unsigned g = (s[0] + s[1] + s[2] + s[3] - s[rSite] - s[bSite] + 1) / 2;
+                o[ox] = pack(lr[s[rSite]], lg[g], lb[s[bSite]]);
+            }
+        } else if (block) {
+            for (int ox = 0; ox < outWidth; ++ox) {
+                const int cx = cols_[static_cast<std::size_t>(ox)];
+                const unsigned v = (at(cx, cy) + at(cx + 1, cy) + at(cx, cy + 1) + at(cx + 1, cy + 1) + 2) / 4;
+                o[ox] = pack(lr[v], lg[v], lb[v]);
+            }
+        } else {
+            for (int ox = 0; ox < outWidth; ++ox) {
+                const unsigned v = at(cols_[static_cast<std::size_t>(ox)], cy);
+                o[ox] = pack(lr[v], lg[v], lb[v]);
+            }
+        }
+    }
+}
+
 }  // namespace slopcap::preview

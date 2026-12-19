@@ -251,8 +251,9 @@ SDK). Which DLLs go inside is `SLOPCAP_EMBED_SDK_DLLS`: the five camera SDKs and
 `EAF_focuser.dll`, whose license texts are in `tools/package/licenses/camera-sdks` (ZWO's one text covers its camera,
 wheel and focuser libraries: it is the one INDI ships beside all three). A DLL goes on that list only with its
 maker's license text in the package. The SDKs are delay-loaded, so without them SlopCap still starts and the Cameras page's list says which is missing.
-Settings live in the registry (`HKCU\Software\SlopCap\SlopCap`). The preview needs OpenGL 3.3; without it (Windows' own
-OpenGL 1.1, some Remote Desktop sessions) capture still works and the preview says why it's blank. The focuser and
+Settings live in the registry (`HKCU\Software\SlopCap\SlopCap`). The preview draws with OpenGL 3.3; without it (Windows' own
+OpenGL 1.1, Remote Desktop sessions) the software preview draws it with QPainter (`ViewRenderer` in
+`src/preview/render_cpu.*`), and `--software-preview` or `SLOPCAP_SOFTWARE_PREVIEW=1` chooses that on a machine with a GPU. The focuser and
 the mount have SlopCap's own drivers as well as INDI (no ASCOM).
 
 **macOS.** `tools/macos-sdks.sh` takes the ZWO (1.41), QHY (26.7.21), Player One (3.10.1), ToupTek and MallinCam

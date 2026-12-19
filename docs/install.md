@@ -1,7 +1,7 @@
 # Installing SlopCap
 
-SlopCap needs a graphics card that can do OpenGL 3.3 for its live preview (any computer from the last ten years). It
-doesn't need one to record: without it the preview stays blank and says why, and capture still works.
+SlopCap's live preview uses a graphics card that can do OpenGL 3.3 (any computer from the last ten years). Without one
+(over Windows Remote Desktop, say) it draws the preview in software instead, more slowly; capture works either way.
 
 ## Windows
 

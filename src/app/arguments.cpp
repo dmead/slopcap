@@ -35,6 +35,8 @@ void addOptions(QCommandLineParser& args) {
                     "full, Bits=8, Focus=POSITION (or +N / -N), Target=NAME, Slots=A,B,C (the wheel's slot names), Out=DIR, Site=NAME (a saved site) or Site=LAT,LON. Repeatable.",
                     "SPEC"});
     args.addOption({"fullscreen", "Start in full view: the preview over the whole screen."});
+    args.addOption({"software-preview", "Draw the live view in software, without OpenGL, as SlopCap does by itself where there is no OpenGL 3.3 "
+                    "(Remote Desktop). Slower; for trying it. SLOPCAP_SOFTWARE_PREVIEW=1 does the same."});
     args.addOption({"screenshot", "Save a picture of the window to FILE just before quitting (with --quit-after).", "FILE"});
     args.addOption({"snapshot", "At SECONDS, save a picture of the window to FILE and print the status line (keeps running). Repeatable.",
                     "SECONDS:FILE"});
@@ -64,7 +66,7 @@ TimedSet parseSet(const QString& spec) {
 QStringList applyOptions(MainWindow& w, const QCommandLineParser& args, bool atStart) {
     QStringList notDone;
     if (!atStart)
-        for (const char* o : {"window", "quit-after", "screenshot", "require"})
+        for (const char* o : {"window", "quit-after", "screenshot", "require", "software-preview"})
             if (args.isSet(o)) notDone << QString("--") + o;
     if (args.isSet("out")) w.setOutputDir(args.value("out"));
     if (args.isSet("camera")) w.connectCamera(args.value("camera"));

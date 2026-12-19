@@ -67,4 +67,25 @@ std::vector<uint8_t> renderRgb(std::span<const std::byte> pixels, int width, int
 std::vector<std::byte> sampleMosaic(std::span<const std::byte> pixels, int width, int height, int bitDepth, int x, int y, int w, int h,
                                     int cellStep, int& outWidth, int& outHeight);
 
+/// The software preview's picture (no OpenGL 3.3: Remote Desktop, Windows' own OpenGL 1.1): the part of a raw frame that
+/// is on screen, drawn straight at the size it is shown, so the cost follows the window rather than the frame. Each
+/// output pixel takes the frame where its centre falls: a Bayer frame (`bayer` not None) by the 2x2 cell there, R, the
+/// mean of the two Gs and B (half the colour resolution of renderRgb's bilinear demosaic, at a fraction of its cost);
+/// grey (mono, or the mosaic undebayered) by the pixel, or the mean of a 2x2 block when shrinking by 2 or more. The
+/// stretch is renderRgb's, through a lookup table kept while the levels stay the same.
+class ViewRenderer {
+public:
+    /// Draw the region (x, y, w, h) of the frame, in image pixels, into `out`: outWidth x outHeight pixels as 0xffRRGGBB
+    /// words (QImage::Format_RGB32), rows `outStride` words apart. The region should lie inside the frame.
+    void render(std::span<const std::byte> pixels, int width, int height, int bitDepth, Bayer bayer, const Levels& lv, double x, double y,
+                double w, double h, uint32_t* out, int outWidth, int outHeight, std::ptrdiff_t outStride);
+
+private:
+    void buildLut(int bitDepth, const Levels& lv);
+    std::array<std::vector<uint8_t>, 3> lut_;   ///< per channel: sample value (8- or 16-bit) to display value
+    Levels lutLevels_;
+    int lutBits_ = 0;
+    std::vector<int> cols_;   ///< per output column, the frame column its centre falls in
+};
+
 }  // namespace slopcap::preview

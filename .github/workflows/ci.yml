@@ -211,7 +211,7 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: |
-          # The runner has no GPU, so no OpenGL 3.3: the preview must say so and capture must carry on.
+          # The runner has no GPU, so no OpenGL 3.3: the preview must draw in software and capture must carry on.
           $env:QT_LOGGING_RULES = "qt.qpa.gl=true"   # Qt's GL context choice into the session log
           $out = Join-Path $env:RUNNER_TEMP "rec"
           New-Item -ItemType Directory -Force $out | Out-Null
@@ -232,8 +232,8 @@ jobs:
           $cores = [double]::Parse($stop.Matches[0].Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
           "recording used $cores cores"
           if ($cores -ge 0.7) { throw "the recording used $cores cores (limit 0.7): something spins" }
-          if (-not (Select-String -Path $log.FullName -Pattern "preview: The preview needs OpenGL 3.3" -Quiet)) {
-            Write-Warning "no 'preview needs OpenGL 3.3' line: this runner has a GL 3.3 context after all?"
+          if (-not (Select-String -Path $log.FullName -Pattern "preview: drawing in software: OpenGL 3.3 isn't available" -Quiet)) {
+            Write-Warning "no 'preview: drawing in software' line: this runner has a GL 3.3 context after all?"
           }
       - name: If it crashed, where (Windows Error Reporting)
         if: failure()

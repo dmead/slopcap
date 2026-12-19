@@ -196,6 +196,7 @@ int main(int argc, char** argv) {
     }
     slopcap::app::theme::apply(static_cast<QApplication&>(app));   // (everything that only prints has returned by now)
     slopcap::app::StarCatalogueFiles::stars().loadInBackground();   // the stars, if they were downloaded (Options → Catalogues)
+    if (args.isSet("software-preview")) slopcap::preview::PreviewWidget::forceSoftware(true);   // (before the window makes its preview)
 
     slopcap::app::MainWindow w;
     // run by a script: nothing waits for a click, and what could not be done is in the exit code

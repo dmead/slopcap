@@ -1,6 +1,6 @@
 // The live view: polls a LatestFrame faster than the display, hands every frame it takes to the analyses (rawFrame),
 // and prepares one per shown frame (histogram, auto-stretch levels; 30 a second by default) for the GPU (GlRenderer)
-// to upload when it paints. Zoom with the wheel (around the cursor), pan by dragging, double-click
+// to upload when it paints, or, without OpenGL 3.3, for the software preview (ViewRenderer) to draw. Zoom with the wheel (around the cursor), pan by dragging, double-click
 // or F to fit, 1 for 1:1. Overlays (crosshair, focus window, collimation circles, ...) are painted on top in image
 // coordinates. Owns no camera; whoever runs the CaptureSession hands it the tap.
 #pragma once
@@ -10,6 +10,7 @@
 #include "preview/render_cpu.hpp"
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QPointF>
 #include <QSurfaceFormat>
 #include <QTimer>
@@ -32,8 +33,11 @@ namespace slopcap::preview {
 QSurfaceFormat surfaceFormat();
 
 /// A plain widget holding the GPU view (a QOpenGLWidget child) only when the machine has OpenGL 3.3: on an older
-/// context (Windows' own OpenGL 1.1 without a GPU driver, some Remote Desktop sessions) Qt can't even composite a
-/// QOpenGLWidget into the window and crashes, so then there is none, and the view says why instead.
+/// context (Windows' own OpenGL 1.1 without a GPU driver, a Remote Desktop session) Qt can't even composite a
+/// QOpenGLWidget into the window and crashes, so then there is none, and the software preview draws the frames with
+/// QPainter instead (slower; the same stretch, white balance, zoom, pan and overlays). Also when the GPU view's
+/// renderer can't start, or a re-created context (or a fresh one, after the GPU view's paints stopped) is older than
+/// 3.3. SLOPCAP_SOFTWARE_PREVIEW=1 or forceSoftware() (slopcap --software-preview) chooses it on any machine.
 class PreviewWidget : public QWidget {
     Q_OBJECT
     friend class OverlayLayer;
@@ -45,6 +49,14 @@ public:
 
     explicit PreviewWidget(QWidget* parent = nullptr);
     ~PreviewWidget() override;
+
+    /// Every PreviewWidget made after this uses the software preview, whatever OpenGL there is (to try it on a machine
+    /// with a GPU). The SLOPCAP_SOFTWARE_PREVIEW environment variable (any value but 0) does the same.
+    static void forceSoftware(bool on);
+    /// Drawing with the software preview rather than the GPU.
+    bool software() const { return soft_; }
+    /// Why the software preview is in use ("OpenGL 1.1, GDI Generic", "forced", ...); empty while the GPU draws.
+    QString softwareReason() const { return softReason_; }
 
     void setSource(LatestFrame* source, Bayer bayer);   ///< nullptr = stop polling (last image stays)
     void setAutoStretch(bool on);
@@ -71,7 +83,7 @@ public:
     void setDebayer(bool on);                 ///< off: show the raw mosaic as grey (checks focus/hot pixels per site)
     bool debayer() const { return debayer_; }
     bool fitted() const { return zoom_ == 1.0; }
-    QSize imageSize() const { return {renderer_.imageWidth(), renderer_.imageHeight()}; }
+    QSize imageSize() const { return soft_ ? softSize_ : QSize(renderer_.imageWidth(), renderer_.imageHeight()); }
     /// Times the preview made its GL context current itself rather than in paintGL (re-stretching a paused image,
     /// say). None per frame: on Intel's Windows driver every switch is costly. For the tests.
     int ownContextSwitches() const { return ownContextSwitches_; }
@@ -99,7 +111,12 @@ protected:
 private:
     void initializeGL();   ///< from GlView
     void paintGL();        ///< from GlView
-    void refresh();        ///< repaint: the GPU view if there is one, else the overlays (the message)
+    void refresh();        ///< repaint: the GPU view if there is one, else the overlay layer (which draws the picture too)
+    /// Give up the GPU view (or never have one) and draw with the software preview from now on; `why` goes to the log.
+    void useSoftware(const QString& why);
+    void checkGpuStall();  ///< the GPU view's paints stopped while it should paint: is there still OpenGL 3.3?
+    bool hasImage() const { return soft_ ? !softSize_.isEmpty() : renderer_.hasImage(); }
+    void paintSoftware(QPainter& p);   ///< the software preview's picture, under the overlays
     void poll();
     void present(const LatestFrame::Frame& f);   ///< the display work for a frame the screen will show
     void updateOverlays();                       ///< repaint the overlay layer, at most once per shown frame
@@ -110,7 +127,7 @@ private:
     double scale() const { return fitScale() * zoom_; }
     QTransform imageToWidget() const;
     void paintOverlays(QPainter& p) const;
-    QWidget* overlayLayer_ = nullptr;   ///< transparent child on top: overlays are raster-painted there
+    QWidget* overlayLayer_ = nullptr;   ///< transparent child on top: overlays are raster-painted there (and the software picture)
     QOpenGLWidget* gl_ = nullptr;       ///< the GPU view (GlView), or none without OpenGL 3.3
 
     GlRenderer renderer_;
@@ -122,7 +139,20 @@ private:
     bool debayer_ = true;
     bool glReady_ = false;
     QMetaObject::Connection glLost_;   ///< to the context's aboutToBeDestroyed
-    QString glError_;   ///< why the GPU preview couldn't start (shown in the view instead of crashing)
+    bool soft_ = false;                ///< the software preview draws (there is no GPU view)
+    QString softReason_;               ///< why
+    // The software preview: the shown frame's size, and its picture as last drawn. Redrawn only when the frame, the
+    // levels, the zoom, the pan or the size changed: an overlay change repaints the layer, not the picture.
+    QSize softSize_;
+    ViewRenderer softRenderer_;
+    QImage softImage_;
+    quint64 softFrame_ = 0, softImageFrame_ = 0;   ///< frames taken for drawing / the one softImage_ shows
+    QRect softSource_;                              ///< the image pixels softImage_ shows
+    QSize softOut_;                                 ///< and its size
+    Levels softLevels_;
+    bool softDebayer_ = true;
+    QElapsedTimer gpuStallClock_;      ///< since the GPU view's paints stopped while a frame waited for one
+    QElapsedTimer gpuProbeClock_;      ///< since the last fresh OpenGL probe for a stalled GPU view
     // The frame on its way to the screen, for paintGL to upload: a copy, so the camera keeps flowing meanwhile.
     std::vector<std::byte> shownPixels_;
     FrameInfo shownInfo_;

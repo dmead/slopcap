@@ -260,3 +260,86 @@ TEST_CASE("sampleMosaic cuts and thins a frame in whole Bayer cells") {
     CHECK(sampleMosaic(raw, w, h, 8, 0, 0, 4, 4, 1, ow, oh).size() == 16);   // 8-bit: one byte a sample
     CHECK(sampleMosaic(std::span(raw).first(10), w, h, 16, 0, 0, 4, 4, 1, ow, oh).empty());   // short buffer
 }
+
+namespace {
+
+uint32_t rgb32(int r, int g, int b) { return 0xff000000u | (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b); }
+
+}  // namespace
+
+TEST_CASE("ViewRenderer (the software preview) draws grey frames as renderRgb does, at 1:1 and shrunk") {
+    // 8-bit mono 6 x 4, a ramp; 1:1 is renderRgb pixel for pixel, levels and white balance included
+    const int w = 6, h = 4;
+    std::vector<std::byte> raw(w * h);
+    for (int i = 0; i < w * h; ++i) raw[static_cast<std::size_t>(i)] = static_cast<std::byte>(i * 10);
+    const Levels lv{0.1, 0.8, 1.5, {1.0, 0.9, 1.1}};
+    const auto ref = renderRgb(raw, w, h, 8, Bayer::None, lv);
+    ViewRenderer v;
+    std::vector<uint32_t> out(w * h);
+    v.render(raw, w, h, 8, Bayer::None, lv, 0, 0, w, h, out.data(), w, h, w);
+    for (int i = 0; i < w * h; ++i) {
+        INFO("pixel " << i);
+        const auto s = static_cast<std::size_t>(i);
+        CHECK(out[s] == rgb32(ref[s * 3], ref[s * 3 + 1], ref[s * 3 + 2]));
+    }
+    // a part of it, into a wider buffer (the stride): (2, 1) 3 x 2
+    std::vector<uint32_t> part(10 * 2, 0);
+    v.render(raw, w, h, 8, Bayer::None, {}, 2, 1, 3, 2, part.data(), 3, 2, 10);
+    CHECK(part[0] == rgb32(80, 80, 80));     // (2, 1) = 8
+    CHECK(part[2] == rgb32(100, 100, 100));  // (4, 1)
+    CHECK(part[10] == rgb32(140, 140, 140)); // (2, 2) = 14
+    CHECK(part[3] == 0);                     // past the row: untouched
+    // shrunk by 2: each output pixel is the mean of its 2x2 block
+    std::vector<uint32_t> half(3 * 2);
+    v.render(raw, w, h, 8, Bayer::None, {}, 0, 0, w, h, half.data(), 3, 2, 3);
+    CHECK(half[0] == rgb32(35, 35, 35));     // (0 + 10 + 60 + 70) / 4
+    CHECK(half[5] == rgb32(195, 195, 195));  // (160 + 170 + 220 + 230) / 4
+    // enlarged: the pixel under each output pixel's centre
+    std::vector<uint32_t> big(4 * 4);
+    v.render(raw, w, h, 8, Bayer::None, {}, 0, 0, 2, 2, big.data(), 4, 4, 4);
+    CHECK(big[0] == rgb32(0, 0, 0));
+    CHECK(big[3] == rgb32(10, 10, 10));
+    CHECK(big[15] == rgb32(70, 70, 70));
+}
+
+TEST_CASE("ViewRenderer draws a Bayer frame by its 2x2 cells, and 16-bit with the stretch") {
+    // RGGB 8 x 4, R=200, G=100, B=50 everywhere: every output pixel (200, 100, 50), at any size; BGGR swaps R and B
+    const int w = 8, h = 4;
+    std::vector<std::byte> raw(w * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const bool ry = (y & 1) == 0, rx = (x & 1) == 0;
+            raw[static_cast<std::size_t>(y * w + x)] = static_cast<std::byte>(ry && rx ? 200 : (!ry && !rx ? 50 : 100));
+        }
+    ViewRenderer v;
+    for (const auto& [ow, oh] : {std::pair{8, 4}, std::pair{3, 2}, std::pair{16, 8}}) {
+        INFO(ow << " x " << oh);
+        std::vector<uint32_t> out(static_cast<std::size_t>(ow * oh));
+        v.render(raw, w, h, 8, Bayer::RGGB, {}, 0, 0, w, h, out.data(), ow, oh, ow);
+        for (auto px : out) CHECK(px == rgb32(200, 100, 50));
+        v.render(raw, w, h, 8, Bayer::BGGR, {}, 0, 0, w, h, out.data(), ow, oh, ow);
+        for (auto px : out) CHECK(px == rgb32(50, 100, 200));
+    }
+    // the two greens are averaged; a region from an odd corner takes the cell it falls in
+    raw[1] = std::byte{120};   // G at (1, 0)
+    raw[8] = std::byte{80};    // G at (0, 1)
+    std::vector<uint32_t> one(1);
+    v.render(raw, w, h, 8, Bayer::RGGB, {}, 1, 1, 1, 1, one.data(), 1, 1, 1);
+    CHECK(one[0] == rgb32(200, 100, 50));
+    raw[1] = std::byte{130};
+    v.render(raw, w, h, 8, Bayer::RGGB, {}, 1, 1, 1, 1, one.data(), 1, 1, 1);
+    CHECK(one[0] == rgb32(200, 105, 50));
+
+    // 16-bit mono: 0x4000 (0.25) with black 0.25 -> 0; 0x8000 (~0.5) with white 0.5 -> 255; the table follows new levels
+    std::vector<std::byte> r16 = {std::byte{0x00}, std::byte{0x40}, std::byte{0x00}, std::byte{0x80}};
+    std::vector<uint32_t> two(2);
+    v.render(r16, 2, 1, 16, Bayer::None, {0.25, 0.5, 1.0}, 0, 0, 2, 1, two.data(), 2, 1, 2);
+    CHECK(two[0] == rgb32(0, 0, 0));
+    CHECK(two[1] == rgb32(255, 255, 255));
+    v.render(r16, 2, 1, 16, Bayer::None, {}, 0, 0, 2, 1, two.data(), 2, 1, 2);
+    CHECK(two[0] == rgb32(64, 64, 64));
+    CHECK(two[1] == rgb32(128, 128, 128));
+    // too few bytes for the frame: black, not a read past the end
+    v.render(std::span(r16).first(3), 2, 1, 16, Bayer::None, {}, 0, 0, 2, 1, two.data(), 2, 1, 2);
+    CHECK(two[0] == rgb32(0, 0, 0));
+}

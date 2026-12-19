@@ -976,6 +976,7 @@ Everything is in the window, but SlopCap can also be started ready to go, which 
 | `--serve`, `--connect HOST` / `auto` | share the camera, or watch another SlopCap ([remote viewing](remote-viewing.md)) |
 | `--fullscreen` | start in full view |
 | `--window WxH` | window size |
+| `--software-preview` | draw the live view in software, as SlopCap does by itself without OpenGL 3.3 (Remote Desktop) |
 
 `slopcap --help` lists every option, including the ones for scripts and tests; `slopcap --version` says which
 SlopCap it is. These two and the `--list-…` options print on the console and open no window, so they work over ssh
