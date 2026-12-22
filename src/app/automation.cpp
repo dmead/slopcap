@@ -313,12 +313,13 @@ struct Automation::Exposing {
     QString control;
     double level = 0.8, tolerance = 0.03;
     bool isExposure = true;
-    double start = 0;            ///< the value before: put back if this fails above it
+    double start = 0;            ///< the value before: put back if this fails above it with nothing better found
     double ceiling = 0;          ///< never above this: 2 s of exposure unless asked for (max=), or what it was already
     int iteration = 0;
     double lastValue = 0, lastPeak = -1;   ///< the measurement before (-1: none)
-    bool waited = false;         ///< the picture didn't follow the last step, and was measured a second time
+    bool changed = false;        ///< the picture was seen to follow the last step: the next measurement counts
     int deaf = 0;                ///< steps in a row the picture did not follow
+    double bestValue = 0, bestPeak = -1;   ///< the measurement nearest the level so far (-1: none worth having)
     Done done;
 };
 
@@ -338,52 +339,74 @@ void Automation::expose(const QJsonObject& request, const Done& done) {
     exposeStep(e);
 }
 
+// Frames come late, and not always by the same: a QHY533M's were up to 2 s old (2026-12-22), and nothing in them says
+// what they were exposed with. A measurement counts once the picture was seen to follow the last step, or, where that
+// can't be told (a small step, one from a saturated frame to another), once even late frames have come.
 void Automation::exposeStep(const std::shared_ptr<Exposing>& e) {
-    measure(3, exposureSettleMs() + (e->waited ? 1500 : 0), [this, e](const QJsonObject& m) {
+    measure(3, w_.msSincePictureChange() < exposureSettleMs() ? exposureSettleMs() : 100, [this, e](const QJsonObject& m) {
+        constexpr double kFull = 0.985;   // a peak from here on: saturated
         const QString& control = e->control;
         const double level = e->level, tolerance = e->tolerance;
         const int iteration = e->iteration;
-        // A failure leaves no exposure far above the one before: at 28 s a camera looks dead (2026-12-20).
+        // A failure leaves the best exposure there was; without one, none far above the one before: at 28 s a camera
+        // looks dead (2026-12-20).
         const Done done = [this, e](const QJsonObject& r) {
-            if (!r["ok"].toBool() && e->isExposure && w_.controlValue(e->control).value_or(0) > e->start)
+            if (r["ok"].toBool()) return e->done(r);
+            QJsonObject failed = r;
+            const double now = w_.controlValue(e->control).value_or(0);
+            if (e->bestPeak > 0) {
+                if (now != e->bestValue) w_.setNamed(e->control, QString::number(e->bestValue, 'g', 12));
+                failed["control"] = e->control, failed["value"] = e->bestValue, failed["peak"] = e->bestPeak;
+            } else if (e->isExposure && now > e->start) {
                 w_.setNamed(e->control, QString::number(e->start, 'g', 12));
-            e->done(r);
+            }
+            e->done(failed);
         };
         if (!m["ok"].toBool()) return done(m);
         const auto info = w_.controlInfo(control);
         const auto value = w_.controlValue(control);
         if (!info || !value) return done(refused("the camera went away"));
         const double peak = m["peak"].toDouble();
-        const bool saturated = peak >= 0.985;
-        // Does the picture follow? Frames still under way from before the change, a camera that ignores it, or
-        // nothing lit in the frame all look the same: the exposure is another and the peak is not. Stepping on in
-        // proportion multiplies the same factor in each time (42 ms, 1.1 s, 28 s).
-        if (e->isExposure && e->lastPeak > 0 && peak > 0 && !(saturated && e->lastPeak >= 0.985)) {
-            const double asked = std::abs(std::log(*value / e->lastValue)), got = std::abs(std::log(peak / e->lastPeak));
-            if (asked > std::log(1.5) && got < 0.2 * asked) {
-                if (!e->waited) {
-                    e->waited = true;
-                    return exposeStep(e);
-                }
-                if (++e->deaf >= 3)
-                    return done(refused(QString("the picture does not follow the exposure (the peak stays at %1): is the target in the frame?").arg(peak)));
-            } else {
-                e->deaf = 0;
+        const bool saturated = peak >= kFull, wasSaturated = e->lastPeak >= kFull;
+        const double exposureMs = (e->isExposure ? std::max(*value, e->lastValue) : w_.controlValue("Exposure").value_or(0)) / 1000;
+        const double lateMs = 3000 + 3 * exposureMs, deafMs = 2 * lateMs, since = w_.msSincePictureChange();
+        if (!e->changed && since < deafMs) {
+            // how far the picture was to go, and how far it went that way (in proportion to the exposure, as logarithms)
+            const double ratio = e->isExposure && e->lastPeak > 0 ? std::log(*value / e->lastValue) : 0, asked = std::abs(ratio);
+            const double got = e->lastPeak > 0 && peak > 0 ? std::log(peak / e->lastPeak) * (ratio < 0 ? -1 : 1) : 0;
+            if (asked > std::log(1.2) && (got > 0.5 * asked || (wasSaturated && peak < 0.93))) {
+                e->changed = true;   // (some of these frames may still have been from before, or half and half)
+                return exposeStep(e);
             }
+            // No sign of it although there should be one: longer still. (From saturated to saturated there is none.)
+            const bool missing = asked > std::log(1.5) && !saturated && got < 0.2 * asked;
+            if (since < lateMs || missing) return exposeStep(e);
         }
-        e->waited = false;
+        // A camera that ignores the exposure, or nothing lit in the frame: the exposure is another and the peak is not.
+        // Stepping on in proportion multiplies the same factor in each time (42 ms, 1.1 s, 28 s).
+        if (e->isExposure && e->lastPeak > 0 && peak > 0 && !(saturated && wasSaturated)) {
+            const double asked = std::abs(std::log(*value / e->lastValue)), got = std::abs(std::log(peak / e->lastPeak));
+            if (asked <= std::log(1.5) || got >= 0.2 * asked) e->deaf = 0;
+            else if (++e->deaf >= 3)
+                return done(refused(QString("the picture does not follow the exposure (the peak stays at %1): is the target in the frame?").arg(peak)));
+        }
+        qInfo().noquote() << "automation:" << control << *value << "gives a peak of" << peak << QString("(%1 s after the change)").arg(since / 1000, 0, 'f', 1);
+        if (!saturated && peak > 0.1 && (e->bestPeak < 0 || std::abs(std::log(peak / level)) < std::abs(std::log(e->bestPeak / level))))
+            e->bestValue = *value, e->bestPeak = peak;
         if (!saturated && std::abs(peak - level) <= tolerance)
             return done({{"ok", true}, {"control", control}, {"value", *value}, {"peak", peak}, {"clipped", m["clipped"]}, {"iterations", iteration}});
         if (iteration >= 12) return done(refused(QString("the level did not settle: the peak is %1 at %2=%3").arg(peak).arg(control).arg(*value)));
         // In proportion; from a saturated frame the cut is anyone's guess (it underestimates), and from a black one
-        // the rise: by a fixed factor then.
-        double next = saturated ? *value * 0.4 : peak < 0.01 ? *value * 4 : *value * std::min(level / peak, e->isExposure ? 8.0 : 1e9);
+        // the rise: by a fixed factor then. The cut is a deep one: a frame that is no longer saturated tells at once
+        // that it is a new one, another saturated one has to be waited for.
+        double next = saturated ? *value * 0.25 : peak < 0.01 ? *value * 4 : *value * std::min(level / peak, e->isExposure ? 8.0 : 1e9);
         if (info->step > 0) next = std::round(next / info->step) * info->step;
         next = std::clamp(next, info->min, e->ceiling);
         if (next == *value)
             return done(refused(QString("%1 is at its limit (%2) and the peak is %3, not %4").arg(control).arg(*value).arg(peak).arg(level)));
         if (const QString why = w_.setNamed(control, QString::number(next, 'g', 12)); !why.isEmpty()) return done(refused(why));
         e->lastValue = *value, e->lastPeak = peak;
+        e->changed = false;
         ++e->iteration;
         exposeStep(e);
     });
@@ -498,17 +521,24 @@ void Automation::mountCalibrate(const std::shared_ptr<MountCentre>& st, QPointF 
                 mountLocate(st, [this, st, from, afterEast, t](QPointF afterNorth, QPointF) {
                     const QPointF e = afterEast - from, n = afterNorth - afterEast;
                     const double le = std::hypot(e.x(), e.y()), ln = std::hypot(n.x(), n.y());
-                    if (le < 3 || ln < 3) {   // too little to tell a direction from the seeing: longer pulses
-                        if (++st->calibrations >= 3)
-                            return st->done(refused(QString("the picture does not move with the mount's guide pulses (%1 and %2 px for %3 ms east and north)")
-                                                        .arg(round1(le))
-                                                        .arg(round1(ln))
-                                                        .arg(t)));
-                        st->pulseMs *= 3;
+                    const bool sameWay = std::abs(e.x() * n.x() + e.y() * n.y()) > 0.6 * le * ln;
+                    const QString moved = QString("%1, %2 px for %3 ms east and %4, %5 px for as long north")
+                                              .arg(round1(e.x()))
+                                              .arg(round1(e.y()))
+                                              .arg(t)
+                                              .arg(round1(n.x()))
+                                              .arg(round1(n.y()));
+                    qInfo().noquote() << "centre: the picture moved" << moved;
+                    // Too little to tell a direction from the seeing: longer pulses. (2026-12-22: 1.5 s at 0.25x is
+                    // some 4 px of a whole Moon, and the seeing made that "the same way" twice.) At the longest, 3 px do.
+                    constexpr int kLongestTry = 12000;
+                    if (t < kLongestTry && (std::min(le, ln) < 10 || sameWay)) {
+                        st->pulseMs = std::min(kLongestTry, 4 * t);
                         return mountCalibrate(st, afterNorth);
                     }
-                    if (std::abs(e.x() * n.x() + e.y() * n.y()) / (le * ln) > 0.6)
-                        return st->done(refused("east and north pulses move the picture the same way: one of the mount's axes is not answering"));
+                    if (le < 3 || ln < 3) return st->done(refused("the picture does not move with the mount's guide pulses (" + moved + ")"));
+                    if (sameWay)
+                        return st->done(refused("east and north pulses move the picture the same way: one of the mount's axes is not answering (" + moved + ")"));
                     calibration_ = {true, e / t, n / t};
                     qInfo().noquote() << QString("centre: the picture moves %1, %2 px/s for an east pulse and %3, %4 px/s for a north one")
                                              .arg(round1(e.x() / t * 1000))

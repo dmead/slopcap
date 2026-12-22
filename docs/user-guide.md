@@ -29,7 +29,7 @@ MallinCam) and, optionally, an electronic focuser (section 4), a filter wheel (s
   options with the big **Record** button at the bottom.
 - **Middle: the live view.** The toolbar above it sets the zoom (Fit, 100 %, 200 %), the stretch (Linear or Auto),
   how many frames a second it shows (30 fps unless you pick 15, 60 or the screen's rate; recordings keep every frame),
-  colour (Debayer, Auto WB) and overlays (Target box, Reticle), and has **Full screen**. Under it: the histogram, live
+  colour (Debayer, Auto WB) and overlays (Target box, labelled with the target and the filter; Reticle), and has **Full screen**. Under it: the histogram, live
   sharpness and dispersion numbers, and the frame size.
 - **Right: what the telescope is doing.** The target SlopCap thinks it sees, how steady the air is (Seeing), the
   focuser, the mount, and a raw histogram (the camera's real numbers, per colour channel, before any stretch).
@@ -1020,7 +1020,7 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `record frames=N` and / or `seconds=S` | records that much | `recording`: `file` and `path` as saved, `frames`, `seconds`, `fps`, `droppedCamera`, `droppedDisk` |
 | `record start` · `record stop` | | `stop`: the same |
 | `measure [frames=N]` | looks at the next frames | `peak`, `background`, `clipped` (0 to 1 of full scale), `target`, `cut`, `disc`: `x`, `y`, `radius`, `lit`, how far it is from the middle (`dx`, `dy`), where it is on the sensor; and `centre`: where the target is for centring and the hold, which is the disc's centre or, for a target whose outline is no circle (Saturn in its rings), the middle of its lit part |
-| `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8), never above 2 s unless `max=` microseconds says so. When it can't, because the picture doesn't follow (nothing in the frame), an exposure it had raised is put back | `value`, `peak`, `clipped` |
+| `expose [LEVEL]` | sets the exposure so that the brightest part is at LEVEL of full scale (0.8), never above 2 s unless `max=` microseconds says so. When it can't, because the picture doesn't follow (nothing in the frame) or the light keeps changing, it leaves the best exposure it found and says which, or puts back one it had raised. It waits for frames that show each new exposure, which some cameras send up to 2 s late | `value`, `peak`, `clipped` |
 | `centre` · `centre by=mount` · `centre by=auto` | brings the disc to the middle of the frame: by moving the frame on the sensor, or the mount with guide pulses (auto: the frame where it can move, else the mount) | `dx`, `dy` left; `roi`, or `pulses` and `seconds` |
 | `goto NAME` · `goto ra=HOURS dec=DEGREES` | sends the mount to a body (Moon, Mars, Jupiter, Saturn, Uranus, Neptune) or a place of date, and answers when it is there. Refused below the horizon (with the site set), and while parked | `to`, `ra`, `dec`, `altitude`, `seconds` |
 | `sync NAME` · `sync ra=HOURS dec=DEGREES` | tells the mount that it points at that body (or place, of date) now | `body`, `ra`, `dec` |

@@ -35,6 +35,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QUuid>
 
 #include <catch2/catch_approx.hpp>
@@ -43,6 +44,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <memory>
 
 using namespace slopcap;
@@ -66,6 +68,8 @@ struct Sky {
     std::atomic<double> x0{300}, y0{260};
     std::atomic<double> perMs{0.04};            // the limb's level per millisecond of exposure (10 ms: 0.4)
     std::atomic<bool> there{true};
+    std::atomic<int> lagMs{0};                  // frames show the exposure of so long ago: they waited in the camera
+    std::deque<std::pair<std::chrono::steady_clock::time_point, double>> set;   // (the capture thread's)
     std::atomic<bool> ringed{false};            // a globe in a wide ring, as Saturn: no limb that fits a circle
     /// The target's own drift north on the sky, arcseconds a second (a polar axis that is off), from when it was set.
     std::atomic<double> driftNorth{0};
@@ -91,7 +95,10 @@ struct Sky {
         fake::setAsiDraw([this](uint8_t* px, int w, int h, int bps, int) {
             const auto [mx, my] = centre();
             const double cx = mx - fake::asi().startX, cy = my - fake::asi().startY;
-            const double level = std::min(1.0, static_cast<double>(fake::asi().control("Exposure")->value) / 1000.0 * perMs);
+            const auto now = std::chrono::steady_clock::now();
+            set.emplace_back(now, static_cast<double>(fake::asi().control("Exposure")->value));
+            while (set.size() > 1 && set[1].first <= now - std::chrono::milliseconds(lagMs)) set.pop_front();
+            const double level = std::min(1.0, set.front().second / 1000.0 * perMs);
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) {
                     const double dx = x - cx, dy = y - cy;
@@ -129,6 +136,67 @@ QJsonObject answer(const std::function<void(const Automation::Done&)>& start, in
 double disc(const QJsonObject& measured, const char* key) { return measured["disc"].toObject()[key].toDouble(); }
 
 }  // namespace
+
+// Regression (2026-12-22, a QHY533M on the Moon): the frames measured were up to 2 s old, so a saturated one was cut
+// again and again (3471 to 36 us), then raised eightfold as often, until it gave up with no exposure to go on with.
+namespace {
+/// `ctl expose` from `from` microseconds, set just before, with frames that show the exposure of `lagMs` ago.
+void exposeLate(int lagMs, double from) {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.perMs = 0.27;   // (0.8 at 2963 us)
+    sky.lagMs = lagMs;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", QString::number(from)).isEmpty());
+    const QJsonObject r = answer([&](const auto& done) { a.expose({}, done); }, 60000);
+    INFO(r["error"].toString().toStdString());
+    CHECK(r["ok"].toBool());
+    CHECK(*w.controlValue("Exposure") == Approx(2963).epsilon(0.05));
+    CHECK(r["iterations"].toInt() <= 4);
+    w.close();
+}
+}  // namespace
+
+TEST_CASE("automation: exposing with late frames, from saturated", "[app][automation][late]") { exposeLate(2000, 5000); }
+TEST_CASE("automation: exposing with late frames, from a little low", "[app][automation][late]") { exposeLate(2000, 2404); }
+TEST_CASE("automation: exposing with late frames, from far too low", "[app][automation][late]") { exposeLate(2000, 300); }
+TEST_CASE("automation: exposing with slightly late frames", "[app][automation][late]") { exposeLate(400, 9000); }
+
+TEST_CASE("automation: a level that can't be had leaves the best exposure", "[app][automation][late]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.draw();   // (0.4 at 10 ms)
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "10000").isEmpty());
+    // cloud from the first step on: it never gets brighter again
+    QTimer cloud;
+    QObject::connect(&cloud, &QTimer::timeout, [&] {
+        if (const double us = w.controlValue("Exposure").value_or(0); us > 10000) sky.perMs = 0.2 / (us / 1000);
+    });
+    cloud.start(5);
+    const QJsonObject r = answer([&](const auto& done) { a.expose({{"max", 40000}}, done); }, 60000);
+    INFO(r["error"].toString().toStdString());
+    CHECK_FALSE(r["ok"].toBool());
+    CHECK(r["value"].toDouble() == 10000);
+    CHECK(r["peak"].toDouble() == Approx(0.4).margin(0.01));
+    CHECK(*w.controlValue("Exposure") == 10000);
+    w.close();
+}
 
 TEST_CASE("automation: measuring the frame, and the exposure for a level", "[app][automation]") {
     if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
@@ -320,6 +388,69 @@ TEST_CASE("automation: the disc to the middle, by the frame and by the mount", "
     a.stop();
     CHECK(stopped["error"].toString() == "stopped");
     CHECK(a.progress().isEmpty());
+}
+
+// Regression (2026-12-22, OnStep guiding at 0.25x): the first pulses moved the Moon about 3 px, less than it wandered by
+// itself, and centring gave up: "east and north pulses move the picture the same way".
+TEST_CASE("automation: centring by a mount whose guide pulses are slow", "[app][automation][slowpulses]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.mount->guideRate = 0.0004;   // 2 px a second
+    sky.x0 = 285, sky.y0 = 240;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "15000").isEmpty());
+    p.mount->setSpec("sim");
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sky.mount); });
+    REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
+    // the picture wanders one way for as long as the first two pulses take, 15 px in all
+    int steps = 0;
+    QTimer wander;
+    QObject::connect(&wander, &QTimer::timeout, [&] {
+        if (++steps <= 50) sky.x0 = sky.x0 + 0.3;
+    });
+    wander.start(100);
+    const QJsonObject r = answer([&](const auto& done) { a.centre({{"by", "mount"}, {"tolerance", 6}}, done); }, 100000);
+    INFO(r["error"].toString().toStdString());
+    REQUIRE(steps > 50);
+    CHECK(r["ok"].toBool());
+    const auto [x, y] = sky.centre();
+    CHECK(x == Approx(320).margin(10));
+    CHECK(y == Approx(240).margin(10));
+    w.close();
+}
+
+// ... and one with an axis that doesn't answer: still said, with what was measured
+TEST_CASE("automation: centring by a mount that doesn't answer", "[app][automation][slowpulses]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.mount->guideRate = 0;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    REQUIRE(w.setNamed("Exposure", "15000").isEmpty());
+    p.mount->setSpec("sim");
+    p.mount->openWith([&] { return std::make_unique<mounts::SimDriver>(sky.mount); });
+    REQUIRE(waitFor([&] { return p.mount->ready(); }, 5000));
+    const QJsonObject r = answer([&](const auto& done) { a.centre({{"by", "mount"}, {"tolerance", 6}}, done); }, 100000);
+    CHECK_FALSE(r["ok"].toBool());
+    INFO(r["error"].toString().toStdString());
+    CHECK(r["error"].toString().contains("does not move with the mount's guide pulses ("));
+    CHECK(r["error"].toString().contains("12000 ms east"));
+    w.close();
 }
 
 TEST_CASE("automation: a sequence through the filters, and stopping one", "[app][automation]") {

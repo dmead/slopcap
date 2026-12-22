@@ -163,6 +163,8 @@ public:
     void measureFrames(int frames, int afterMs, std::function<void(const std::vector<Measured>&)> done);
     std::optional<ControlInfo> controlInfo(const QString& name) const;   ///< a camera control's range
     std::optional<double> controlValue(const QString& name) const;       ///< ... and what it is set to
+    /// How long ago the picture was last changed (a camera control set, the filter wheel turned): frames can come late.
+    double msSincePictureChange() const { return pictureChange_.isValid() ? static_cast<double>(pictureChange_.elapsed()) : 1e9; }
     bool deviceReady(const QString& device) const;   ///< camera, second (the second camera), wheel, focuser or mount
     /// No boxes that wait for an answer: what they would say goes to the footer and the log, and counts in failures().
     void setUnattended(bool on) { unattended_ = on; }
@@ -307,6 +309,7 @@ private:
     };
     std::vector<MeasureRequest> measures_;   ///< measureFrames() still waiting for their frames
     int measureIds_ = 0;
+    QElapsedTimer pictureChange_;            ///< msSincePictureChange()
     void takeMeasures(const LatestFrame::Frame& f);
     QString recordingPath_, outDir_;
     QString recTag_;                         ///< setRecordingTag()
@@ -475,6 +478,7 @@ private:
     QButtonGroup* stretch_ = nullptr;
     QComboBox* displayRate_ = nullptr;
     QCheckBox* targetBox_ = nullptr;
+    QString targetBoxText_;   // the label over the box, as last drawn
     QLabel* recBadge_ = nullptr;
     QLabel* remoteBadge_ = nullptr;
     preview::HistogramWidget* histogram_ = nullptr;

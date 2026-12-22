@@ -1904,6 +1904,7 @@ void MainWindow::syncControlWidgets(const std::string& name, double value) {
 void MainWindow::setControl(const std::string& name, double value) {
     if (!cam_) return;
     qInfo().noquote() << "control:" << QString::fromStdString(name) << "=" << value << (controlOrigin_ ? "(from a viewer)" : "");
+    if (name == "Exposure" || name == "Gain" || name == "Offset") pictureChange_.start();
     syncControlWidgets(name, value);
     if (server_ && !remote_) server_->broadcastControl(QString::fromStdString(name), value, controlOrigin_);
     if (session_) {
@@ -2259,7 +2260,10 @@ void MainWindow::logDevices() {
     connect(wheel_, &devices::FilterWheel::readyChanged, this, [this](bool ok) {
         qInfo().noquote() << "wheel:" << (ok ? "ready" : "closed") << wheel_->spec() << wheel_->model() << "· slots" << wheel_->names().join(',');
     });
-    connect(wheel_, &devices::FilterWheel::arrived, this, [this](int slot) { qInfo().noquote() << "wheel: at slot" << slot + 1 << wheel_->name(slot); });
+    connect(wheel_, &devices::FilterWheel::arrived, this, [this](int slot) {
+        qInfo().noquote() << "wheel: at slot" << slot + 1 << wheel_->name(slot);
+        pictureChange_.start();
+    });
     connect(wheel_, &devices::FilterWheel::failed, this, [](const QString& why) { qWarning().noquote() << "wheel: failed:" << why; });
 }
 
@@ -2379,12 +2383,14 @@ void MainWindow::updateTargetInfo() {
         preview_->setOverlay("target", {});
     } else {
         const QRectF box(s.targetX0, s.targetY0, s.targetX1 - s.targetX0, s.targetY1 - s.targetY0);
+        const QString filter = filter_->currentText().trimmed();
         const QString text = QString("%1 · %2, %3 · %4 × %5 px")
-                                 .arg(targetName())
+                                 .arg(filter.isEmpty() ? targetName() : targetName() + " · " + filter)
                                  .arg(cx, 0, 'f', 0)
                                  .arg(cy, 0, 'f', 0)
                                  .arg(s.targetX1 - s.targetX0)
                                  .arg(s.targetY1 - s.targetY0);
+        targetBoxText_ = text;
         preview_->setOverlay("target", [box, text](QPainter& p, double k) {
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(theme::kAccent, 1 / k, Qt::DashLine));

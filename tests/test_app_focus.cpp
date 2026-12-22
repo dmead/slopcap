@@ -236,6 +236,11 @@ TEST_CASE("focus: INDI focuser and mount simulators, sweeps, results, collimatio
     p.targetBox->setChecked(false);
     REQUIRE(p.waitForFrames(3));
     p.targetBox->setChecked(true);
+    // its label names the target and the filter, where there is one
+    p.filter->setCurrentText("Ha");
+    CHECK(waitFor([&] { return p.targetBoxText.startsWith("Star · Ha · "); }, 10000));
+    p.filter->setCurrentText("");
+    CHECK(waitFor([&] { return p.targetBoxText.startsWith("Star · ") && !p.targetBoxText.contains("Ha"); }, 10000));
     w.close();
     CHECK(Modals::get().takeUnexpected().join("; ").toStdString() == "");
 }

@@ -256,6 +256,7 @@ struct MainWindowProbe {
     QButtonGroup*& zoom{w.zoom_};
     QButtonGroup*& stretch{w.stretch_};
     QCheckBox*& targetBox{w.targetBox_};
+    QString& targetBoxText{w.targetBoxText_};
     QLabel*& recBadge{w.recBadge_};
     QLabel*& remoteBadge{w.remoteBadge_};
     QLabel*& histInfo{w.histInfo_};
