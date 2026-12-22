@@ -308,35 +308,84 @@ int Automation::exposureSettleMs() const {
     return static_cast<int>(std::clamp(3 * exposureMs + 150, 250.0, 20000.0));
 }
 
+/// Setting the exposure (or another control) for a level, step by step.
+struct Automation::Exposing {
+    QString control;
+    double level = 0.8, tolerance = 0.03;
+    bool isExposure = true;
+    double start = 0;            ///< the value before: put back if this fails above it
+    double ceiling = 0;          ///< never above this: 2 s of exposure unless asked for (max=), or what it was already
+    int iteration = 0;
+    double lastValue = 0, lastPeak = -1;   ///< the measurement before (-1: none)
+    bool waited = false;         ///< the picture didn't follow the last step, and was measured a second time
+    int deaf = 0;                ///< steps in a row the picture did not follow
+    Done done;
+};
+
 void Automation::expose(const QJsonObject& request, const Done& done) {
     const double level = number(request, "level", number(request, "arg", 0.8));
     const QString control = request.contains("control") ? text(request["control"]) : QString("Exposure");
     if (level <= 0.02 || level >= 0.98) return done(refused("expose wants a level between 0.02 and 0.98 of full scale (0.8, say)"));
     const auto info = w_.controlInfo(control);
     if (!info) return done(refused(w_.deviceReady("camera") ? "this camera has no control '" + control + "'" : QString("no camera")));
-    exposeStep(control, level, std::clamp(number(request, "tolerance", 0.03), 0.005, 0.3), 0, shown({{"running", "expose"}, {"control", control}}, done));
+    auto e = std::make_shared<Exposing>();
+    e->control = control, e->level = level;
+    e->tolerance = std::clamp(number(request, "tolerance", 0.03), 0.005, 0.3);
+    e->isExposure = control == "Exposure";
+    e->start = w_.controlValue(control).value_or(info->min);
+    e->ceiling = e->isExposure ? std::min(info->max, std::max(e->start, number(request, "max", 2e6))) : info->max;
+    e->done = shown({{"running", "expose"}, {"control", control}}, done);
+    exposeStep(e);
 }
 
-void Automation::exposeStep(const QString& control, double level, double tolerance, int iteration, const Done& done) {
-    measure(3, exposureSettleMs(), [this, control, level, tolerance, iteration, done](const QJsonObject& m) {
+void Automation::exposeStep(const std::shared_ptr<Exposing>& e) {
+    measure(3, exposureSettleMs() + (e->waited ? 1500 : 0), [this, e](const QJsonObject& m) {
+        const QString& control = e->control;
+        const double level = e->level, tolerance = e->tolerance;
+        const int iteration = e->iteration;
+        // A failure leaves no exposure far above the one before: at 28 s a camera looks dead (2026-12-20).
+        const Done done = [this, e](const QJsonObject& r) {
+            if (!r["ok"].toBool() && e->isExposure && w_.controlValue(e->control).value_or(0) > e->start)
+                w_.setNamed(e->control, QString::number(e->start, 'g', 12));
+            e->done(r);
+        };
         if (!m["ok"].toBool()) return done(m);
         const auto info = w_.controlInfo(control);
         const auto value = w_.controlValue(control);
         if (!info || !value) return done(refused("the camera went away"));
         const double peak = m["peak"].toDouble();
         const bool saturated = peak >= 0.985;
+        // Does the picture follow? Frames still under way from before the change, a camera that ignores it, or
+        // nothing lit in the frame all look the same: the exposure is another and the peak is not. Stepping on in
+        // proportion multiplies the same factor in each time (42 ms, 1.1 s, 28 s).
+        if (e->isExposure && e->lastPeak > 0 && peak > 0 && !(saturated && e->lastPeak >= 0.985)) {
+            const double asked = std::abs(std::log(*value / e->lastValue)), got = std::abs(std::log(peak / e->lastPeak));
+            if (asked > std::log(1.5) && got < 0.2 * asked) {
+                if (!e->waited) {
+                    e->waited = true;
+                    return exposeStep(e);
+                }
+                if (++e->deaf >= 3)
+                    return done(refused(QString("the picture does not follow the exposure (the peak stays at %1): is the target in the frame?").arg(peak)));
+            } else {
+                e->deaf = 0;
+            }
+        }
+        e->waited = false;
         if (!saturated && std::abs(peak - level) <= tolerance)
             return done({{"ok", true}, {"control", control}, {"value", *value}, {"peak", peak}, {"clipped", m["clipped"]}, {"iterations", iteration}});
         if (iteration >= 12) return done(refused(QString("the level did not settle: the peak is %1 at %2=%3").arg(peak).arg(control).arg(*value)));
         // In proportion; from a saturated frame the cut is anyone's guess (it underestimates), and from a black one
         // the rise: by a fixed factor then.
-        double next = saturated ? *value * 0.4 : peak < 0.01 ? *value * 4 : *value * level / peak;
+        double next = saturated ? *value * 0.4 : peak < 0.01 ? *value * 4 : *value * std::min(level / peak, e->isExposure ? 8.0 : 1e9);
         if (info->step > 0) next = std::round(next / info->step) * info->step;
-        next = std::clamp(next, info->min, info->max);
+        next = std::clamp(next, info->min, e->ceiling);
         if (next == *value)
             return done(refused(QString("%1 is at its limit (%2) and the peak is %3, not %4").arg(control).arg(*value).arg(peak).arg(level)));
         if (const QString why = w_.setNamed(control, QString::number(next, 'g', 12)); !why.isEmpty()) return done(refused(why));
-        exposeStep(control, level, tolerance, iteration + 1, done);
+        e->lastValue = *value, e->lastPeak = peak;
+        ++e->iteration;
+        exposeStep(e);
     });
 }
 

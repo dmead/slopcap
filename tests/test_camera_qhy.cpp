@@ -2,6 +2,9 @@
 #include "camera/open_camera.hpp"
 #include "camera/qhy_camera.hpp"
 #include "fakes/fake_sdk.hpp"
+#include "io/ser.hpp"
+#include "pipeline/capture_session.hpp"
+#include "test_util.hpp"
 
 #include <qhyccd.h>
 
@@ -314,4 +317,126 @@ TEST_CASE("QHY: waiting for a frame polls about every half millisecond, not in a
     CHECK(polls < 3000);   // spinning: millions
     CHECK(polls > 30);     // often enough for a fast camera: not one poll per 16 ms timer tick
     f.notReady = 0;
+}
+
+// Regression (2026-12-20): a QHY533M stopped sending frames 11 times in a night, without an error, and SlopCap waited
+// for ever. Starting the stream again didn't help; opening the camera again did.
+TEST_CASE("QHY: a frozen camera is opened again with its settings, and the stream goes on", "[qhy]") {
+    auto& f = fake::qhy();
+    f.reset();
+    QhyCamera c;
+    c.setPatience({100ms, 20ms});
+    c.setBitDepth(16);
+    c.setRoi({100, 200, 320, 240, 1});
+    c.setControl("Gain", 60);
+    c.setControl("Exposure", 2000);
+    std::vector<std::byte> buf(c.frameBytes());
+    FrameInfo fi;
+    f.freezeAfter = 0;
+    c.startStream();
+    c.stopStream();
+    c.startStream();   // (no cure)
+    CHECK(c.readFrame(buf, fi, 20ms) == ReadResult::Timeout);
+    CHECK(c.recoveries() == 0);   // too soon to say
+    CHECK(f.opens == 1);
+    f.cam().params[CONTROL_GAIN] = 30, f.cam().params[CONTROL_EXPOSURE] = 10000;   // (what a camera opened anew has)
+    f.w = f.bits = 0;
+    CHECK(c.readFrame(buf, fi, 150ms) == ReadResult::Timeout);
+    CHECK(c.recoveries() == 1);
+    CHECK(f.opens == 2);
+    CHECK(f.resourceUsers == 1);
+    CHECK(f.live);
+    CHECK(c.streaming());
+    CHECK(f.cam().params[CONTROL_GAIN] == 60);
+    CHECK(f.cam().params[CONTROL_EXPOSURE] == 2000);
+    CHECK(f.x == 100);
+    CHECK(f.w == 320);
+    CHECK(f.bits == 16);
+    REQUIRE(c.readFrame(buf, fi, 1s) == ReadResult::Ok);
+    CHECK(fi.sequence == 0);
+}
+
+TEST_CASE("QHY: a long exposure is not taken for a frozen camera", "[qhy]") {
+    auto& f = fake::qhy();
+    f.reset();
+    QhyCamera c;
+    c.setPatience({50ms, 20ms});
+    c.setRoi({0, 0, 320, 240, 1});
+    c.setControl("Exposure", 400'000);
+    std::vector<std::byte> buf(c.frameBytes());
+    FrameInfo fi;
+    c.startStream();
+    f.freezeAfter = 0;
+    CHECK(c.readFrame(buf, fi, 300ms) == ReadResult::Timeout);
+    CHECK(c.recoveries() == 0);
+    c.setControl("Exposure", 1000);   // the long one is still under way
+    CHECK(c.readFrame(buf, fi, 300ms) == ReadResult::Timeout);
+    CHECK(c.recoveries() == 0);
+    CHECK(c.readFrame(buf, fi, 400ms) == ReadResult::Timeout);
+    CHECK(c.recoveries() == 1);
+}
+
+TEST_CASE("QHY: a camera that doesn't come back is given up on, and can be started again later", "[qhy]") {
+    auto& f = fake::qhy();
+    f.reset();
+    {
+        QhyCamera c;
+        c.setPatience({20ms, 10ms});
+        c.setRoi({0, 0, 320, 240, 1});
+        std::vector<std::byte> buf(c.frameBytes());
+        FrameInfo fi;
+        auto readOn = [&] {
+            for (int i = 0; i < 100; ++i) c.readFrame(buf, fi, 30ms);
+        };
+        c.setControl("Exposure", 1000);
+        c.startStream();
+        SECTION("it is gone") {
+            f.freezeAfter = 0;
+            f.openFails = true;
+            CHECK_THAT(errorOf(readOn), ContainsSubstring("switch its power off and on"));
+            CHECK(c.recoveries() == 0);
+            CHECK(f.resourceUsers == 0);
+            CHECK_FALSE(c.control("Gain"));   // (no handle to ask with)
+            CHECK(c.controls().empty());
+            CHECK_THAT(errorOf([&] { c.setControl("Gain", 1); }), ContainsSubstring("not connected"));
+            c.stopStream();
+            CHECK_THAT(errorOf([&] { c.startStream(); }), ContainsSubstring("not there"));
+            f.openFails = false;   // plugged in again
+        }
+        SECTION("it opens, but still sends nothing") {
+            f.freezeAfter = 0;
+            f.freezesAgain = true;
+            CHECK_THAT(errorOf(readOn), ContainsSubstring("opening it again 5 times did not help"));
+            CHECK(f.opens == 6);
+            c.stopStream();
+            f.freezeAfter = -1;
+        }
+        c.startStream();
+        CHECK(c.readFrame(buf, fi, 1s) == ReadResult::Ok);
+        CHECK(f.resourceUsers == 1);
+    }
+    CHECK(f.resourceUsers == 0);
+    CHECK_FALSE(f.open);
+}
+
+TEST_CASE("QHY: a recording goes on through a freeze", "[qhy]") {
+    auto& f = fake::qhy();
+    f.reset();
+    slopcap::test::TempDir dir;
+    QhyCamera c;
+    c.setPatience({100ms, 20ms});
+    c.setControl("Exposure", 1000);
+    c.setRoi({0, 0, 320, 240, 1});
+    f.freezeAfter = 10;
+    CaptureOptions opt;
+    opt.output = dir / "freeze.ser";
+    opt.frameLimit = 30;
+    CaptureSession session(c, opt);
+    session.start();
+    REQUIRE(session.wait(20s));
+    const auto s = session.stats();
+    CHECK(s.error.empty());
+    CHECK(s.recoveries == 1);
+    CHECK(s.delivered == 30);
+    CHECK(ser::Reader(opt.output).frameCount() == static_cast<int64_t>(s.written));
 }

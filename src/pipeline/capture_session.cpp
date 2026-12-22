@@ -175,6 +175,7 @@ void CaptureSession::start() {
 
 void CaptureSession::captureLoop() {
     std::optional<uint32_t> held;   // a slot we own but haven't filled (kept across timeouts: only the writer frees)
+    const uint64_t recoveredBefore = cam_.recoveries();
     const bool recording = !opt_.output.empty();   // live view reads straight into scratch: no ring, no drops
     try {
         while (!stopRequested_.load(std::memory_order_relaxed)) {
@@ -212,6 +213,7 @@ void CaptureSession::captureLoop() {
                 }
             }
             cameraDropped_.store(cam_.droppedFrames(), std::memory_order_relaxed);
+            recoveries_.store(cam_.recoveries() - recoveredBefore, std::memory_order_relaxed);
             if (r == ReadResult::EndOfStream) break;
         }
     } catch (const std::exception& e) {
@@ -281,6 +283,7 @@ CaptureStats CaptureSession::stats() const {
     s.written = written_.load(std::memory_order_relaxed);
     s.cameraDropped = cameraDropped_.load(std::memory_order_relaxed);
     s.ringDropped = ringDropped_.load(std::memory_order_relaxed);
+    s.recoveries = recoveries_.load(std::memory_order_relaxed);
     s.gated = gated_.load(std::memory_order_relaxed);
     if (ring_) {
         s.ringCapacity = ring_->capacity();

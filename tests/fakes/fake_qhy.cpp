@@ -104,6 +104,8 @@ uint32_t GetQHYCCDModel(char* id, char* model) {
 qhyccd_handle* OpenQHYCCD(char*) {
     if (fake::qhy().openFails) return nullptr;
     fake::qhy().open = true;
+    ++fake::qhy().opens;
+    if (fake::qhy().freezeAfter == 0 && !fake::qhy().freezesAgain) fake::qhy().freezeAfter = -1;
     return &g_handle;
 }
 
@@ -237,6 +239,8 @@ uint32_t StopQHYCCDLive(qhyccd_handle*) {
 
 uint32_t GetQHYCCDLiveFrame(qhyccd_handle*, uint32_t* w, uint32_t* h, uint32_t* bpp, uint32_t* channels, uint8_t* buf) {
     auto& q = fake::qhy();
+    if (q.freezeAfter == 0) return QHYCCD_ERROR;   // (stopping and starting the stream doesn't change it)
+    if (q.freezeAfter > 0) --q.freezeAfter;
     if (q.notReady > 0) {
         --q.notReady;
         return QHYCCD_ERROR;

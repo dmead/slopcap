@@ -123,6 +123,9 @@ public:
     virtual ReadResult readFrame(std::span<std::byte> dst, FrameInfo& info, std::chrono::milliseconds timeout) = 0;
     /// Frames the camera/driver dropped since startStream().
     virtual uint64_t droppedFrames() const { return 0; }
+    /// How often the backend found the camera frozen (streaming, but no frames) and opened it again, since it was
+    /// opened. readFrame() does that by itself; the stream goes on, with a gap.
+    virtual uint64_t recoveries() const { return 0; }
 };
 
 }  // namespace slopcap

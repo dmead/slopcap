@@ -335,6 +335,7 @@ private:
     QTimer stripTimer_;
     std::array<uint32_t, 256> stripHist_{};   ///< the last shown frame's, for the strip
     preview::Levels stripLevels_;
+    uint64_t recoveriesSeen_ = 0;   // of this session's: each is said once
     int statsLogTick_ = 0;   // stats lines go to the session log every 40 ticks
     CpuMeter statsCpu_;      // the program's CPU use in each stats line (a session's own is in its stats)
     // the automatic target (Target: Auto)

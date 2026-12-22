@@ -86,7 +86,10 @@ struct Qhy {
     bool wrongSize = false;              ///< deliver a frame of the wrong size
     bool openFails = false;              ///< OpenQHYCCD returns null
     int frameMs = 0;                     ///< time each frame takes
+    int freezeAfter = -1;                ///< after this many more frames none come, until the camera is opened anew
+    bool freezesAgain = false;           ///< ... and none then either
     // what the backend did
+    int opens = 0;
     bool open = false, live = false, initialised = false;
     uint32_t bits = 0, bin = 0, x = 0, y = 0, w = 0, h = 0, streamMode = 9, readMode = 0;
     int resourceUsers = 0, frames = 0;

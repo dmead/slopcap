@@ -77,6 +77,7 @@ const QhyParam kParams[] = {
 }  // namespace
 
 const QhyParam* QhyCamera::param(std::string_view name) const {
+    if (!h_) return nullptr;
     for (const auto& p : kParams)
         if (name == p.name && IsQHYCCDControlAvailable(H(h_), p.id) == OK) return &p;
     return nullptr;
@@ -111,6 +112,7 @@ std::vector<QhyCameraEntry> QhyCamera::list() {
 QhyCamera::QhyCamera(int index) {
     prepare();
     sdkAcquire();
+    sdk_ = true;
     try {
         const uint32_t n = ScanQHYCCD();
         if (index < 0 || static_cast<uint32_t>(index) >= n) throw CameraError(std::format("no QHY camera at index {}", index));
@@ -137,23 +139,53 @@ QhyCamera::QhyCamera(int index) {
         if (GetQHYCCDReadMode(H(h_), &cur) == OK) mode_ = static_cast<int>(cur);
         initialise();
     } catch (...) {
-        if (h_) CloseQHYCCD(H(h_));
-        sdkRelease();
+        close();
         throw;
     }
 }
 
 QhyCamera::~QhyCamera() {
-    if (streaming_) StopQHYCCDLive(H(h_));
-    CloseQHYCCD(H(h_));
-    sdkRelease();
+    if (streaming_ && h_) StopQHYCCDLive(H(h_));
+    close();
 }
 
-void QhyCamera::initialise() {
+void QhyCamera::close() {
+    if (h_) CloseQHYCCD(H(h_));
+    h_ = nullptr;
+    if (sdk_) sdkRelease();
+    sdk_ = false;
+}
+
+void QhyCamera::selectModes() {
     if (!modes_.empty() && SetQHYCCDReadMode(H(h_), static_cast<uint32_t>(mode_)) != OK) throw CameraError("QHY: set read mode failed");
     if (SetQHYCCDStreamMode(H(h_), 1) != OK) throw CameraError("QHY: live mode not supported");
     if (InitQHYCCD(H(h_)) != OK) throw CameraError("QHY: init failed");
+}
 
+// What disconnecting and connecting the camera by hand does. info_ stays as it is: the window's thread reads it.
+void QhyCamera::reopen() {
+    std::unique_lock lock(handle_);
+    if (h_) StopQHYCCDLive(H(h_));   // (whatever it answers)
+    close();
+    try {
+        sdkAcquire();
+        sdk_ = true;
+        ScanQHYCCD();
+        h_ = OpenQHYCCD(info_.serial.data());
+        if (!h_) throw CameraError("QHY: the camera is not there (unplugged, or it needs its power switched off and on)");
+        selectModes();
+        applyFormat();
+        // (one it no longer takes is no reason to stay without the camera)
+        for (const auto& [name, value] : set_)
+            if (const QhyParam* p = param(name)) SetQHYCCDParam(H(h_), p->id, value);
+    } catch (...) {
+        close();
+        throw;
+    }
+}
+
+void QhyCamera::initialise() {
+    selectModes();
     double cw = 0, ch = 0, pw = 0, ph = 0;
     uint32_t iw = 0, ih = 0, bpp = 0;
     if (GetQHYCCDChipInfo(H(h_), &cw, &ch, &iw, &ih, &pw, &ph, &bpp) != OK) throw CameraError("QHY: chip info failed");
@@ -191,6 +223,8 @@ void QhyCamera::applyFormat() {
 
 std::vector<ControlInfo> QhyCamera::controls() const {
     std::vector<ControlInfo> out;
+    std::shared_lock lock(handle_);
+    if (!h_) return out;
     for (const auto& p : kParams) {
         if (IsQHYCCDControlAvailable(H(h_), p.id) != OK) continue;
         ControlInfo c;
@@ -204,6 +238,8 @@ std::vector<ControlInfo> QhyCamera::controls() const {
 }
 
 std::optional<double> QhyCamera::control(std::string_view name) const {
+    std::shared_lock lock(handle_, std::try_to_lock);
+    if (!lock) return std::nullopt;   // being opened again
     const QhyParam* p = param(name);
     if (!p) return std::nullopt;
     const double v = GetQHYCCDParam(H(h_), p->id);
@@ -212,6 +248,7 @@ std::optional<double> QhyCamera::control(std::string_view name) const {
 }
 
 void QhyCamera::setControl(std::string_view name, double value) {
+    if (!h_) throw CameraError(std::format("{} is not connected: {} not set", info_.model, name));
     const QhyParam* p = param(name);
     if (!p) throw CameraError(std::format("{} has no control {}", info_.model, name));
     if (!p->writable) throw CameraError(std::format("{} is read-only", name));
@@ -219,10 +256,17 @@ void QhyCamera::setControl(std::string_view name, double value) {
     if (GetQHYCCDParamMinMaxStep(H(h_), p->id, &mn, &mx, &st) == OK && (value < mn || value > mx))
         throw CameraError(std::format("{} out of range {}..{}", name, mn, mx));
     if (SetQHYCCDParam(H(h_), p->id, value) != OK) throw CameraError(std::format("QHY: set {} failed", name));
+    set_.insert_or_assign(std::string(name), value);
+    if (p->id == CONTROL_EXPOSURE) {
+        exposureUs_ = value;
+        longestUs_ = std::max(longestUs_, value);   // (the exposure under way may still be the old one)
+        framesSinceSet_ = 0;
+    }
 }
 
 void QhyCamera::setReadoutMode(int index) {
     if (streaming_) throw CameraError("stop the stream before changing the read mode");
+    if (!h_) reopen();
     if (modes_.empty()) {
         if (index != 0) throw CameraError("camera has no read modes");
         return;
@@ -235,6 +279,8 @@ void QhyCamera::setReadoutMode(int index) {
 std::vector<GainLandmark> QhyCamera::gainLandmarks() const {
     using K = GainLandmark::Kind;
     std::vector<GainLandmark> out;
+    std::shared_lock lock(handle_);
+    if (!h_) return out;
     if (IsQHYCCDControlAvailable(H(h_), DefaultGain) == OK) {
         std::optional<double> off;
         if (IsQHYCCDControlAvailable(H(h_), DefaultOffset) == OK) off = GetQHYCCDParam(H(h_), DefaultOffset);
@@ -268,6 +314,7 @@ std::vector<GainLandmark> QhyCamera::gainLandmarks() const {
 
 void QhyCamera::setRoi(const Roi& r) {
     if (streaming_) throw CameraError("stop the stream before changing the ROI");
+    if (!h_) reopen();
     if (std::ranges::find(info_.bins, r.bin) == info_.bins.end()) throw CameraError(std::format("bin {} not supported", r.bin));
     if (r.width <= 0 || r.height <= 0 || r.width % 4 || r.height % 2)
         throw CameraError(std::format("ROI {}x{}: width must be a multiple of 4 and height even", r.width, r.height));
@@ -288,6 +335,7 @@ void QhyCamera::setRoi(const Roi& r) {
 
 void QhyCamera::setBitDepth(int bits) {
     if (streaming_) throw CameraError("stop the stream before changing the bit depth");
+    if (!h_) reopen();
     if (std::ranges::find(info_.bitDepths, bits) == info_.bitDepths.end()) throw CameraError(std::format("{}-bit output not supported", bits));
     bits_ = bits;
     applyFormat();
@@ -295,15 +343,52 @@ void QhyCamera::setBitDepth(int bits) {
 
 void QhyCamera::startStream() {
     if (streaming_) return;
-    if (BeginQHYCCDLive(H(h_)) != OK) throw CameraError("QHY: start live mode failed");
+    if (!h_) reopen();   // (given up on earlier: it may be back)
+    exposureUs_ = longestUs_ = std::max(0.0, control("Exposure").value_or(0));
+    beginLive();
     streaming_ = true;
     sequence_ = 0;
+    fruitless_ = 0;
+}
+
+void QhyCamera::beginLive() {
+    if (BeginQHYCCDLive(H(h_)) != OK) throw CameraError("QHY: start live mode failed");
+    lastFrame_ = Clock::now();
 }
 
 void QhyCamera::stopStream() {
     if (!streaming_) return;
     streaming_ = false;
+    if (!h_) return;
     if (StopQHYCCDLive(H(h_)) != OK) throw CameraError("QHY: stop live mode failed");
+}
+
+void QhyCamera::recoverIfFrozen() {
+    constexpr int kAttempts = 5;
+    const auto now = Clock::now();
+    if (h_) {
+        const auto quiet = std::chrono::duration<double>(now - lastFrame_);
+        if (quiet < patience_.quiet + std::chrono::duration<double, std::micro>(2 * longestUs_)) return;
+        cameraLog(std::format("{} sent no frame for {:.1f} s (exposure {:.3f} ms): frozen, opening it again", info_.model, quiet.count(), exposureUs_ / 1000));
+    } else if (now < nextTry_) {
+        return;
+    }
+    if (fruitless_ >= kAttempts)
+        throw CameraError(std::format("{} stopped sending frames, and opening it again {} times did not help: switch its power off and on, "
+                                      "then connect it again", info_.model, kAttempts));
+    ++fruitless_;
+    try {
+        reopen();
+        beginLive();
+        longestUs_ = exposureUs_;
+        ++recoveries_;
+        cameraLog(std::format("{} opened again, {:.1f} s later", info_.model, std::chrono::duration<double>(Clock::now() - now).count()));
+    } catch (const CameraError& e) {
+        cameraLog(std::format("{} not opened again (attempt {} of {}): {}", info_.model, fruitless_, kAttempts, e.what()));
+        std::unique_lock lock(handle_);
+        close();
+        nextTry_ = Clock::now() + patience_.retry;
+    }
 }
 
 ReadResult QhyCamera::readFrame(std::span<std::byte> dst, FrameInfo& out, std::chrono::milliseconds timeout) {
@@ -313,11 +398,14 @@ ReadResult QhyCamera::readFrame(std::span<std::byte> dst, FrameInfo& out, std::c
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     for (;;) {
         uint32_t w = 0, ht = 0, bpp = 0, ch = 0;
-        if (GetQHYCCDLiveFrame(H(h_), &w, &ht, &bpp, &ch, reinterpret_cast<uint8_t*>(staging_.data())) == OK) {
+        if (h_ && GetQHYCCDLiveFrame(H(h_), &w, &ht, &bpp, &ch, reinterpret_cast<uint8_t*>(staging_.data())) == OK) {
             const std::size_t got = static_cast<std::size_t>(w) * ht * ch * ((bpp + 7) / 8);
             if (got != n)
                 throw CameraError(std::format("QHY delivered {}x{} {}-bit, expected {}x{} {}-bit", w, ht, bpp, roi_.width, roi_.height, bits_));
             std::memcpy(dst.data(), staging_.data(), n);
+            lastFrame_ = Clock::now();
+            fruitless_ = 0;
+            if (framesSinceSet_ < 2 && ++framesSinceSet_ == 2) longestUs_ = exposureUs_;
             out.sequence = sequence_++;
             out.timestamp = std::chrono::system_clock::now();
             out.roi = roi_;
@@ -325,7 +413,10 @@ ReadResult QhyCamera::readFrame(std::span<std::byte> dst, FrameInfo& out, std::c
             out.bytes = n;
             return ReadResult::Ok;
         }
-        if (std::chrono::steady_clock::now() >= deadline) return ReadResult::Timeout;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            recoverIfFrozen();
+            return ReadResult::Timeout;
+        }
         nap(std::chrono::microseconds(500));   // the SDK has no blocking read; sleep_for here spun a core on Windows
     }
 }

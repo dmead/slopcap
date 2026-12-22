@@ -59,6 +59,7 @@ struct CaptureStats {
     uint64_t written = 0;          ///< frames on disk
     uint64_t cameraDropped = 0;    ///< frames the camera/driver lost
     uint64_t ringDropped = 0;      ///< frames we lost because the ring was full (writer too slow)
+    uint64_t recoveries = 0;       ///< times the camera froze and was opened again during this session (a gap each)
     uint64_t gated = 0;            ///< frames the seeing gate left out (not as sharp as the recent ones)
     std::size_t ringCapacity = 0;
     std::size_t ringHighWater = 0;
@@ -120,6 +121,7 @@ private:
 
     std::atomic<uint64_t> delivered_{0}, written_{0}, ringDropped_{0}, bytesWritten_{0};
     std::atomic<uint64_t> cameraDropped_{0};
+    std::atomic<uint64_t> recoveries_{0};
     std::atomic<uint64_t> gated_{0};
     LatencyHistogram writeLatency_;
     std::atomic<const ser::DirectWriter*> direct_{nullptr};

@@ -150,7 +150,8 @@ private:
     struct Sequence;      ///< one sequence, as it goes
     struct Mosaic;        ///< one mosaic, as it goes
     void mosaicStep(const std::shared_ptr<Mosaic>& mo);
-    void exposeStep(const QString& control, double level, double tolerance, int iteration, const Done& done);
+    struct Exposing;
+    void exposeStep(const std::shared_ptr<Exposing>& e);
     void centreByRoi(double tolerance, const Done& done);
     void centreByMount(double tolerance, double seconds, const Done& done);
     void mountLocate(const std::shared_ptr<MountCentre>& st, const std::function<void(QPointF at, QPointF target)>& then);

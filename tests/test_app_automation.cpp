@@ -199,6 +199,14 @@ TEST_CASE("automation: measuring the frame, and the exposure for a level", "[app
     CHECK(r["ok"].toBool());
     CHECK_FALSE(r["target"].toBool());
     CHECK_FALSE(r.contains("disc"));
+    // Regression (2026-12-20): the same peak whatever the exposure, and each step multiplied it by 26, to 28 s. It is
+    // given up on, and the exposure put back.
+    REQUIRE(w.setNamed("Exposure", "10000").isEmpty());
+    r = answer([&](const auto& done) { a.expose({}, done); }, 60000);
+    CHECK_FALSE(r["ok"].toBool());
+    INFO(r["error"].toString().toStdString());
+    CHECK((r["error"].toString().contains("does not follow the exposure") || r["error"].toString().contains("is at its limit")));
+    CHECK(*w.controlValue("Exposure") == 10000);
 
     // a sweep with nothing in the frame to focus on gives up, and puts the focuser back where it was
     w.startFocuser("sim", false, 0, 0, 0);

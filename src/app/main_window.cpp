@@ -2568,6 +2568,7 @@ void MainWindow::startSession(bool record) {
                                                                      : QString("frame rate not known yet: the most allowed"))
                                          : QString());
         statsLogTick_ = 0;
+        recoveriesSeen_ = 0;
         statsCpu_.start();
         preview_->setSource(&tap_, cam_->info().bayer);
         bino_->setFirstCamera(cam_.get());
@@ -2663,6 +2664,7 @@ void MainWindow::writeSidecar(const QString& serPath, const CaptureStats& s, con
     o << "FPS=" << QString::number(s.captureFps, 'f', 2) << "\n";
     o << "Dropped(camera)=" << s.cameraDropped << "\n";
     o << "Dropped(disk)=" << s.ringDropped << "\n";
+    if (s.recoveries) o << "Camera reopened=" << s.recoveries << " (it froze: a gap in the timestamps each time)\n";
     if (frameGate_) {   // only the sharpest were written: Frames= is what is on disk, out of Delivered=
         o << "FrameGate=" << QString::fromStdString(frameGate_->describe()) << " (2x2-binned Laplacian, rolling)\n";
         o << "Delivered=" << s.delivered << "\n";
@@ -2740,6 +2742,10 @@ void MainWindow::updateStats() {
         return;
     }
     if (!recording_) liveFps_ = s.seconds >= 1 ? s.captureFps : 0;   // this format's rate, for the next recording's buffer
+    if (s.recoveries > recoveriesSeen_) {
+        recoveriesSeen_ = s.recoveries;
+        message(QString("The camera froze and was opened again%1").arg(recording_ ? ": the recording goes on, with a gap" : ""));
+    }
     if (!s.error.empty()) message("Error: " + QString::fromStdString(s.error));
     else if (!s.notice.empty() && fMessage_->text().isEmpty()) message(QString::fromStdString(s.notice));
     fState_->setText(recording_ ? "● Recording" : "○ Previewing");
@@ -3000,7 +3006,8 @@ void MainWindow::measureFrames(int frames, int afterMs, std::function<void(const
     r.clock.start();
     const int id = r.id;
     measures_.push_back(std::move(r));
-    QTimer::singleShot(afterMs + 10000, this, [this, id] {   // no frames (no camera, a stalled one): answered all the same
+    // no frames (no camera, a stalled one): answered all the same, but not before a frozen camera could be opened again
+    QTimer::singleShot(afterMs + (cam_ ? 25000 : 10000), this, [this, id] {
         const auto it = std::find_if(measures_.begin(), measures_.end(), [id](const MeasureRequest& m) { return m.id == id; });
         if (it == measures_.end()) return;
         const MeasureRequest late = std::move(*it);
