@@ -288,6 +288,52 @@ TEST_CASE("automation: measuring the frame, and the exposure for a level", "[app
     CHECK_FALSE(p.focus->sweeping());
 }
 
+// A script's sweep shows the Focus tab and goes back to the tab there was: left there, the live picture was gone, which
+// looked like a freeze (2026-12-22).
+TEST_CASE("automation: a sweep goes back to the tab it came from", "[app][automation][sweeptab]") {
+    if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
+    clearSettings();
+    Sky sky;
+    sky.draw();
+    MainWindow w;
+    MainWindowProbe p(w);
+    w.setUnattended(true);
+    w.show();
+    Automation a(w);
+    w.connectCamera("asi");
+    REQUIRE(p.waitForFrames(3));
+    w.startFocuser("sim", false, 0, 0, 0);
+    REQUIRE(waitFor([&] { return p.focus->focuser().ready(); }, 3000));
+    // a sweep from the tab `from`; `meanwhile`, where not empty, is chosen while it runs. The tab it ends on.
+    auto sweepFrom = [&](const char* from, const QString& meanwhile = {}) {
+        w.showTab(from);
+        QJsonObject r;
+        a.sweep(40, 20, 3, [&](const QJsonObject& reply) { r = reply; });
+        CHECK(p.focus->sweeping());
+        CHECK(p.mode == MainWindow::Focus);
+        if (!meanwhile.isEmpty()) w.showTab(meanwhile);
+        REQUIRE(waitFor([&] { return !r.isEmpty(); }, 60000));
+        CHECK(r["ok"].toBool());
+        return p.mode;
+    };
+    CHECK(sweepFrom("capture") == MainWindow::Capture);
+    CHECK(sweepFrom("sequence") == MainWindow::Sequence);
+    CHECK(sweepFrom("focus") == MainWindow::Focus);
+    // whoever is at the window chose a tab since: it stays
+    CHECK(sweepFrom("capture", "focus") == MainWindow::Focus);
+    CHECK(sweepFrom("capture", "mosaic") == MainWindow::Mosaic);
+    // stopped, or given up on: back all the same
+    w.showTab("capture");
+    QJsonObject r;
+    a.sweep(40, 20, 3, [&](const QJsonObject& reply) { r = reply; });
+    CHECK(p.mode == MainWindow::Focus);
+    p.focus->stopSweep();
+    CHECK(p.mode == MainWindow::Capture);
+    REQUIRE(waitFor([&] { return !r.isEmpty(); }, 30000));
+    CHECK_FALSE(r["ok"].toBool());
+    w.close();
+}
+
 TEST_CASE("automation: the disc to the middle, by the frame and by the mount", "[app][automation]") {
     if (!useFakeAsi(kSensorW, kSensorH)) SKIP("no fake ZWO SDK in this build");
     clearSettings();

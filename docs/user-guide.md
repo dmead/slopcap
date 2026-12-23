@@ -1015,7 +1015,7 @@ slopcap ctl sequence L:10000,R:3334,G:3334,B:3334 level=0.8 sweep=150/15/30
 | `filter NAME` or a slot's number | turns the wheel | `filter`, `slot` |
 | `wheel [calibrate] [oneway=on\|off]` | the wheel's state; turning one way only, on or off; a calibration run (a ZWO EFW's), answered when the wheel is back on the slot it was on | `slot`, `filter`, `oneWay`, `canCalibrate`, `calibrating` |
 | `focus POSITION`, `+N`, `-N` | moves the focuser | `position` |
-| `sweep [range=N] [step=N] [frames=N]` | a focus sweep around where the focuser is, ending at best focus | `position`, `message` |
+| `sweep [range=N] [step=N] [frames=N]` | a focus sweep around where the focuser is, ending at best focus. The window shows the Focus tab meanwhile, then the tab it was on, unless you chose one yourself | `position`, `message` |
 | `roi WxH`, `WxH+X+Y`, `full` · `bits 8` | the format | `roi`, `bits` |
 | `record frames=N` and / or `seconds=S` | records that much | `recording`: `file` and `path` as saved, `frames`, `seconds`, `fps`, `droppedCamera`, `droppedDisk` |
 | `record start` · `record stop` | | `stop`: the same |

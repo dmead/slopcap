@@ -406,6 +406,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         // to the Focus tab, unless it was run from the Capture tab: there it stays, the curves over the preview
         if (running && !sweepFromCapture_) setMode(Focus);
         if (!running) sweepFromCapture_ = false;
+        if (!running && sweepReturn_) setMode(*sweepReturn_);
     });
     connect(focus_, &FocusController::focuserChanged, this, [this] {
         updateFocusMode();
@@ -1613,6 +1614,7 @@ QWidget* MainWindow::buildPreviewPage() {
 // ================================================================ modes
 
 void MainWindow::setMode(Mode m) {
+    sweepReturn_.reset();
     mode_ = m;
     if (!rail_ || rail_->open().isEmpty()) modes_->button(m)->setChecked(true);   // (a rail page showing: its entry is the one lit)
     left_->setCurrentIndex(m);
@@ -3002,7 +3004,10 @@ QString MainWindow::sweep(int range, int step, int frames) {
     SweepSettings s;
     if (range <= 0) range = 350;
     s.from = std::max(0, at - range), s.to = at + range, s.step = step > 0 ? step : 50, s.frames = frames > 0 ? frames : 60;
+    const Mode before = mode_;
     focus_->startSweep(s);
+    // (left on the Focus tab, the live picture was gone: it looked like a freeze to who was watching, 2026-12-22)
+    if (focus_->sweeping() && before != mode_) sweepReturn_ = before;
     return focus_->sweeping() ? QString() : "the range is too small for a sweep (it needs 3 or more positions)";
 }
 
