@@ -25,10 +25,10 @@ Every feature, in a list with a contents: [What SlopCap does](docs/features.md).
 - **A session log** of every setting, recording, drop and focuser move; **Session** lists what was recorded.
 - **Scripts** drive a running SlopCap with `slopcap ctl` (record, filter, focus, go to, sequence…).
 
-![The Moon on two nights two days apart, side by side: at half, then with the shadow line moved on across the seas to the west](docs/images/moon-two-nights.jpg)
+<img src="docs/images/moon.jpg" width="640" alt="The whole disc of the nearly full Moon, north up, in colour: grey-blue and brown seas, and the rays of Tycho and Copernicus">
 
-*The Moon on 16 and 18 December 2026, recorded with SlopCap through L, R, G and B filters, then stacked and sharpened in
-other software. From a time-lapse of the shadows moving.*
+*The Moon on 22 December 2026, recorded with SlopCap through L, R, G and B filters, then stacked and sharpened in other
+software.*
 
 ## Plan the night
 

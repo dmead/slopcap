@@ -938,12 +938,6 @@ guider against simulated mounts and cameras. None of it has yet moved a real mou
   noon) unless you pick the last week's or everything; **Open the folder** opens it in the system's file manager.
   Nothing on the page changes a file.
 - Stack the recordings as usual (AutoStakkert!, PSS…). The `.txt` files keep what you used.
-
-  ![Craters along the Moon's shadow line in the south, their floors still dark](images/moon-terminator.jpg)
-
-  *What can come of it: the southern Moon on 16 December 2026, recorded with SlopCap through L, R, G and B filters, then
-  stacked and sharpened in other software.*
-
 - `slopcap-diag --png OUT/ *.ser` (built from the source, not in the downloads) stacks the best frames of each
   recording and reports how good the optics and the night were: colour dispersion, edge sharpness per colour and
   side, halo, jitter.
