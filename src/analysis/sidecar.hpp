@@ -18,7 +18,6 @@ std::optional<double> imageScale(std::optional<double> focalLengthMm, double pix
 
 /// Key / value lines about the body named `target` (bodyFromName(): "Jupiter", "moon", ...) at `jdUtc`, in this
 /// order, each only when it is known and the body has it; none at all when `target` names no body.
-///   Site         "51.4779, -0.0015 deg"   latitude, longitude (east positive)            with a site
 ///   Altitude     "41.32 deg"              as the air lifts it (apparent)                 with a site
 ///   Azimuth      "183.07 deg"             from north through east                        with a site
 ///   Airmass      "1.512"                                                                 with a site, above the horizon
@@ -35,6 +34,7 @@ std::optional<double> imageScale(std::optional<double> focalLengthMm, double pix
 ///   ImageScale   "0.0785 arcsec/px"       with a focal length and a pixel size
 /// From the site when one is given (it matters for the Moon), else from the Earth's centre. Longitudes are west
 /// (planetographic) on the planets and east on the Moon, as analysis/ephemeris.hpp explains.
+/// The site itself is never a line: these files are passed around with the recordings, and it is where somebody lives.
 std::vector<std::pair<std::string, std::string>> targetSidecarLines(std::string_view target, double jdUtc, const std::optional<Site>& site,
                                                                     std::optional<double> focalLengthMm, double pixelUm, int binning);
 

@@ -23,7 +23,8 @@ Each recording is two files:
   `CM3` for Jupiter's three systems, `CM1` and `CM3` for Saturn, `CM` for Mars: west longitudes, as WinJUPOS uses),
   `RingTilt`, `PoleAngle`, the Moon's `LibrationLon`, `LibrationLat` and `Colongitude`, and `ImageScale` in
   arcseconds per pixel (with the focal length in Options). `Hold=` says whether the target was being held in the
-  middle, and by what.
+  middle, and by what. The site's coordinates are not written (versions up to 0.2.0 wrote them, as `Site=`: delete that
+  line before sharing such a file), but the altitude and azimuth with the time still give a rough idea of where you are.
 
 16-bit recordings hold each value in the top bits of its 16 (a 12-bit camera's 4095 is stored as 65520), as every
 camera delivers them, and their SER header says 16. Recordings made before November 2026 said the camera's depth
@@ -48,7 +49,8 @@ a night:
 One file per run, named by the start time in UTC (`slopcap-2026-10-17-020512.log`); SlopCap keeps the newest 100 and
 deletes older ones. It records:
 
-- the SlopCap version, the computer, and the settings at start;
+- the SlopCap version, the computer's name, the command line, and the settings at start, **the site's coordinates and
+  the recording folder among them**: take those out before you post a log somewhere public;
 - the camera and its controls, and every change to them;
 - every recording's start, stop and the name it was saved under (`record: saved`), with frames dropped, how fast the disk kept up, the CPU SlopCap used, and how
   long the disk needed after the camera stopped to write what was still in memory (`drain`);

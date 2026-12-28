@@ -21,7 +21,6 @@ std::vector<std::pair<std::string, std::string>> targetSidecarLines(std::string_
         if (v) add(key, std::format("{:.{}f} deg", *v, decimals));
     };
 
-    if (site) add("Site", std::format("{:.4f}, {:.4f} deg", site->latitude, site->longitude));
     if (s.sky) {
         degrees("Altitude", s.sky->apparentAltitudeDeg, 2);
         degrees("Azimuth", s.sky->azimuthDeg, 2);

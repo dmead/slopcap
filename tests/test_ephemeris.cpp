@@ -742,8 +742,7 @@ TEST_CASE("sidecar: what a recording's text says about its target", "[ephemeris]
 
     // Jupiter from Greenwich on 2026-10-08 05:30 UT, 2.9 µm pixels at 2800 mm: Horizons' row above
     const Lines jupiter = targetSidecarLines("jupiter", kOct2026, greenwich, 2800.0, 2.9, 1);
-    CHECK(keys(jupiter) == "Site Altitude Azimuth Airmass Distance Diameter Magnitude Illuminated CM1 CM2 CM3 PoleAngle SubEarthLat ImageScale");
-    CHECK(value(jupiter, "Site") == "51.4779, 0.0000 deg");
+    CHECK(keys(jupiter) == "Altitude Azimuth Airmass Distance Diameter Magnitude Illuminated CM1 CM2 CM3 PoleAngle SubEarthLat ImageScale");
     CHECK(value(jupiter, "Altitude").ends_with(" deg"));
     CHECK(number(jupiter, "Altitude") == Approx(39.526).margin(0.02));    // refracted
     CHECK(number(jupiter, "Azimuth") == Approx(119.510).margin(0.02));
@@ -775,7 +774,7 @@ TEST_CASE("sidecar: what a recording's text says about its target", "[ephemeris]
     CHECK(keys(targetSidecarLines("mars", kOct2026, std::nullopt, std::nullopt, 2.9, 1)) ==
           "Distance Diameter Magnitude Illuminated CM PoleAngle SubEarthLat");
     const Lines moon = targetSidecarLines("Moon", kOct2026, greenwich, std::nullopt, 2.9, 1);
-    CHECK(keys(moon) == "Site Altitude Azimuth Airmass Distance Diameter Magnitude Illuminated PoleAngle LibrationLon LibrationLat Colongitude");
+    CHECK(keys(moon) == "Altitude Azimuth Airmass Distance Diameter Magnitude Illuminated PoleAngle LibrationLon LibrationLat Colongitude");
     CHECK(value(moon, "Distance").ends_with(" km"));
     CHECK(number(moon, "Distance") == Approx(0.0025220388 * 149597870.7).margin(30));
     CHECK(number(moon, "LibrationLon") == Approx(5.476).margin(0.03));       // topocentric, as Horizons has it
@@ -786,7 +785,7 @@ TEST_CASE("sidecar: what a recording's text says about its target", "[ephemeris]
     CHECK(keys(targetSidecarLines("Venus", kOct2026, std::nullopt, std::nullopt, 2.9, 1)) ==
           "Distance Diameter Magnitude Illuminated PoleAngle SubEarthLat");
     // under the horizon: no airmass (the Sun at Greenwich at 05:30 in October)
-    CHECK(keys(targetSidecarLines("Sun", kOct2026, greenwich, std::nullopt, 2.9, 1)) == "Site Altitude Azimuth Distance Diameter Magnitude PoleAngle SubEarthLat");
+    CHECK(keys(targetSidecarLines("Sun", kOct2026, greenwich, std::nullopt, 2.9, 1)) == "Altitude Azimuth Distance Diameter Magnitude PoleAngle SubEarthLat");
 
     // a target that is no body gets nothing at all
     CHECK(targetSidecarLines("Target", kOct2026, greenwich, 2800.0, 2.9, 1).empty());
