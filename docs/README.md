@@ -8,7 +8,7 @@ ready for it: planning, collimation, focus, and knowing what you are pointed at.
 | Page | Read it when |
 |---|---|
 | [Installing SlopCap](install.md) | you want SlopCap on a computer (Windows, Linux or Mac) |
-| [A night at the telescope](user-guide.md) | you're about to observe: planning, the camera, collimating, focusing, the ADC, recording, sequences, the mount, PHD2 |
+| [User guide](user-guide.md) | you're about to observe: planning, connecting equipment, focusing, recording |
 | [Remote viewing](remote-viewing.md) | you want other people to watch the telescope's camera on another computer or a projector |
 | [Files, settings and logs](files-and-logs.md) | you're looking for your recordings, or want to know what happened during a night |
 | [Troubleshooting](troubleshooting.md) | something doesn't work |
